@@ -419,6 +419,17 @@ function sendJSON(res, data, status) {
   });
   res.end(JSON.stringify(data));
 }
+// Provider write endpoints used to answer every failure with HTTP 500, so a
+// caller sending an incomplete body looked like a server crash. Separate
+// caller mistakes (400), missing login (401) and unavailable desktop runtime
+// (503) from genuine upstream failures (500).
+function qishuiWriteErrorStatus(err) {
+  const message = String(err && err.message || '');
+  if (/^Missing Qishui (?:track|playlist|album|comment)/.test(message)) return 400;
+  if (/QISHUI_COOKIE_REQUIRED|COOKIE_REQUIRED|NOT_LOGGED_IN|SESSION_EXPIRED/.test(message)) return 401;
+  if (err && err.code === 'QISHUI_QR_ELECTRON_REQUIRED') return 503;
+  return 500;
+}
 function readPackageInfo() {
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8');
@@ -5283,7 +5294,8 @@ const server = http.createServer(async (req, res) => {
         qrcode: '',
         error: err && err.code || 'QISHUI_QR_CREATE_FAILED',
         message: err && err.message || '汽水音乐二维码生成失败',
-      }, 500);
+        electronRequired: !!(err && err.code === 'QISHUI_QR_ELECTRON_REQUIRED'),
+      }, qishuiWriteErrorStatus(err));
     }
     return;
   }
@@ -5455,7 +5467,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, Object.assign({ success: true }, result));
     } catch (err) {
       console.error('[QishuiLike]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, /COOKIE_REQUIRED|login/i.test(String(err.message)) ? 401 : 500);
+      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
     }
     return;
   }
@@ -5472,7 +5484,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, Object.assign({ success: true }, result));
     } catch (err) {
       console.error('[QishuiPlaylistCollect]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
     }
     return;
   }
@@ -5487,7 +5499,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, await handleQishuiPlaylistAddSong(body.pid || body.playlistId || '', body.song || body, qishuiCookie));
     } catch (err) {
       console.error('[QishuiPlaylistAddSong]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
     }
     return;
   }
@@ -5504,7 +5516,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, Object.assign({ success: true }, result));
     } catch (err) {
       console.error('[QishuiAlbumCollect]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
     }
     return;
   }
@@ -5524,7 +5536,7 @@ const server = http.createServer(async (req, res) => {
       }
     } catch (err) {
       console.error('[QishuiComments]', err);
-      sendJSON(res, { provider: 'qishui', comments: [], error: err.message }, 500);
+      sendJSON(res, { provider: 'qishui', comments: [], error: err.message }, qishuiWriteErrorStatus(err));
     }
     return;
   }

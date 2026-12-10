@@ -3597,10 +3597,14 @@ app.whenReady().then(async () => {
     }
   });
 
-  win.webContents.on('console-message', (_event, details) => {
+  win.webContents.on('console-message', (event, details) => {
+    // Newer Electron versions pass a single WebContentsConsoleMessageEventParams
+    // object and deprecate the (event, level, message, line, sourceId)
+    // arguments. Keep both shapes so QA failures still carry the renderer log.
+    const payload = details && typeof details === 'object' ? details : event;
     logs.push({
-      level: details && details.level,
-      message: String(details && details.message || '').slice(0, 360)
+      level: payload && payload.level,
+      message: String(payload && payload.message || '').slice(0, 360)
     });
   });
   win.webContents.on('render-process-gone', (_event, details) => {
@@ -3943,12 +3947,26 @@ app.whenReady().then(async () => {
           }
           const translationRows = rows.filter(row => row && row.isTranslation);
           const primaryRows = rows.filter(row => row && row.isPrimary);
-          const runawayRows = translationRows.filter(row => row && row.mesh && Math.abs(row.mesh.position.y) > 3.2);
           function rowOpacity(row) {
             const mat = row && row.mat;
             if (mat && mat.uniforms && mat.uniforms.uOpacity) return Number(mat.uniforms.uOpacity.value) || 0;
             return Number(mat && mat.opacity) || 0;
           }
+          // Whole-song track rows keep off-screen context parked far from the
+          // active line and cull it (mesh.visible=false / opacity 0). Only a
+          // translation row that is actually being presented far from its
+          // parent is a ghost line worth failing on.
+          const runawayRows = translationRows.filter(row => row && row.mesh
+            && row.mesh.visible === true
+            && rowOpacity(row) > 0.02
+            && Math.abs(row.mesh.position.y) > 3.2);
+          const runawayRowDetails = runawayRows.map(row => ({
+            text: String(row.text || '').slice(0, 32),
+            parentIndex: row.parentIndex,
+            y: row.mesh ? Math.round(Number(row.mesh.position.y) * 1000) / 1000 : null,
+            opacity: Math.round(rowOpacity(row) * 1000) / 1000,
+            visible: !!(row.mesh && row.mesh.visible)
+          }));
           const currentTranslationRows = translationRows.filter(row => row && Number(row.parentIndex) === qaTargetLine);
           const nextTranslationRows = translationRows.filter(row => row && Number(row.parentIndex) === qaTargetLine + 1);
           const currentTranslationOpacity = currentTranslationRows.reduce((max, row) => Math.max(max, rowOpacity(row)), 0);
@@ -3964,6 +3982,7 @@ app.whenReady().then(async () => {
             meshTranslations: translationRows.length,
             meshPrimaries: primaryRows.length,
             runawayTranslations: runawayRows.length,
+            runawayRowDetails,
             currentTranslationOpacity,
             nextTranslationOpacity,
             currentTranslationYOffset
@@ -3986,10 +4005,11 @@ app.whenReady().then(async () => {
         dualDual: inspectLyricMode('dual', 'dual', 1),
         dualMulti: inspectLyricMode('dual', 'multi', 1)
       };
-      if (!lyricQa.singleCurrent || lyricQa.singleCurrent.meshTranslations < 1 || lyricQa.singleCurrent.runawayTranslations) failures.push('single/current translation row invalid');
-      if (!lyricQa.singleMulti || lyricQa.singleMulti.meshTranslations < 1 || lyricQa.singleMulti.runawayTranslations) failures.push('single/multi translation row invalid');
-      if (!lyricQa.dualDual || lyricQa.dualDual.meshPrimaries < 2 || lyricQa.dualDual.meshTranslations < 2 || lyricQa.dualDual.runawayTranslations) failures.push('dual/dual translation rows invalid');
-      if (!lyricQa.dualMulti || lyricQa.dualMulti.meshPrimaries < 2 || lyricQa.dualMulti.meshTranslations < 2 || lyricQa.dualMulti.runawayTranslations) failures.push('dual/multi translation rows invalid');
+      const lyricQaDetail = value => JSON.stringify(value && value.runawayRowDetails || []);
+      if (!lyricQa.singleCurrent || lyricQa.singleCurrent.meshTranslations < 1 || lyricQa.singleCurrent.runawayTranslations) failures.push('single/current translation row invalid ' + lyricQaDetail(lyricQa.singleCurrent));
+      if (!lyricQa.singleMulti || lyricQa.singleMulti.meshTranslations < 1 || lyricQa.singleMulti.runawayTranslations) failures.push('single/multi translation row invalid ' + lyricQaDetail(lyricQa.singleMulti));
+      if (!lyricQa.dualDual || lyricQa.dualDual.meshPrimaries < 2 || lyricQa.dualDual.meshTranslations < 2 || lyricQa.dualDual.runawayTranslations) failures.push('dual/dual translation rows invalid ' + lyricQaDetail(lyricQa.dualDual));
+      if (!lyricQa.dualMulti || lyricQa.dualMulti.meshPrimaries < 2 || lyricQa.dualMulti.meshTranslations < 2 || lyricQa.dualMulti.runawayTranslations) failures.push('dual/multi translation rows invalid ' + lyricQaDetail(lyricQa.dualMulti));
       if (!lyricQa.singleCurrent || lyricQa.singleCurrent.currentTranslationOpacity < 0.12) failures.push('single/current translation row not visible after binding update');
       if (!lyricQa.singleMulti || lyricQa.singleMulti.currentTranslationOpacity < 0.12) failures.push('single/multi translation row not visible after binding update');
       if (!lyricQa.singleCurrent || lyricQa.singleCurrent.currentTranslationYOffset > 0.015) failures.push('single/current translation row still slides from its base position');

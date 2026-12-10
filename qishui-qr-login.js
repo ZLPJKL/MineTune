@@ -76,20 +76,29 @@ function createQishuiQrLoginBridge(options) {
     confirmedQrToken = '';
     confirmedQrResult = null;
     qrPending = true;
-    const result = await auth.getQrCode();
-    const data = result && result.data || {};
-    if (!data.token || !data.qrcode) {
-      const error = new Error('QISHUI_QR_PAYLOAD_INCOMPLETE');
-      error.code = 'QISHUI_QR_PAYLOAD_INCOMPLETE';
+    let result;
+    try {
+      result = await auth.getQrCode();
+      const data = result && result.data || {};
+      if (!data.token || !data.qrcode) {
+        const error = new Error('QISHUI_QR_PAYLOAD_INCOMPLETE');
+        error.code = 'QISHUI_QR_PAYLOAD_INCOMPLETE';
+        throw error;
+      }
+      if (generation !== qrGeneration) {
+        const error = new Error('QISHUI_QR_REPLACED');
+        error.code = 'QISHUI_QR_REPLACED';
+        throw error;
+      }
+      activeQrToken = String(data.token);
+      return result;
+    } catch (error) {
+      // A failed attempt must not leave the bridge stuck in "waiting for scan":
+      // getStatus() derives loggedIn from !qrPending, so a stale pending flag
+      // would hide an already valid cookie until the app restarts.
+      if (generation === qrGeneration) qrPending = false;
       throw error;
     }
-    if (generation !== qrGeneration) {
-      const error = new Error('QISHUI_QR_REPLACED');
-      error.code = 'QISHUI_QR_REPLACED';
-      throw error;
-    }
-    activeQrToken = String(data.token);
-    return result;
   }
 
   async function checkQrConnect(token) {

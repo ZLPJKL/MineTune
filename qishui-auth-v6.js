@@ -10,7 +10,25 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
-const { BrowserWindow, app, session } = require('electron');
+// This bridge needs the real Electron main-process runtime (BrowserWindow +
+// app + session). When server.js is started with plain node (or Electron is
+// launched with ELECTRON_RUN_AS_NODE=1), require('electron') resolves to the
+// npm stub that only exports the executable path, so destructuring produced
+// `undefined` and the first app.isReady() call crashed with a bare TypeError.
+// Detect the missing runtime once and fail with a coded error instead.
+const electronRuntime = (() => {
+  try {
+    const loaded = require('electron');
+    if (loaded && typeof loaded === 'object' && loaded.app && loaded.BrowserWindow && loaded.session) {
+      return loaded;
+    }
+  } catch (_) {}
+  return null;
+})();
+const hasElectronRuntime = !!electronRuntime;
+const app = electronRuntime ? electronRuntime.app : null;
+const BrowserWindow = electronRuntime ? electronRuntime.BrowserWindow : null;
+const session = electronRuntime ? electronRuntime.session : null;
 const QRCode = require('qrcode');
 
 const API_BASE = 'https://api.qishui.com';
@@ -242,6 +260,11 @@ class QishuiAuthRuntime {
   }
 
   async _initialize() {
+    if (!hasElectronRuntime) {
+      const error = new Error('汽水扫码登录需要在 Mineradio 桌面端内运行，当前进程没有可用的 Electron 运行时。');
+      error.code = 'QISHUI_QR_ELECTRON_REQUIRED';
+      throw error;
+    }
     if (!app.isReady()) await app.whenReady();
     ensureIdentity();
     await this._startAssetServer();

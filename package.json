@@ -9,6 +9,9 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test \"tests/*.test.js\"",
+    "check": "node scripts/quick-check.js",
+    "check:full": "node scripts/quick-check.js --electron",
     "build:win": "electron-builder --win nsis",
     "build:win:dir": "electron-builder --win dir",
     "build:win:internal-beta": "electron-builder --config electron-builder.internal-beta.json --win nsis --publish never"
