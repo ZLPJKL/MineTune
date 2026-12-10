@@ -1,5 +1,7 @@
 # 更新公告与旧版兼容
 
+> 上游 Mineradio 时期的更新分发记录，二创时按 MineTune 重新命名。**本二创版本已关闭软件内更新检查**，以下流程仅作为上游实现参考，其中的网盘入口与 Release 约定均与本项目无关。
+
 每次正式发布必须同时提供完整安装包和 `latest.yml` 版本说明。只发布安装包会使旧客户端在 GitHub API 访问失败时无法通过备用线路发现更新。
 
 `docs/update/latest.yml` 只记录版本号和发布时间，不填写 `files`、`path`、`url` 或 `sha512` 等安装包下载字段。将它以 `latest.yml` 名称上传到对应 Release；不使用打包工具生成的安装更新清单。blockmap、补丁和校验文本仍不作为 Release 附件。

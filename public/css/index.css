@@ -1350,7 +1350,7 @@ body.idle-guide-dragging #canvas-container {
 }
 
 .splash-word-mine,
-.splash-word-radio {
+.splash-word-tune {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -1365,7 +1365,7 @@ body.idle-guide-dragging #canvas-container {
   text-shadow: -2px 0 0 rgba(255, 83, 103, .24), 2px 0 0 rgba(122, 215, 194, .18), 0 22px 72px rgba(0, 0, 0, .58), 0 0 34px rgba(244, 210, 138, .10)
 }
 
-.splash-word-radio {
+.splash-word-tune {
   opacity: 0;
   letter-spacing: -.018em;
   background: linear-gradient(94deg, rgba(255, 255, 255, .06), #fff 26%, rgba(244, 210, 138, .98) 48%, rgba(122, 215, 194, .90) 68%, rgba(255, 255, 255, .82));
@@ -1374,7 +1374,7 @@ body.idle-guide-dragging #canvas-container {
   background-clip: text;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: splash-radio-in 5200ms cubic-bezier(.22, 1, .36, 1) forwards;
+  animation: splash-tune-in 5200ms cubic-bezier(.22, 1, .36, 1) forwards;
   text-shadow: -2px 0 0 rgba(255, 83, 103, .16), 2px 0 0 rgba(122, 215, 194, .22), 0 0 34px rgba(122, 215, 194, .10)
 }
 
@@ -1417,7 +1417,7 @@ body.idle-guide-dragging #canvas-container {
   animation: splash-i-dot-pop 4200ms cubic-bezier(.22, 1, .36, 1) forwards
 }
 
-.splash-word-o {
+.splash-word-accent {
   display: inline-block;
   position: relative;
   color: #d8c486;
@@ -1520,43 +1520,43 @@ body.idle-guide-dragging #canvas-container {
 
   67% {
     opacity: 1;
-    transform: translate(calc(-50% - clamp(66px, 10.8vw, 130px)), -50%) scale(.998);
+    transform: translate(calc(-50% - 1.18em), -50%) scale(.998);
     letter-spacing: -.055em
   }
 
   100% {
     opacity: 1;
-    transform: translate(calc(-50% - clamp(66px, 10.8vw, 130px)), -50%) scale(.998)
+    transform: translate(calc(-50% - 1.18em), -50%) scale(.998)
   }
 }
 
-@keyframes splash-radio-in {
+@keyframes splash-tune-in {
 
   0%,
   32% {
     opacity: 0;
     clip-path: inset(52% 0 44% 0);
-    transform: translate(calc(-50% + clamp(78px, 12vw, 142px)), -50%) skewX(9deg) scaleX(1.06);
+    transform: translate(calc(-50% + 1.30em), -50%) skewX(9deg) scaleX(1.06);
     background-position: 0 0
   }
 
   48% {
     opacity: .88;
     clip-path: inset(34% 0 32% 0);
-    transform: translate(calc(-50% + clamp(72px, 11.5vw, 138px)), -50%) skewX(3deg) scaleX(1.02);
+    transform: translate(calc(-50% + 1.24em), -50%) skewX(3deg) scaleX(1.02);
     background-position: 52% 0
   }
 
   66% {
     opacity: 1;
     clip-path: inset(0);
-    transform: translate(calc(-50% + clamp(70px, 11.4vw, 136px)), -50%) scale(1);
+    transform: translate(calc(-50% + 1.18em), -50%) scale(1);
     background-position: 76% 0
   }
 
   100% {
     opacity: 1;
-    transform: translate(calc(-50% + clamp(70px, 11.4vw, 136px)), -50%) scale(1);
+    transform: translate(calc(-50% + 1.18em), -50%) scale(1);
     background-position: 100% 0
   }
 }

@@ -1,5 +1,7 @@
 # 2026-06-25 P0 Installer Safety Notes
 
+> 上游 Mineradio 时期的安装器工程记录，二创时按 MineTune 重新命名；文中出现的版本号、安装包名与 SHA-256 均指上游历史产物，不适用于本二创项目的分发。
+
 - Full setup adoption rule: the installer may adopt an existing registered install only when the registered path itself is a dedicated `...\MineTune` directory and contains MineTune files or `.minetune-install-root`; mixed parent folders and drive roots must stay blocked/quarantined.
 - Quick patch rule: installer/uninstaller safety bugs cannot be fixed by a quick patch JSON alone, because the Windows uninstaller and install registry must be replaced by the full NSIS setup.
 
