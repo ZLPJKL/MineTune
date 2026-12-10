@@ -50,8 +50,8 @@ var lyricColorPresets = [
   { name: '酒红', color: '#6d1f35' },
   { name: '墨黑', color: '#111318' },
 ];
-var USER_FX_ARCHIVE_STORE_KEY = 'mineradio-user-fx-archives-v1';
-var USER_FX_ARCHIVE_EXPORT_TYPE = 'mineradio-user-fx-archive';
+var USER_FX_ARCHIVE_STORE_KEY = 'minetune-user-fx-archives-v1';
+var USER_FX_ARCHIVE_EXPORT_TYPE = 'minetune-user-fx-archive';
 var USER_FX_ARCHIVE_SCHEMA = 1;
 var USER_FX_SHARE_PREFIX = 'MR2';
 var USER_FX_SHARE_VERSION = 1;
@@ -1207,7 +1207,7 @@ function userFxArchiveExportPayload(slot) {
   };
 }
 function safeArchiveFileName(name) {
-  return String(name || 'Mineradio 用户存档').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 48) + '.json';
+  return String(name || 'MineTune 用户存档').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 48) + '.json';
 }
 function exportUserFxArchive(index) {
   var slot = userFxArchiveAt(index);

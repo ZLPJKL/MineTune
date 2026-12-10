@@ -25,7 +25,7 @@ const screenshotPath = screenshotArgument ? path.resolve(screenshotArgument.slic
 async function main() {
   const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((response) => response.json());
   const target = targets.find((item) => item.type === 'page' && /127\.0\.0\.1/.test(item.url || ''));
-  assert(target && target.webSocketDebuggerUrl, 'Mineradio renderer target was not found');
+  assert(target && target.webSocketDebuggerUrl, 'MineTune renderer target was not found');
 
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -258,8 +258,8 @@ async function main() {
           videoHeight: Number(glassVideo?.videoHeight || 0),
           trackState: String(glassTrack?.readyState || ''),
           trackSettings: glassTrack?.getSettings ? glassTrack.getSettings() : null,
-          state: window.__mineradioWallpaperEngineGlassSamplerState || null,
-          captureDiagnostics: window.__mineradioWallpaperEngineGlassCaptureDiagnostics || null,
+          state: window.__minetuneWallpaperEngineGlassSamplerState || null,
+          captureDiagnostics: window.__minetuneWallpaperEngineGlassCaptureDiagnostics || null,
         },
       },
       runtime: runtime ? {

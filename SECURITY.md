@@ -2,28 +2,26 @@
 
 ## Supported Versions
 
-当前只维护最新公开版本。
+本二创项目按现状维护，不承诺固定更新周期，也不发布预编译安装包。安全问题请通过本仓库的 Issue 反馈。
+
+## 与上游的关系
+
+MineTune 是 [Mineradio](https://github.com/XxHuberrr/Mineradio) 的非官方二创版本，**上游作者不负责本二创版本的任何问题**。安全问题请提交到本二创仓库，不要打扰原作者。
 
 ## Installer Safety Notice
 
-`v1.0.10` 及更早旧安装包不再建议继续安装或传播。请将旧 `.exe` 安装包视为不可信历史产物并隔离保留；需要安装 Mineradio 时，请使用 `v1.1.0` 或更新版本的 GitHub Release 安装包。
+- 本二创项目**没有发布任何官方安装包、网盘链接或下载站**。如果你看到声称提供 MineTune 安装包的页面，请视为第三方来源并自行评估风险。
+- 上游 Mineradio 的 `v1.0.10` 及更早安装包存在安全风险，已不建议安装；相关说明见上游仓库。
+- 本项目从源码构建时默认关闭代码签名（`signAndEditExecutable: false`），自行构建的产物可能触发 SmartScreen 提示。
 
-`v1.1.0` 不作为 `v1.0.10` 的软件内本地更新包发布。旧版本用户请手动下载新版安装包，卸载旧版本后进行纯净安装。
+## 敏感数据
+
+请勿在 Issue、日志或截图中提交 Cookie、Token、二维码、账号信息或本地绝对路径中的用户名。`%APPDATA%\MineTune` 下的登录凭据文件不应上传或分享。
 
 ## Reporting a Vulnerability
 
-如果你发现安全问题，请通过 GitHub Issues 或仓库作者主页联系作者。
+请通过本仓库的 Issue 私下联系维护者（涉及敏感信息时请先说明，避免直接贴出凭据）。请在报告中包含：受影响版本、复现步骤、预期与实际行为、必要的日志片段（脱敏后）。
 
-请不要在公开 Issue 中直接贴出 Cookie、Token、账号信息、私密链接或可复现的敏感数据。
+## 免责声明
 
-## Sensitive Data
-
-Mineradio 不应收集或上传用户 Cookie。用户登录状态应保存在本地用户数据目录中。
-
-如果你要提交问题反馈，请先确认没有附带：
-
-- `.cookie`
-- `.qq-cookie`
-- 本地音乐文件
-- 用户账号截图
-- 调试日志中的 Cookie、Token 或隐私路径
+完整的使用风险与责任限制见 [DISCLAIMER.md](./DISCLAIMER.md)。

@@ -89,6 +89,9 @@ updateCustomCoverButton();
 updateCustomLyricControls();
 updateLikeButtons();
 setTimeout(initUpdatePreview, 9000);
+setTimeout(function () {
+  if (typeof initStartupDisclaimer === 'function') initStartupDisclaimer();
+}, 3200);
 window.addEventListener('beforeunload', function () {
   saveLastPlaybackSnapshot(true, 'beforeunload');
 });

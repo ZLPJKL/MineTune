@@ -919,13 +919,13 @@ async function playLocalQueueSong(song, idx, token, firstVisualPlay, opts, resum
   applyVolumeToAudio();
   await applyAudioOutputDevice(audio);
   audio.src = song.localUrl;
-  audio.__mineradioQueueItemKey = queueItemKey(song);
-  audio.__mineradioTrackSwitchToken = token;
+  audio.__minetuneQueueItemKey = queueItemKey(song);
+  audio.__minetuneTrackSwitchToken = token;
   updatePlaybackProgressUi();
   lyricSunEnergy = 0; lyricSunTarget = 0; lyricSunHold = 0; lyricSunAvg = 0; lyricSunPeak = 0.55;
   audio.onended = function () {
     if (token !== trackSwitchToken) return;
-    if (this && this.__mineradioCuefieldEndedRecoveryToken === token) return;
+    if (this && this.__minetuneCuefieldEndedRecoveryToken === token) return;
     if (typeof cuefieldAutoMixExecuting !== 'undefined' && cuefieldAutoMixExecuting) {
       if (typeof noteCuefieldAutoMixOutgoingEnded === 'function') noteCuefieldAutoMixOutgoingEnded(this, token, currentIdx);
       return;
@@ -1269,8 +1269,8 @@ async function playQueueAt(idx, opts) {
         if (opts.cuefieldAutoMix && typeof claimCuefieldPreparedAudioForPlayback === 'function') {
           claimCuefieldPreparedAudioForPlayback(audio);
         }
-        var preparedGraphGain = opts.cuefieldAutoMix && audio.__mineradioPreparedAudioGraph && audio.__mineradioPreparedAudioGraph.gainNode
-          ? Number(audio.__mineradioPreparedAudioGraph.gainNode.gain.value)
+        var preparedGraphGain = opts.cuefieldAutoMix && audio.__minetunePreparedAudioGraph && audio.__minetunePreparedAudioGraph.gainNode
+          ? Number(audio.__minetunePreparedAudioGraph.gainNode.gain.value)
           : NaN;
         albumGaplessAdoptedGain = albumGaplessMixed
           ? clampRange(isFinite(preparedGraphGain) ? preparedGraphGain : (Number(audio.volume) || 0), 0, 1)
@@ -1314,12 +1314,12 @@ async function playQueueAt(idx, opts) {
         return settleExpiredSourceFallbackPlayback(idx, token, opts);
       }
       if (!albumGaplessHandoff) audio.src = proxyAudioUrl;
-      audio.__mineradioQueueItemKey = queueItemKey(song);
-      audio.__mineradioTrackSwitchToken = token;
+      audio.__minetuneQueueItemKey = queueItemKey(song);
+      audio.__minetuneTrackSwitchToken = token;
       updatePlaybackProgressUi();
       audio.onended = function () {
         if (token !== trackSwitchToken) return;
-        if (this && this.__mineradioCuefieldEndedRecoveryToken === token) return;
+        if (this && this.__minetuneCuefieldEndedRecoveryToken === token) return;
         if (typeof cuefieldAutoMixExecuting !== 'undefined' && cuefieldAutoMixExecuting) {
           if (typeof noteCuefieldAutoMixOutgoingEnded === 'function') noteCuefieldAutoMixOutgoingEnded(this, token, currentIdx);
           return;

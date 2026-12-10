@@ -16,11 +16,11 @@ var renderPerfState = {
   lastRenderAt: 0,
   lastSampleAt: performance.now()
 };
-window.__mineradioRenderPerf = renderPerfState;
-if (window.__mineradioPerf && typeof window.__mineradioPerf.registerRenderState === 'function') {
-  window.__mineradioPerf.registerRenderState(renderPerfState);
+window.__minetuneRenderPerf = renderPerfState;
+if (window.__minetunePerf && typeof window.__minetunePerf.registerRenderState === 'function') {
+  window.__minetunePerf.registerRenderState(renderPerfState);
 } else {
-  window.__mineradioPerf = renderPerfState;
+  window.__minetunePerf = renderPerfState;
 }
 var splashWarmRenderLast = 0;
 var fixedRenderCadenceState = {
@@ -130,7 +130,7 @@ function shouldSkipAdaptiveRenderFrame(now) {
     renderPerfState.adaptiveCadenceTick += 1;
     if (cadence.divisor > 1 && (renderPerfState.adaptiveCadenceTick - 1) % cadence.divisor !== 0) {
       renderPerfState.skipped += 1;
-      if (window.__mineradioPerf && window.__mineradioPerf.count) window.__mineradioPerf.count('frame.skipped');
+      if (window.__minetunePerf && window.__minetunePerf.count) window.__minetunePerf.count('frame.skipped');
       return true;
     }
     renderPerfState.lastRenderAt = now;
@@ -146,7 +146,7 @@ function shouldSkipAdaptiveRenderFrame(now) {
   var fixedCadenceKey = mode + ':' + fps;
   if (shouldSkipFixedRenderCadenceFrame(fixedRenderCadenceState, now, fps, displayHz, fixedCadenceKey)) {
     renderPerfState.skipped += 1;
-    if (window.__mineradioPerf && window.__mineradioPerf.count) window.__mineradioPerf.count('frame.skipped');
+    if (window.__minetunePerf && window.__minetunePerf.count) window.__minetunePerf.count('frame.skipped');
     return true;
   }
   renderPerfState.lastRenderAt = now;
@@ -171,7 +171,7 @@ var mainFrameGates = {
   homeAudio: createFrameGate('main.homeAudio', 15),
   desktopOverlay: createFrameGate('main.desktopOverlay', 12)
 };
-window.__mineradioMainFrameGates = mainFrameGates;
+window.__minetuneMainFrameGates = mainFrameGates;
 var mainLoopBackgroundTimer = 0;
 var mainLoopAnimationRequested = false;
 function mainLoopDeepBackgroundSleeping() {
@@ -296,7 +296,7 @@ function targetMainDesktopOverlayFps(now) {
 function animate() {
   mainLoopAnimationRequested = false;
   scheduleNextMainLoopFrame();
-  var perfProbe = window.__mineradioPerf;
+  var perfProbe = window.__minetunePerf;
   var framePerfStart = performance.now();
   var now = performance.now();
   if (mainLoopDeepBackgroundSleeping()) {
@@ -311,9 +311,9 @@ function animate() {
   sampleRenderPerf(now, dt);
   uniforms.uTime.value += dt;
   if (isMainSceneCoveredBySplash()) {
-    var splashWorkshopActive = window.MineradioSonicWorkshop && MineradioSonicWorkshop.isActive(fx);
-    if (window.MineradioSonicWorkshop) {
-      MineradioSonicWorkshop.update(dt, {
+    var splashWorkshopActive = window.MineTuneSonicWorkshop && MineTuneSonicWorkshop.isActive(fx);
+    if (window.MineTuneSonicWorkshop) {
+      MineTuneSonicWorkshop.update(dt, {
         scene: scene,
         fx: fx,
         time: uniforms.uTime.value,
@@ -582,8 +582,8 @@ function animate() {
   uniforms.uEnergy.value = audioEnergy;
   uniforms.uMouseXY.value.set(mouseWorld.x, mouseWorld.y);
   uniforms.uMouseActive.value = mouseActive ? 1 : 0;
-  var sonicPresetActiveEarly = window.MineradioSonicTopography && MineradioSonicTopography.isActive(fx);
-  var sonicWorkshopActiveEarly = window.MineradioSonicWorkshop && MineradioSonicWorkshop.isActive(fx);
+  var sonicPresetActiveEarly = window.MineTuneSonicTopography && MineTuneSonicTopography.isActive(fx);
+  var sonicWorkshopActiveEarly = window.MineTuneSonicWorkshop && MineTuneSonicWorkshop.isActive(fx);
   var skullBackdropDim = fx && fx.preset === SKULL_PRESET_INDEX ? 0.58 : (sonicPresetActiveEarly || sonicWorkshopActiveEarly ? 0.82 : 1);
   var shelfDimTarget = shouldDimWallpaperForShelf() ? 0.48 : skullBackdropDim;
   var shelfDimEase = shelfDimTarget < uniforms.uParticleDim.value ? 0.18 : 0.10;
@@ -623,7 +623,7 @@ function animate() {
   // v7.2 旋转 = 头部+眼球追踪 + 鼠标/手势拖动 + 惯性
   tickGestureRotation(dt);
   var skullPresetActive = fx && fx.preset === SKULL_PRESET_INDEX;
-  var workshopPresetActive = window.MineradioSonicWorkshop && MineradioSonicWorkshop.isActive(fx);
+  var workshopPresetActive = window.MineTuneSonicWorkshop && MineTuneSonicWorkshop.isActive(fx);
   var presetUsesStarRiverParticles = fx && (Number(fx.preset) === 5 || (typeof SONIC_PRESET_INDEX !== 'undefined' && Number(fx.preset) === SONIC_PRESET_INDEX));
   var presetStarRiverMuted = presetUsesStarRiverParticles && fx.backgroundStarRiver === false;
   particles.visible = !skullPresetActive && !workshopPresetActive && !presetStarRiverMuted;
@@ -649,8 +649,8 @@ function animate() {
   if (skullStepDt > 0) updateSkullParticleLayer(skullStepDt);
   if (perfProbe && perfProbe.markSince) perfProbe.markSince('visual.skull-particles', skullPerfStart);
   var sonicPerfStart = performance.now();
-  if (window.MineradioSonicTopography) {
-    MineradioSonicTopography.update(dt, {
+  if (window.MineTuneSonicTopography) {
+    MineTuneSonicTopography.update(dt, {
       scene: scene,
       fx: fx,
       time: uniforms.uTime.value,
@@ -663,8 +663,8 @@ function animate() {
   }
   if (perfProbe && perfProbe.markSince) perfProbe.markSince('visual.sonic-topography', sonicPerfStart);
   var sonicWorkshopPerfStart = performance.now();
-  if (window.MineradioSonicWorkshop) {
-    MineradioSonicWorkshop.update(dt, {
+  if (window.MineTuneSonicWorkshop) {
+    MineTuneSonicWorkshop.update(dt, {
       scene: scene,
       fx: fx,
       time: uniforms.uTime.value,

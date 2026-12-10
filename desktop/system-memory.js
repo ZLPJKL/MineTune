@@ -6,8 +6,8 @@ const path = require('path');
 const { execFile } = require('child_process');
 
 const isWin = process.platform === 'win32';
-const SYSTEM_PURGE_AVAILABLE = isWin && process.env.MINERADIO_DISABLE_SYSTEM_MEMORY_PURGE !== '1';
-const SYSTEM_PURGE_ENABLED = SYSTEM_PURGE_AVAILABLE && process.env.MINERADIO_DISABLE_AUTOMATIC_SYSTEM_MEMORY_PURGE !== '1';
+const SYSTEM_PURGE_AVAILABLE = isWin && process.env.MINETUNE_DISABLE_SYSTEM_MEMORY_PURGE !== '1';
+const SYSTEM_PURGE_ENABLED = SYSTEM_PURGE_AVAILABLE && process.env.MINETUNE_DISABLE_AUTOMATIC_SYSTEM_MEMORY_PURGE !== '1';
 
 const MEMORY_MASK = {
   workingSet: 1,
@@ -44,7 +44,7 @@ const NATIVE_TYPE_BLOCK = [
   '  public IntPtr CurrentSizeIncludingTransitionInPages; public IntPtr PeakSizeIncludingTransitionInPages;',
   '  public uint TransitionRePurposeCount; public uint Flags;',
   '}',
-  'public static class MineradioMemNative {',
+  'public static class MineTuneMemNative {',
   '  const int SystemMemoryListInformation = 0x50;',
   '  const int SystemFileCacheInformationEx = 0x51;',
   '  const uint SE_PRIVILEGE_ENABLED = 2;',
@@ -123,10 +123,10 @@ let extendedCache = { at: 0, data: null };
 let nativeTempPath = '';
 
 function defaultNativeTempPath() {
-  const configured = String(process.env.MINERADIO_NATIVE_TEMP_DIR || '').trim();
+  const configured = String(process.env.MINETUNE_NATIVE_TEMP_DIR || '').trim();
   if (configured) return path.resolve(configured);
   const localRoot = String(process.env.LOCALAPPDATA || process.env.APPDATA || os.tmpdir()).trim();
-  return path.join(localRoot, 'Mineradio', 'native-helper-temp');
+  return path.join(localRoot, 'MineTune', 'native-helper-temp');
 }
 
 function setNativeTempPath(value) {
@@ -174,7 +174,7 @@ function maskNeedsAdmin(mask) {
 }
 
 function makeTempPath(label, ext) {
-  return path.join(ensureNativeTempPath(), 'mineradio-' + label + '-' + process.pid + '-' + Date.now() + '.' + ext);
+  return path.join(ensureNativeTempPath(), 'minetune-' + label + '-' + process.pid + '-' + Date.now() + '.' + ext);
 }
 
 function safeUnlink(filePath) {
@@ -202,7 +202,7 @@ function runPowerShellFile(scriptPath, timeoutMs) {
         ...process.env,
         TEMP: ensureNativeTempPath(),
         TMP: ensureNativeTempPath(),
-        MINERADIO_NATIVE_TEMP_DIR: ensureNativeTempPath(),
+        MINETUNE_NATIVE_TEMP_DIR: ensureNativeTempPath(),
       },
     }, (error, stdout, stderr) => {
       const text = String(stdout || '').replace(/^\uFEFF/, '').trim();
@@ -230,29 +230,29 @@ function buildPurgeScript(mask, resultPath) {
   const m = normalizeMask(mask);
   const lines = [
     NATIVE_TYPE_BLOCK,
-    '[MineradioMemNative]::PreparePrivileges() | Out-Null',
+    '[MineTuneMemNative]::PreparePrivileges() | Out-Null',
     '$mask = ' + m,
-    '$before = [MineradioMemNative]::GetUsedPhys()',
-    '$loadBefore = [MineradioMemNative]::GetMemoryLoad()',
+    '$before = [MineTuneMemNative]::GetUsedPhys()',
+    '$loadBefore = [MineTuneMemNative]::GetMemoryLoad()',
     '$steps = @()',
   ];
 
   if ((m & MEMORY_MASK.workingSet) !== 0) {
-    lines.push('$steps += @{ id="workingSet"; status=[MineradioMemNative]::PurgeList(' + MEMORY_CMD.emptyWorkingSets + ') }');
-    lines.push('$steps += @{ id="systemFileCache"; status=[MineradioMemNative]::FlushSystemFileCache() }');
+    lines.push('$steps += @{ id="workingSet"; status=[MineTuneMemNative]::PurgeList(' + MEMORY_CMD.emptyWorkingSets + ') }');
+    lines.push('$steps += @{ id="systemFileCache"; status=[MineTuneMemNative]::FlushSystemFileCache() }');
   }
   if ((m & MEMORY_MASK.modifiedList) !== 0) {
-    lines.push('$steps += @{ id="modifiedList"; status=[MineradioMemNative]::PurgeList(' + MEMORY_CMD.flushModifiedList + ') }');
+    lines.push('$steps += @{ id="modifiedList"; status=[MineTuneMemNative]::PurgeList(' + MEMORY_CMD.flushModifiedList + ') }');
   }
   if ((m & MEMORY_MASK.standbyList) !== 0) {
-    lines.push('$steps += @{ id="standbyList"; status=[MineradioMemNative]::PurgeList(' + MEMORY_CMD.purgeStandbyList + ') }');
+    lines.push('$steps += @{ id="standbyList"; status=[MineTuneMemNative]::PurgeList(' + MEMORY_CMD.purgeStandbyList + ') }');
   }
   if ((m & MEMORY_MASK.standbyLow) !== 0) {
-    lines.push('$steps += @{ id="standbyLow"; status=[MineradioMemNative]::PurgeList(' + MEMORY_CMD.purgeStandbyLow + ') }');
+    lines.push('$steps += @{ id="standbyLow"; status=[MineTuneMemNative]::PurgeList(' + MEMORY_CMD.purgeStandbyLow + ') }');
   }
 
-  lines.push('$after = [MineradioMemNative]::GetUsedPhys()');
-  lines.push('$loadAfter = [MineradioMemNative]::GetMemoryLoad()');
+  lines.push('$after = [MineTuneMemNative]::GetUsedPhys()');
+  lines.push('$loadAfter = [MineTuneMemNative]::GetMemoryLoad()');
   lines.push('$obj = @{ ok=$true; beforeBytes=$before; afterBytes=$after; freedBytes=($before-$after); loadBefore=$loadBefore; loadAfter=$loadAfter; steps=$steps }');
   lines.push('$json = $obj | ConvertTo-Json -Compress -Depth 5');
   if (resultPath) {
@@ -316,7 +316,7 @@ function probeProcessElevation() {
   if (!isWin) return Promise.resolve(false);
   const scriptPath = writeTempScript('elev-check', [
     NATIVE_TYPE_BLOCK,
-    'Write-Output ([MineradioMemNative]::IsTokenElevated() | ConvertTo-Json -Compress)',
+    'Write-Output ([MineTuneMemNative]::IsTokenElevated() | ConvertTo-Json -Compress)',
   ]);
   return runPowerShellFile(scriptPath, 10000).then((value) => {
     if (typeof value !== 'boolean') throw new Error('PROCESS_ELEVATION_PROBE_INVALID');
@@ -361,7 +361,7 @@ function purgeSystemMemoryElevated(mask, options) {
       ok: false,
       disabled: true,
       needAdmin: false,
-      message: 'Elevated memory purge is disabled by default; Mineradio will not open administrator PowerShell windows.',
+      message: 'Elevated memory purge is disabled by default; MineTune will not open administrator PowerShell windows.',
     });
   }
   if (!isWin) {
@@ -409,9 +409,9 @@ function queryExtendedMemoryStats() {
   if (extendedCache.data && now - extendedCache.at < 8000) return Promise.resolve(extendedCache.data);
   const scriptPath = writeTempScript('mem-stats', [
     NATIVE_TYPE_BLOCK,
-    '$total = [MineradioMemNative]::GetTotalPhys()',
-    '$avail = [MineradioMemNative]::GetAvailPhys()',
-    '$load = [MineradioMemNative]::GetMemoryLoad()',
+    '$total = [MineTuneMemNative]::GetTotalPhys()',
+    '$avail = [MineTuneMemNative]::GetAvailPhys()',
+    '$load = [MineTuneMemNative]::GetMemoryLoad()',
     '$used = if ($total -gt $avail) { $total - $avail } else { 0 }',
     '@{ totalBytes=$total; freeBytes=$avail; usedBytes=$used; loadPercent=$load } | ConvertTo-Json -Compress',
   ]);
@@ -453,7 +453,7 @@ function trimAppWorkingSets(pids) {
   const scriptPath = writeTempScript('mem-trim', [
     'Add-Type @\'',
     'using System; using System.Runtime.InteropServices;',
-    'public static class MineradioTrim {',
+    'public static class MineTuneTrim {',
     '  [DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(IntPtr h);',
     '  [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int a, bool i, int pid);',
     '  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);',
@@ -466,7 +466,7 @@ function trimAppWorkingSets(pids) {
     '}',
     '\'@',
     '$pids = @(' + pidLiteral + ')',
-    '$trimmed = [MineradioTrim]::TrimMany([int[]]$pids)',
+    '$trimmed = [MineTuneTrim]::TrimMany([int[]]$pids)',
     'Write-Output (@{ ok=$true; trimmed=$trimmed; scope="app"; pids=$pids } | ConvertTo-Json -Compress)',
   ]);
   return runPowerShellFile(scriptPath, 20000)

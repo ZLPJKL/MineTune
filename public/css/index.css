@@ -259,8 +259,8 @@ body.desktop-mode-controls-open.desktop-shell.desktop-wallpaper-mode.desktop-wal
   }
 }
 
-/* Mineradio 内置跨平台歌单：仅扩展歌单面板与收藏弹窗，不触碰播放器玻璃层。 */
-.tag-source.mineradio {
+/* MineTune 内置跨平台歌单：仅扩展歌单面板与收藏弹窗，不触碰播放器玻璃层。 */
+.tag-source.minetune {
   color: #fff1bb;
   border-color: rgba(244, 210, 138, .42);
   background: rgba(244, 210, 138, .11);
@@ -409,12 +409,12 @@ html.desktop-shell-root body {
 :root {
   --saved-panel-glass-bg: rgba(0, 0, 0, .10);
   --saved-panel-glass-filter: blur(12px) saturate(1.8) brightness(1.16);
-  --saved-panel-glass-svg-filter: url(#mineradio-control-glass-filter) saturate(1);
+  --saved-panel-glass-svg-filter: url(#minetune-control-glass-filter) saturate(1);
   --saved-panel-glass-shadow: inset 0 0 2px 1px rgba(255, 255, 255, .35), inset 0 0 10px 4px rgba(255, 255, 255, .15), 0 4px 16px rgba(17, 17, 26, .05), 0 8px 24px rgba(17, 17, 26, .05), 0 16px 56px rgba(17, 17, 26, .05), inset 0 4px 16px rgba(17, 17, 26, .05), inset 0 8px 24px rgba(17, 17, 26, .05), inset 0 16px 56px rgba(17, 17, 26, .05);
   --saved-panel-glass-radius: 50px;
   --saved-button-glass-bg: rgba(0, 0, 0, .10);
   --saved-button-glass-filter: blur(12px) saturate(1.8) brightness(1.16);
-  --saved-button-glass-svg-filter: url(#mineradio-control-glass-filter) saturate(1);
+  --saved-button-glass-svg-filter: url(#minetune-control-glass-filter) saturate(1);
   --saved-button-glass-shadow: inset 0 0 2px 1px rgba(255, 255, 255, .34), inset 0 0 10px 4px rgba(255, 255, 255, .13), 0 10px 30px rgba(0, 0, 0, .18);
   --saved-button-glass-hover-bg: rgba(255, 255, 255, .055);
   --saved-button-glass-hover-shadow: inset 0 0 2px 1px rgba(255, 255, 255, .42), inset 0 0 12px 5px rgba(255, 255, 255, .17), 0 12px 34px rgba(0, 0, 0, .22), 0 0 18px rgba(255, 255, 255, .06)
@@ -1133,7 +1133,7 @@ body.sonic-workshop-active #custom-bg {
 }
 
 /* In layered-colorkey desktop composition Explorer keys only its own icon
-   surface. Mineradio keeps the same renderer-owned album, particle, custom,
+   surface. MineTune keeps the same renderer-owned album, particle, custom,
    Wallpaper Engine, and Sonic Workshop backgrounds as the normal player. */
 
 #canvas-container {
@@ -5139,8 +5139,8 @@ html.control-glass-svg-ok #bottom-bar {
 
 html.control-glass-svg-ok #bottom-bar.visible {
   background: rgba(0, 0, 0, .10);
-  backdrop-filter: url(#mineradio-control-glass-filter) saturate(1);
-  -webkit-backdrop-filter: url(#mineradio-control-glass-filter) saturate(1)
+  backdrop-filter: url(#minetune-control-glass-filter) saturate(1);
+  -webkit-backdrop-filter: url(#minetune-control-glass-filter) saturate(1)
 }
 
 #bottom-bar.soft-hidden {
@@ -14345,8 +14345,8 @@ body.desktop-shell.diy-mode #bottom-bar.stage-mode {
 /*  歌单/队列面板                                                 */
 /* ============================================================ */
 #playlist-panel {
-  --playlist-panel-open-ms: var(--mineradio-playlist-panel-open-ms, 280ms);
-  --playlist-panel-close-ms: var(--mineradio-playlist-panel-close-ms, 180ms);
+  --playlist-panel-open-ms: var(--minetune-playlist-panel-open-ms, 280ms);
+  --playlist-panel-close-ms: var(--minetune-playlist-panel-close-ms, 180ms);
   --playlist-panel-motion-ms: var(--playlist-panel-open-ms);
   --playlist-sticky-blur: 38px;
   --playlist-toolbar-blur: 28px;
@@ -14570,10 +14570,10 @@ html:fullscreen body.desktop-shell #playlist-panel {
 }
 
 .queue-hydration-spinner.spinning {
-  animation: mineradio-queue-loading-spin .72s linear infinite
+  animation: minetune-queue-loading-spin .72s linear infinite
 }
 
-@keyframes mineradio-queue-loading-spin {
+@keyframes minetune-queue-loading-spin {
   to { transform: rotate(360deg) }
 }
 
@@ -16088,8 +16088,8 @@ html.control-glass-svg-ok #top-right #user-btn.multi-account:hover {
 }
 
 html.control-glass-svg-ok .top-account-pill::before {
-  backdrop-filter: url(#mineradio-account-pill-glass-filter) saturate(1) !important;
-  -webkit-backdrop-filter: url(#mineradio-account-pill-glass-filter) saturate(1) !important;
+  backdrop-filter: url(#minetune-account-pill-glass-filter) saturate(1) !important;
+  -webkit-backdrop-filter: url(#minetune-account-pill-glass-filter) saturate(1) !important;
 }
 
 html.control-glass-svg-ok .search-mode-tabs button,
@@ -16098,8 +16098,8 @@ html.control-glass-svg-ok .search-history-chip {
   border-color: transparent !important;
   color: rgba(var(--fc-accent-rgb), .78) !important;
   box-shadow: var(--saved-button-glass-shadow) !important;
-  backdrop-filter: url(#mineradio-search-pill-glass-filter) saturate(1) !important;
-  -webkit-backdrop-filter: url(#mineradio-search-pill-glass-filter) saturate(1) !important;
+  backdrop-filter: url(#minetune-search-pill-glass-filter) saturate(1) !important;
+  -webkit-backdrop-filter: url(#minetune-search-pill-glass-filter) saturate(1) !important;
   overflow: visible !important;
 }
 
@@ -16138,8 +16138,8 @@ html.control-glass-svg-ok #search-area .search-mode-tabs {
 }
 
 html.control-glass-svg-ok #search-area.peek #search-box {
-  backdrop-filter: url(#mineradio-search-box-glass-filter) saturate(1) !important;
-  -webkit-backdrop-filter: url(#mineradio-search-box-glass-filter) saturate(1) !important;
+  backdrop-filter: url(#minetune-search-box-glass-filter) saturate(1) !important;
+  -webkit-backdrop-filter: url(#minetune-search-box-glass-filter) saturate(1) !important;
 }
 
 html.control-glass-svg-ok #search-box::before {
@@ -18572,5 +18572,103 @@ body.desktop-shell.desktop-wallpaper-mode.diy-mode #bottom-bar.stage-mode {
   body.desktop-shell.desktop-wallpaper-mode.diy-mode #bottom-bar,
   body.desktop-shell.desktop-wallpaper-mode.diy-mode #bottom-bar.stage-mode {
     width: calc(100vw - var(--desktop-safe-left) - var(--desktop-safe-right) - 24px);
+  }
+}
+
+/* ============================================================
+   二创免责声明（首次启动 / 更新面板入口）
+   ============================================================ */
+.disclaimer-modal {
+  max-width: 620px;
+  width: min(92vw, 620px);
+  max-height: 78vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 26px 28px 22px;
+  scrollbar-width: thin;
+}
+
+.disclaimer-kicker {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: rgba(244, 210, 138, .62);
+  margin-bottom: 8px;
+}
+
+.disclaimer-modal h2 {
+  text-align: left;
+  margin-bottom: 10px;
+}
+
+.disclaimer-lead {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, .55);
+  margin-bottom: 14px;
+}
+
+.disclaimer-lead code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: rgba(244, 210, 138, .82);
+}
+
+.disclaimer-list {
+  margin: 0 0 18px;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+
+.disclaimer-list li {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, .72);
+}
+
+.disclaimer-list strong {
+  color: rgba(255, 255, 255, .92);
+  font-weight: 600;
+}
+
+.disclaimer-list a {
+  color: rgba(244, 210, 138, .92);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.disclaimer-list a:hover {
+  text-decoration: underline;
+}
+
+.disclaimer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.update-legal-row {
+  margin-top: 10px;
+  text-align: center;
+}
+
+.update-legal-link {
+  background: none;
+  border: 0;
+  padding: 2px 6px;
+  color: rgba(255, 255, 255, .42);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.update-legal-link:hover {
+  color: rgba(244, 210, 138, .85);
+}
+
+@media (max-width: 640px) {
+  .disclaimer-modal {
+    max-height: 84vh;
+    padding: 20px 18px 18px;
   }
 }

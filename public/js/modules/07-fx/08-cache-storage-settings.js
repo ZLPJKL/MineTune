@@ -1,8 +1,8 @@
-function mineradioCacheStorageNode(id) {
+function minetuneCacheStorageNode(id) {
   return document.getElementById(id);
 }
 
-function formatMineradioCacheBytes(value) {
+function formatMineTuneCacheBytes(value) {
   var bytes = Math.max(0, Number(value) || 0);
   if (bytes < 1024) return bytes + ' B';
   var units = ['KB', 'MB', 'GB', 'TB'];
@@ -14,34 +14,34 @@ function formatMineradioCacheBytes(value) {
   return (bytes >= 100 || index === 0 ? bytes.toFixed(0) : bytes.toFixed(1)) + ' ' + units[index];
 }
 
-function setMineradioCacheStorageText(id, value) {
-  var node = mineradioCacheStorageNode(id);
+function setMineTuneCacheStorageText(id, value) {
+  var node = minetuneCacheStorageNode(id);
   if (node) node.textContent = value == null || value === '' ? '—' : String(value);
 }
 
-function applyMineradioCacheSettings(snapshot) {
+function applyMineTuneCacheSettings(snapshot) {
   if (!snapshot || !snapshot.ok) {
-    setMineradioCacheStorageText('cache-storage-total', '读取失败');
-    setMineradioCacheStorageText('cache-storage-note', snapshot && snapshot.error ? ('缓存设置不可用：' + snapshot.error) : '缓存设置不可用');
+    setMineTuneCacheStorageText('cache-storage-total', '读取失败');
+    setMineTuneCacheStorageText('cache-storage-note', snapshot && snapshot.error ? ('缓存设置不可用：' + snapshot.error) : '缓存设置不可用');
     return;
   }
   var settings = snapshot.settings || {};
   var usage = snapshot.usage || {};
-  setMineradioCacheStorageText('cache-storage-root', settings.rootPath);
-  setMineradioCacheStorageText('cache-storage-total', '已占用 ' + formatMineradioCacheBytes(usage.totalManagedBytes));
-  setMineradioCacheStorageText('cache-storage-lyrics-path', settings.lyricsPath);
-  setMineradioCacheStorageText('cache-storage-lyrics-size', formatMineradioCacheBytes(usage.lyricsBytes));
-  setMineradioCacheStorageText('cache-storage-chromium-path', settings.activeChromiumPath || settings.chromiumPath);
-  setMineradioCacheStorageText('cache-storage-chromium-size', formatMineradioCacheBytes(usage.chromiumBytes));
-  setMineradioCacheStorageText('cache-storage-beatmaps-path', settings.activeBeatmapsPath || settings.beatmapsPath);
-  setMineradioCacheStorageText('cache-storage-beatmaps-size', formatMineradioCacheBytes(usage.beatmapsBytes));
-  setMineradioCacheStorageText('cache-storage-wallpaper-path', settings.activeWallpaperEnginePath || settings.wallpaperEnginePath);
-  setMineradioCacheStorageText('cache-storage-wallpaper-size', formatMineradioCacheBytes(usage.wallpaperEngineBytes));
-  setMineradioCacheStorageText('cache-storage-userdata-path', settings.userDataPath || '系统安全数据目录');
-  setMineradioCacheStorageText('cache-storage-userdata-size', formatMineradioCacheBytes(usage.userDataBytes));
-  var restartButton = mineradioCacheStorageNode('cache-storage-restart');
+  setMineTuneCacheStorageText('cache-storage-root', settings.rootPath);
+  setMineTuneCacheStorageText('cache-storage-total', '已占用 ' + formatMineTuneCacheBytes(usage.totalManagedBytes));
+  setMineTuneCacheStorageText('cache-storage-lyrics-path', settings.lyricsPath);
+  setMineTuneCacheStorageText('cache-storage-lyrics-size', formatMineTuneCacheBytes(usage.lyricsBytes));
+  setMineTuneCacheStorageText('cache-storage-chromium-path', settings.activeChromiumPath || settings.chromiumPath);
+  setMineTuneCacheStorageText('cache-storage-chromium-size', formatMineTuneCacheBytes(usage.chromiumBytes));
+  setMineTuneCacheStorageText('cache-storage-beatmaps-path', settings.activeBeatmapsPath || settings.beatmapsPath);
+  setMineTuneCacheStorageText('cache-storage-beatmaps-size', formatMineTuneCacheBytes(usage.beatmapsBytes));
+  setMineTuneCacheStorageText('cache-storage-wallpaper-path', settings.activeWallpaperEnginePath || settings.wallpaperEnginePath);
+  setMineTuneCacheStorageText('cache-storage-wallpaper-size', formatMineTuneCacheBytes(usage.wallpaperEngineBytes));
+  setMineTuneCacheStorageText('cache-storage-userdata-path', settings.userDataPath || '系统安全数据目录');
+  setMineTuneCacheStorageText('cache-storage-userdata-size', formatMineTuneCacheBytes(usage.userDataBytes));
+  var restartButton = minetuneCacheStorageNode('cache-storage-restart');
   if (restartButton) restartButton.hidden = !settings.restartRequired;
-  setMineradioCacheStorageText(
+  setMineTuneCacheStorageText(
     'cache-storage-note',
     settings.restartRequired
       ? '歌词缓存已切换；封面、网络、音频分片、节奏分析与 WE 静音场景将在重启后改用新目录。'
@@ -49,32 +49,32 @@ function applyMineradioCacheSettings(snapshot) {
   );
 }
 
-function refreshMineradioCacheSettings() {
+function refreshMineTuneCacheSettings() {
   if (!window.desktopWindow || typeof window.desktopWindow.getCacheSettings !== 'function') {
-    applyMineradioCacheSettings({ ok: false, error: '仅桌面版支持本地缓存路径设置' });
+    applyMineTuneCacheSettings({ ok: false, error: '仅桌面版支持本地缓存路径设置' });
     return Promise.resolve();
   }
-  setMineradioCacheStorageText('cache-storage-total', '正在统计...');
-  return window.desktopWindow.getCacheSettings().then(applyMineradioCacheSettings).catch(function (error) {
-    applyMineradioCacheSettings({ ok: false, error: error && error.message || '读取失败' });
+  setMineTuneCacheStorageText('cache-storage-total', '正在统计...');
+  return window.desktopWindow.getCacheSettings().then(applyMineTuneCacheSettings).catch(function (error) {
+    applyMineTuneCacheSettings({ ok: false, error: error && error.message || '读取失败' });
   });
 }
 
-function chooseMineradioCacheRoot() {
+function chooseMineTuneCacheRoot() {
   if (!window.desktopWindow || typeof window.desktopWindow.chooseCacheDirectory !== 'function') return;
   window.desktopWindow.chooseCacheDirectory().then(function (choice) {
     if (!choice || !choice.ok || choice.canceled || !choice.rootPath) return;
     return window.desktopWindow.setCacheSettings({ rootPath: choice.rootPath });
   }).then(function (snapshot) {
-    if (snapshot) applyMineradioCacheSettings(snapshot);
+    if (snapshot) applyMineTuneCacheSettings(snapshot);
   }).catch(function (error) {
-    applyMineradioCacheSettings({ ok: false, error: error && error.message || '保存失败' });
+    applyMineTuneCacheSettings({ ok: false, error: error && error.message || '保存失败' });
   });
 }
 
-function restartMineradioForCachePath() {
+function restartMineTuneForCachePath() {
   if (!window.desktopWindow || typeof window.desktopWindow.restartApp !== 'function') return;
   window.desktopWindow.restartApp();
 }
 
-setTimeout(refreshMineradioCacheSettings, 450);
+setTimeout(refreshMineTuneCacheSettings, 450);

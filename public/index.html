@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mineradio</title>
+  <title>MineTune</title>
   <meta name="referrer" content="no-referrer">
   <link
     href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Inter:wght@200;300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700;900&family=UnifrakturCook:wght@700&display=swap"
@@ -83,7 +83,7 @@
 
       <!-- 主内容 -->
       <div class="splash-content">
-        <div class="splash-wordmark" id="splash-wordmark" aria-label="Mineradio">
+        <div class="splash-wordmark" id="splash-wordmark" aria-label="MineTune">
           <span class="splash-word-mine">Mine</span>
           <span class="splash-word-radio" aria-label="radio">rad<span class="splash-word-i"
               aria-hidden="true"></span><span class="splash-word-o">o</span></span>
@@ -158,15 +158,15 @@
       </div>
     </div>
 
-    <!-- 音乐 Home：只承载当前 Mineradio 数据，不引入外部仓库的服务端接口。 -->
-    <section id="empty-home" aria-label="Mineradio 音乐首页">
+    <!-- 音乐 Home：只承载当前 MineTune 数据，不引入外部仓库的服务端接口。 -->
+    <section id="empty-home" aria-label="MineTune 音乐首页">
       <div class="empty-home-shell">
         <div class="home-hero" aria-live="polite">
           <div class="daily-review-card">
             <div id="daily-review-date" class="daily-review-date"></div>
             <div id="daily-review-time" class="daily-review-time">--:--</div>
             <div class="daily-review-quote">“让今天的声音，从你喜欢的地方开始。”</div>
-            <div class="daily-review-source">— Mineradio</div>
+            <div class="daily-review-source">— MineTune</div>
             <div class="daily-review-actions">
               <button type="button" onclick="homeDashboardNextReview()">换一条</button>
               <button id="home-dashboard-video-choose" type="button" onclick="openHomeDashboardVideoPicker()">选择 MP4</button>
@@ -196,7 +196,7 @@
             onclick="playHomeDaily()">
             <div class="home-card-label">DAILY MIX</div>
             <div class="home-card-title">每日推荐</div>
-            <div class="home-card-sub">使用当前 Mineradio 推荐数据</div>
+            <div class="home-card-sub">使用当前 MineTune 推荐数据</div>
             <div class="home-card-art"></div>
           </button>
           <button class="home-card home-card-quick" data-home-tone="playlist" type="button"
@@ -341,7 +341,7 @@
       <div class="fx-head">
         <div>
           <div class="fx-title">视觉控制台</div>
-          <div class="fx-sub">MINERADIO VISUALS · 鼠标移开自动隐藏</div>
+          <div class="fx-sub">MINETUNE VISUALS · 鼠标移开自动隐藏</div>
         </div>
       </div>
 
@@ -805,7 +805,7 @@
             <div class="fx-toggle" id="t-desktopLyricsHighlight" onclick="toggleFx('desktopLyricsHighlight')"
               title="桌面歌词按播放进度高亮"><span>桌面歌词高亮跟随</span><span class="dot"></span></div>
             <div class="fx-toggle" id="t-wallpaperMode" onclick="toggleFx('wallpaperMode')"
-              title="把当前完整 Mineradio 放到 Windows 桌面；右上控制器可显示、隐藏桌面图标，Esc 退出">
+              title="把当前完整 MineTune 放到 Windows 桌面；右上控制器可显示、隐藏桌面图标，Esc 退出">
               <span>完整桌面模式<em class="fx-dev-badge">试验</em></span><span class="dot"></span></div>
           </div>
           <div class="fx-section-label">桌面 / 壁纸</div>
@@ -1036,7 +1036,7 @@
           <div class="fx-sub memory-status-sub" id="memory-status-sub">后台先压缩播放器进程；系统级释放可清工作集、修改页、待机页</div>
           <div class="fx-toggle-grid">
             <div class="fx-toggle" id="t-memoryAutoTrimApp" onclick="toggleFx('memoryAutoTrimApp')"
-              title="最小化、托盘后台或深度后台时压缩 Mineradio / Electron 工作集"><span>自动压缩播放器</span><span class="dot"></span></div>
+              title="最小化、托盘后台或深度后台时压缩 MineTune / Electron 工作集"><span>自动压缩播放器</span><span class="dot"></span></div>
             <div class="fx-toggle" id="t-memoryAutoTrimOnBackground" onclick="toggleFx('memoryAutoTrimOnBackground')"
               title="只在最小化、隐藏或不可见后台触发自动压缩，前台播放不打断"><span>后台触发压缩</span><span class="dot"></span></div>
             <div class="fx-toggle" id="t-memoryAutoSystemTrim" onclick="toggleFx('memoryAutoSystemTrim')"
@@ -1064,9 +1064,9 @@
             <div class="cache-storage-head"><span>统一缓存目录</span><span id="cache-storage-total">读取中...</span></div>
             <code class="cache-storage-path" id="cache-storage-root">桌面版启动后读取</code>
             <div class="cache-storage-actions">
-              <button class="fx-mini-btn ghost" type="button" onclick="chooseMineradioCacheRoot()">更改目录</button>
-              <button class="fx-mini-btn ghost" type="button" onclick="refreshMineradioCacheSettings()">刷新占用</button>
-              <button class="fx-mini-btn ghost" type="button" id="cache-storage-restart" onclick="restartMineradioForCachePath()" hidden>重启生效</button>
+              <button class="fx-mini-btn ghost" type="button" onclick="chooseMineTuneCacheRoot()">更改目录</button>
+              <button class="fx-mini-btn ghost" type="button" onclick="refreshMineTuneCacheSettings()">刷新占用</button>
+              <button class="fx-mini-btn ghost" type="button" id="cache-storage-restart" onclick="restartMineTuneForCachePath()" hidden>重启生效</button>
             </div>
             <div class="cache-storage-row"><span>歌词 / 译文缓存</span><b id="cache-storage-lyrics-size">—</b></div>
             <code class="cache-storage-path small" id="cache-storage-lyrics-path">—</code>
@@ -1211,7 +1211,7 @@
     <svg id="control-glass-svg" class="control-glass-filter-svg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"
       focusable="false">
       <defs>
-        <filter id="mineradio-control-glass-filter" color-interpolation-filters="sRGB" x="-12%" y="-28%" width="124%"
+        <filter id="minetune-control-glass-filter" color-interpolation-filters="sRGB" x="-12%" y="-28%" width="124%"
           height="156%">
           <feImage id="control-glass-map" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none"
             result="map"></feImage>
@@ -1237,7 +1237,7 @@
           <feBlend in="rg" in2="blue" mode="screen" result="output"></feBlend>
           <feGaussianBlur in="output" stdDeviation="0.5"></feGaussianBlur>
         </filter>
-        <filter id="mineradio-search-box-glass-filter" color-interpolation-filters="sRGB" x="-24%" y="-34%" width="158%"
+        <filter id="minetune-search-box-glass-filter" color-interpolation-filters="sRGB" x="-24%" y="-34%" width="158%"
           height="168%">
           <feImage id="search-box-glass-map" x="-10%" y="-4%" width="120%" height="108%" preserveAspectRatio="none"
             result="map"></feImage>
@@ -1263,7 +1263,7 @@
           <feBlend in="rg" in2="blue" mode="screen" result="output"></feBlend>
           <feGaussianBlur in="output" stdDeviation="0.5"></feGaussianBlur>
         </filter>
-        <filter id="mineradio-search-pill-glass-filter" color-interpolation-filters="sRGB" x="-48%" y="-68%"
+        <filter id="minetune-search-pill-glass-filter" color-interpolation-filters="sRGB" x="-48%" y="-68%"
           width="210%" height="236%">
           <feImage id="search-pill-glass-map" x="-24%" y="-14%" width="148%" height="128%" preserveAspectRatio="none"
             result="map"></feImage>
@@ -1289,7 +1289,7 @@
           <feBlend in="rg" in2="blue" mode="screen" result="output"></feBlend>
           <feGaussianBlur in="output" stdDeviation="0.35"></feGaussianBlur>
         </filter>
-        <filter id="mineradio-account-pill-glass-filter" color-interpolation-filters="sRGB" x="-72%" y="-70%"
+        <filter id="minetune-account-pill-glass-filter" color-interpolation-filters="sRGB" x="-72%" y="-70%"
           width="260%" height="240%">
           <feImage id="account-pill-glass-map" x="-32%" y="-14%" width="164%" height="128%" preserveAspectRatio="none"
             result="map"></feImage>
@@ -1749,7 +1749,7 @@
         <h2>收藏到歌单</h2>
         <div id="collect-current" class="collect-current"></div>
         <div class="collect-create">
-          <input id="collect-new-name" type="text" placeholder="新建 Mineradio 内置歌单" autocomplete="off" maxlength="40">
+          <input id="collect-new-name" type="text" placeholder="新建 MineTune 内置歌单" autocomplete="off" maxlength="40">
           <button class="modal-btn primary" onclick="createPlaylistFromCollect()">创建内置</button>
         </div>
         <div id="collect-list" class="collect-list"></div>
@@ -1819,7 +1819,7 @@
         <div class="update-panel-inner">
           <div class="update-panel-head">
             <div>
-              <div class="update-kicker">MINERADIO</div>
+              <div class="update-kicker">MINETUNE</div>
               <div id="update-modal-title" class="update-title">New release</div>
               <div id="update-modal-version" class="update-version">v2.2.0</div>
             </div>
@@ -1840,6 +1840,36 @@
             <button class="update-secondary-btn" type="button" onclick="closeUpdatePanel()">取消</button>
           </div>
           <div id="update-footnote" class="update-footnote">将在浏览器打开下载页面，软件不会在本地下载或应用补丁。</div>
+          <div class="update-legal-row">
+            <button id="update-disclaimer-btn" class="update-legal-link" type="button"
+              onclick="openStartupDisclaimer()">关于 MineTune · 免责声明</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="disclaimer-modal" class="modal-mask" role="dialog" aria-modal="true" aria-hidden="true"
+      aria-labelledby="disclaimer-title" aria-describedby="disclaimer-lead">
+      <div class="modal disclaimer-modal">
+        <div class="disclaimer-kicker">MINETUNE · GPL-3.0 二创项目</div>
+        <h2 id="disclaimer-title">免责声明</h2>
+        <p id="disclaimer-lead" class="disclaimer-lead">继续使用前，请阅读以下要点。完整声明见仓库根目录的
+          <code>DISCLAIMER.md</code>。</p>
+        <ol class="disclaimer-list">
+          <li><strong>原作与二创关系：</strong>本项目 MineTune 是对 Mineradio 的<strong>非官方二创</strong>，不是官方版本。
+            原作者为 <strong>XxHuberrr</strong>，原项目地址
+            <a href="https://github.com/XxHuberrr/Mineradio" target="_blank" rel="noreferrer">github.com/XxHuberrr/Mineradio</a>；
+            本项目未获原作者官方背书或技术支持。</li>
+          <li><strong>开源许可：</strong>沿用 GPL-3.0-only，按现状提供、不附带任何担保；修改与再分发须保留原作者版权与许可声明，并以同一许可公开源代码。</li>
+          <li><strong>与音乐平台无关：</strong>不是网易云音乐、QQ 音乐、酷狗、汽水音乐、Spotify 等任何平台的官方客户端，不提供绕过付费、会员或版权保护的能力。</li>
+          <li><strong>版权内容：</strong>程序不附带任何音乐、封面或歌词文件；相关内容来自第三方平台或你的本地文件，版权归各自权利人所有。</li>
+          <li><strong>账号风险：</strong>登录状态只保存在本机，但第三方平台可能限制异常登录；账号与数据风险由你自行承担，请先备份重要数据。</li>
+          <li><strong>名称与视觉：</strong>Mineradio 名称、MR Logo 与原始界面视觉归原作者所有；MineTune 名称仅用于区分本二创版本。</li>
+          <li><strong>责任限制：</strong>原作者与本二创维护者不对数据丢失、账号异常、设备故障或任何间接损失承担责任；如不同意，请立即停止使用并删除本程序。</li>
+        </ol>
+        <div class="btn-row disclaimer-actions">
+          <button type="button" class="modal-btn primary disclaimer-accept-btn"
+            onclick="acceptStartupDisclaimer()">我已了解并继续</button>
         </div>
       </div>
     </div>

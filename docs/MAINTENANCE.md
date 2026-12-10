@@ -1,6 +1,8 @@
-# 维护说明（二创向）
+# 维护说明（MineTune 二创版）
 
-本仓库已停更，作者公开源码供二创。以下是本地接手开发时需要知道的运行方式，以及一次缺陷清理的记录。
+本仓库是 **Mineradio** 的非官方二创版本，上游已停更、作者公开源码供二创。以下是接手开发时需要知道的运行方式、设计决策与本次整理记录。原作者与项目地址见 [DISCLAIMER.md](../DISCLAIMER.md)。
+
+> 仓库所在文件夹仍叫 `Mineradio-paused`（克隆自上游仓库名），这是本机目录名，与应用品牌无关；应用自身已全部改名为 MineTune。
 
 ## 环境要求
 
@@ -12,12 +14,12 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm start` | 以 Electron 启动桌面端（等同 `electron .`） |
+| `npm start` | 以 Electron 启动桌面端 |
 | `npm test` | 运行 `tests/*.test.js` 全部单元/静态回归测试 |
 | `npm run check` | 快速静态自检（不启动 Electron，约 10 秒） |
 | `npm run check:full` | 完整自检：静态检查 + 离屏 Electron 渲染冒烟 + 真实主进程启动恢复检查（约 1 分钟） |
 | `npm run build:win` | 生成 NSIS 安装包到 `dist/` |
-| `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/`（无需签名） |
+| `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/` |
 
 注意：如果当前终端设置了 `ELECTRON_RUN_AS_NODE=1`，Electron 会退化成纯 Node，`npm run check:full` 与打包后的冒烟会失败。运行前先清除该变量：
 
@@ -25,29 +27,47 @@
 $env:ELECTRON_RUN_AS_NODE = $null
 ```
 
+## 品牌与身份
+
+- 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
+- 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
+- 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
+- 节奏分析缓存：`D:\MineTuneCache`（无 D 盘时回退到用户数据目录）
+- 环境变量前缀：`MINETUNE_*`（如 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE`、`MINETUNE_UPDATE_*`、`MINETUNE_STARTUP_QA_*`）
+- 软件内更新：**已关闭**（`package.json` 的 `minetune.update.provider = "none"`），不会查询上游 Release
+
+改名时保留的受保护标识（不要改写）：
+
+- 域名 `mineradio.cn` / `mineradio.art` / `mineradiobfq.cn`
+- 上游仓库 `XxHuberrr/Mineradio`、`XxHuberrr/Mineradio-paused`
+- 社区移植仓库 `Wx2yZx/Mineradio-Qishui-QR-Login`、`ww085213/Mineradio-LX-Music`、`SLYysl/cuefield-mineradio`
+
 ## 已确认的设计决策（不要当成 bug）
 
-- **Spotify 平台已移除**：`server.js` 对所有 `/api/spotify/*` 返回 `404 PROVIDER_REMOVED`，前端也移除了登录入口与推荐 tab。`public/js` 中仍残留部分 Spotify 代码，属于历史遗留，恢复该平台需要同时恢复服务端路由。
-- **歌词整曲行会停在画面外**：多行模式下，整曲 track 行会为滚动预留位置，屏幕外的行通过 `mesh.visible=false` / 透明度 0 剔除。判断"幽灵译文行"时必须同时满足"可见且透明度过低以外"的条件，不能只看 y 坐标。
-- **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。
-- **登录彩蛋门禁**：桌面端会先清空历史登录态，需在界面输入口令解锁后才能调用登录接口。`MINERADIO_LOGIN_EASTER_EGG_GATE_FILE` 未设置时（例如直接 `node server.js`）门禁放行。
+- **Spotify 平台已移除**：`server.js` 对所有 `/api/spotify/*` 返回 `404 PROVIDER_REMOVED`，前端也移除了登录入口与推荐 tab。`public/js` 与 `spotify-api.js` 中仍保留历史代码，属于有意留存的参考实现，不是死链路；恢复该平台需要同时恢复服务端路由。
+- **歌词整曲行会停在画面外**：多行模式下，整曲 track 行会为滚动预留位置，屏幕外的行通过 `mesh.visible=false` / 透明度 0 剔除。判断"幽灵译文行"时必须同时满足"可见且有透明度"，不能只看 y 坐标。
+- **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版进一步关闭了更新检查。
+- **登录彩蛋门禁**：桌面端会先清空历史登录态，需在界面输入口令解锁后才能调用登录接口。`MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 未设置时（例如直接 `node server.js`）门禁放行。
+- **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
 
-## 本次缺陷清理记录
+## 本次整理记录
 
 1. **自检脚本误报（阻塞完整自检）**
    `scripts/quick-check.js` 把"屏幕外且已剔除的整曲译文行"判定为失控行，导致 `quick-check.bat full` 必然失败。现只统计真正在渲染（`mesh.visible` 且透明度 > 0.02）且距离过远的译文行，并在失败信息里带上行文本/父索引/坐标/透明度。
 2. **自检日志全部为空**
-   Electron 新版 `console-message` 事件改为单一事件对象，旧写法取不到消息，失败时看不到渲染进程日志。现同时兼容新旧两种签名。
+   Electron 新版 `console-message` 事件改为单一事件对象，旧写法取不到消息。现同时兼容新旧两种签名。
 3. **汽水接口错误码语义**
-   `/api/qishui/song/like`、`/playlist/collect`、`/playlist/add-song`、`/album/collect`、`/song/comments` 对缺少参数的请求返回 500（看起来像服务端崩溃）。现按 `qishuiWriteErrorStatus()` 区分：缺参数 400、未登录 401、缺少桌面运行时 503、其余 500。
+   `/api/qishui/song/like`、`/playlist/collect`、`/playlist/add-song`、`/album/collect`、`/song/comments` 对缺少参数的请求返回 500。现按 `qishuiWriteErrorStatus()` 区分：缺参数 400、未登录 401、缺少桌面运行时 503、其余 500。
 4. **汽水扫码登录在纯 Node 下崩溃**
    `qishui-auth-v6.js` 直接解构 `require('electron')`，在 `node server.js` 下得到 `undefined`，首个 `app.isReady()` 抛出 `Cannot read properties of undefined`。现检测运行时并抛出带错误码的 `QISHUI_QR_ELECTRON_REQUIRED`，HTTP 层返回 503 与可读提示。
 5. **扫码失败后状态卡在 pending**
-   `createQrCode()` 失败时未复位 `qrPending`，而 `getStatus().loggedIn` 依赖 `!qrPending`，会让已有的有效 Cookie 显示成未登录。现失败即复位（仅当没有更新的一代请求）。
+   `createQrCode()` 失败时未复位 `qrPending`，会让已有的有效 Cookie 显示成未登录。现失败即复位（仅当没有更新的一代请求）。
 6. **过期测试对齐**
    `tests/home-hero-mp4-platform-recommend.test.js` 仍要求 Spotify 推荐 tab；`tests/lyric-active-line-viewport-fit.test.js` 未接受新增的 `lyricLiveViewportFit` 开关。两处均按当前产品行为修正。
-7. **新增可执行入口**
-   `package.json` 增加 `test` / `check` / `check:full` 脚本；新增 `tests/qishui-error-status.test.js` 覆盖上面第 3、5 项。
+7. **重复旧函数清理**
+   `00-preset-archive-data.js` 有 8 个、`06-custom-background-colorlab.js` 有 1 个被后定义覆盖的旧函数，永远不可达；已删除（约 3.4 KB，无行为变化）。
+8. **改名 MineTune**
+   代码、配置、安装器、界面文案统一改名；新增免责声明（`DISCLAIMER.md` + 应用内弹窗）；关闭软件内更新检查。
 
 ## 已知环境噪音（非产品缺陷）
 

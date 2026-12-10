@@ -143,11 +143,11 @@ class BuiltInPlaylistLibrary {
     const first = playlist.tracks[0] || {};
     return {
       id: playlist.id,
-      provider: 'mineradio',
-      source: 'mineradio',
+      provider: 'minetune',
+      source: 'minetune',
       builtin: true,
       name: playlist.name,
-      creator: 'Mineradio',
+      creator: 'MineTune',
       trackCount: playlist.tracks.length,
       cover: cleanText(first.cover, '', 4096),
       createdAt: playlist.createdAt,

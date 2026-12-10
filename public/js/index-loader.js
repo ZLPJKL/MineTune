@@ -1,6 +1,6 @@
 'use strict';
 
-(function loadMineradioIndexModules() {
+(function loadMineTuneIndexModules() {
   const moduleCacheBust = String(Date.now());
   const modulePaths = [
     'js/modules/00-state/00-core-stores.js',
@@ -107,6 +107,7 @@
     'js/modules/10-shell/03-splash.js',
     'js/modules/10-shell/04-desktop-overlay-fullscreen.js',
     'js/modules/10-shell/05-startup-bindings.js',
+    'js/modules/10-shell/06-startup-disclaimer.js',
     'js/modules/11-main-loop.js',
   ];
 
@@ -116,13 +117,13 @@
     request.send(null);
 
     if ((request.status < 200 || request.status >= 300) && request.status !== 0) {
-      throw new Error('Failed to load Mineradio module: ' + path + ' (' + request.status + ')');
+      throw new Error('Failed to load MineTune module: ' + path + ' (' + request.status + ')');
     }
 
     return request.responseText;
   }
 
   const script = document.createElement('script');
-  script.text = modulePaths.map(readModule).join('') + '\n//# sourceURL=mineradio-index-modules.js\n';
+  script.text = modulePaths.map(readModule).join('') + '\n//# sourceURL=minetune-index-modules.js\n';
   document.currentScript.parentNode.insertBefore(script, document.currentScript.nextSibling);
 })();

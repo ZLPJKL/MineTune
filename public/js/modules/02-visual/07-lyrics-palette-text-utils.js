@@ -512,7 +512,7 @@ function updateLyricPaletteFromCover(coverCanvas) {
     if (fx.lyricColorMode !== 'custom') setStageLyricPalette(stageLyrics.coverPalette);
     if (typeof updateSonicGroundColorControls === 'function') updateSonicGroundColorControls();
     if (typeof updateSonicWorkshopColorControls === 'function') updateSonicWorkshopColorControls();
-    if (window.MineradioSonicWorkshop && typeof MineradioSonicWorkshop.pushProperties === 'function') MineradioSonicWorkshop.pushProperties(true);
+    if (window.MineTuneSonicWorkshop && typeof MineTuneSonicWorkshop.pushProperties === 'function') MineTuneSonicWorkshop.pushProperties(true);
   } catch (e) { }
 }
 

@@ -146,8 +146,8 @@ var lyricDisposeQueue = [];
 var lyricDisposeTimer = 0;
 
 function disposeOwnedLyricTexture(texture) {
-  if (!texture || !texture.userData || !texture.userData.__mineradioLyricOwned || texture.userData.__mineradioDisposed) return;
-  texture.userData.__mineradioDisposed = true;
+  if (!texture || !texture.userData || !texture.userData.__minetuneLyricOwned || texture.userData.__minetuneDisposed) return;
+  texture.userData.__minetuneDisposed = true;
   texture.dispose();
 }
 
@@ -182,7 +182,7 @@ function flushLyricDisposeQueue() {
     if (processed > 0 && now - startedAt >= 4.5) break;
   }
   if (typeof window !== 'undefined') {
-    window.__mineradioLyricDisposeStats = {
+    window.__minetuneLyricDisposeStats = {
       pendingMeshes: lyricDisposeQueue.length,
       lastChunkObjects: processed,
       lastChunkMs: Math.max(0, (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) - startedAt)
@@ -192,9 +192,9 @@ function flushLyricDisposeQueue() {
 }
 
 function disposeLyricMesh(mesh) {
-  if (!mesh || mesh.userData && mesh.userData.__mineradioDisposeQueued) return;
+  if (!mesh || mesh.userData && mesh.userData.__minetuneDisposeQueued) return;
   mesh.userData = mesh.userData || {};
-  mesh.userData.__mineradioDisposeQueued = true;
+  mesh.userData.__minetuneDisposeQueued = true;
   var lyricData = mesh.userData.lyric;
   if (lyricData && typeof disposeLyricQualityOwner === 'function') {
     disposeLyricQualityOwner(lyricData);

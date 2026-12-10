@@ -324,12 +324,12 @@ function collectRuntimePerfSnapshot(now) {
       ? collectFrameGateSnapshot(mainFrameGates)
       : null,
     deepSleep: isDeepBackgroundMode(),
-    probe: (window.__mineradioPerf && window.__mineradioPerf.summary)
-      ? window.__mineradioPerf.summary()
+    probe: (window.__minetunePerf && window.__minetunePerf.summary)
+      ? window.__minetunePerf.summary()
       : null
   };
 }
-window.__mineradioPerfSnapshot = collectRuntimePerfSnapshot;
+window.__minetunePerfSnapshot = collectRuntimePerfSnapshot;
 
 function requestBackgroundAppMemoryTrim(reason, delayMs) {
   if (!window.desktopWindow || typeof window.desktopWindow.trimAppMemory !== 'function') return;

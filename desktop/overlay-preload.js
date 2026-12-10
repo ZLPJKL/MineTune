@@ -8,12 +8,12 @@ function bind(channel, callback) {
 }
 
 contextBridge.exposeInMainWorld('desktopOverlay', {
-  onLyricsState: (callback) => bind('mineradio-desktop-lyrics-state', callback),
-  onWallpaperState: (callback) => bind('mineradio-wallpaper-state', callback),
-  setLyricsDrag: (dragging) => ipcRenderer.invoke('mineradio-desktop-lyrics-set-dragging', !!dragging),
-  setLyricsPointerCapture: (active) => ipcRenderer.invoke('mineradio-desktop-lyrics-set-pointer-capture', !!active),
-  setLyricsHotBounds: (bounds) => ipcRenderer.invoke('mineradio-desktop-lyrics-set-hot-bounds', bounds || {}),
-  setLyricsLockState: (locked) => ipcRenderer.invoke('mineradio-desktop-lyrics-set-lock-state', !!locked),
-  moveLyricsBy: (dx, dy) => ipcRenderer.invoke('mineradio-desktop-lyrics-move-by', Number(dx) || 0, Number(dy) || 0),
-  closeLyrics: () => ipcRenderer.invoke('mineradio-desktop-lyrics-set-enabled', false, {}),
+  onLyricsState: (callback) => bind('minetune-desktop-lyrics-state', callback),
+  onWallpaperState: (callback) => bind('minetune-wallpaper-state', callback),
+  setLyricsDrag: (dragging) => ipcRenderer.invoke('minetune-desktop-lyrics-set-dragging', !!dragging),
+  setLyricsPointerCapture: (active) => ipcRenderer.invoke('minetune-desktop-lyrics-set-pointer-capture', !!active),
+  setLyricsHotBounds: (bounds) => ipcRenderer.invoke('minetune-desktop-lyrics-set-hot-bounds', bounds || {}),
+  setLyricsLockState: (locked) => ipcRenderer.invoke('minetune-desktop-lyrics-set-lock-state', !!locked),
+  moveLyricsBy: (dx, dy) => ipcRenderer.invoke('minetune-desktop-lyrics-move-by', Number(dx) || 0, Number(dy) || 0),
+  closeLyrics: () => ipcRenderer.invoke('minetune-desktop-lyrics-set-enabled', false, {}),
 });

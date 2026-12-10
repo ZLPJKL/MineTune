@@ -267,12 +267,12 @@ function makeContentListManager() {
   async function loadMoreContentRows(reason) {
     if (!open || contentLoadingMore || !contentHasMore || !contentSource) return false;
     var url = contentPageUrl(contentNextOffset);
-    if (!url && contentSource.provider !== 'mineradio') return false;
+    if (!url && contentSource.provider !== 'minetune') return false;
     var token = requestToken;
     contentLoadingMore = true;
     panelDirty = true;
     try {
-      var r = contentSource.provider === 'mineradio'
+      var r = contentSource.provider === 'minetune'
         ? await builtInPlaylistTracksPage(contentSource.id, { limit: PLAYLIST_LAZY_BATCH_SIZE, offset: contentNextOffset })
         : await apiJson(url);
       if (!open || token !== requestToken) return false;
@@ -706,10 +706,10 @@ function makeContentListManager() {
       var kugouPlaylistId = String(playlistId || '').indexOf('kugou:') === 0 ? String(playlistId).slice(6) : '';
       var qishuiPlaylistId = String(playlistId || '').indexOf('qishui:') === 0 ? String(playlistId).slice(7) : '';
       var spotifyPlaylistId = String(playlistId || '').indexOf('spotify:') === 0 ? String(playlistId).slice(8) : '';
-      var builtInPlaylistId = String(playlistId || '').indexOf('mineradio:') === 0 ? String(playlistId).slice(10) : '';
+      var builtInPlaylistId = String(playlistId || '').indexOf('minetune:') === 0 ? String(playlistId).slice(10) : '';
       contentKind = podcastCollectionKey ? 'podcast' : 'playlist';
       contentSource = podcastCollectionKey ? null : {
-        provider: builtInPlaylistId ? 'mineradio' : (qqPlaylistId ? 'qq' : (kugouPlaylistId ? 'kugou' : (qishuiPlaylistId ? 'qishui' : (spotifyPlaylistId ? 'spotify' : 'netease')))),
+        provider: builtInPlaylistId ? 'minetune' : (qqPlaylistId ? 'qq' : (kugouPlaylistId ? 'kugou' : (qishuiPlaylistId ? 'qishui' : (spotifyPlaylistId ? 'spotify' : 'netease')))),
         id: builtInPlaylistId || qqPlaylistId || kugouPlaylistId || qishuiPlaylistId || spotifyPlaylistId || playlistId
       };
       // 拉取歌单/播客集合

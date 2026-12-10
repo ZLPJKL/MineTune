@@ -11,7 +11,7 @@ const QISHUI_RELATED_MEDIA_PATH = '/api/luna/v1/platform/feed/related-media/';
 const QISHUI_FEED_SONG_TAB_PATH = '/api/luna/v1/platform/feed/song-tab/';
 const QISHUI_SCOPE = 'luna.openapi.platform.play_core';
 const DEFAULT_QISHUI_TOKEN_FILE = path.join(__dirname, '.qishui-token');
-const QISHUI_UA = 'Mineradio/2.1.0 (Qishui official OpenAPI bridge)';
+const QISHUI_UA = 'MineTune/2.1.0 (Qishui official OpenAPI bridge)';
 const QISHUI_OAUTH_AUTH_URL = (process.env.QISHUI_OAUTH_AUTH_URL || 'https://open.douyin.com/platform/oauth/connect').replace(/\/+$/, '');
 const QISHUI_OAUTH_TOKEN_URL = process.env.QISHUI_OAUTH_TOKEN_URL || 'https://open.douyin.com/oauth/access_token/';
 const QISHUI_PUBLIC_ENABLED = process.env.QISHUI_PUBLIC_ENABLED !== '0';
@@ -27,7 +27,7 @@ const QISHUI_WEB_API_BASES = (process.env.QISHUI_WEB_API_BASES || 'https://api5-
 const QISHUI_WEB_PC_API_BASE = (process.env.QISHUI_WEB_PC_API_BASE || 'https://api.qishui.com').replace(/\/+$/, '');
 const QISHUI_PUBLIC_HEADERS = {
   'Accept': 'application/json,text/plain,*/*',
-  'User-Agent': 'Mineradio/2.1.0 (Qishui public catalog bridge)',
+  'User-Agent': 'MineTune/2.1.0 (Qishui public catalog bridge)',
 };
 const QISHUI_WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) SodaMusic/3.1.0 Chrome/136.0.7103.59 Electron/36.4.0-rs.22.release.main.1 TTElectron/36.4.0-rs.22.release.main.1 Safari/537.36';
 const QISHUI_PC_APP_UA = 'LunaPC/3.3.0(359450208)';
@@ -616,8 +616,8 @@ function getQishuiStatus(cookieText) {
       : tokenConfigured
       ? '已有旧版开放平台目录授权；账号功能仍需完成官方扫码登录。'
       : (QISHUI_PUBLIC_ENABLED
-        ? '请使用抖音 App 扫描 Mineradio 中的汽水官方二维码；未登录时仅保留公开搜索匹配。'
-        : '请使用抖音 App 扫描 Mineradio 中的汽水官方二维码完成登录。'),
+        ? '请使用抖音 App 扫描 MineTune 中的汽水官方二维码；未登录时仅保留公开搜索匹配。'
+        : '请使用抖音 App 扫描 MineTune 中的汽水官方二维码完成登录。'),
   };
 }
 
@@ -2559,9 +2559,9 @@ async function handleQishuiSearch(keywords, limit, cookieText, offset) {
       played_media: [],
       count: limit,
       common_params: {
-        trigger_name: 'mineradio_search',
+        trigger_name: 'minetune_search',
         scene: 'search',
-        source: 'mineradio',
+        source: 'minetune',
       },
     };
     try {
@@ -2600,9 +2600,9 @@ async function fetchQishuiFeedSongs(limit, cookieText) {
       count: limit,
       played_media: [],
       common_params: {
-        trigger_name: 'mineradio_feed',
+        trigger_name: 'minetune_feed',
         scene: 'feed',
-        source: 'mineradio',
+        source: 'minetune',
       },
     });
     const rawItems = extractQishuiMediaList(json);

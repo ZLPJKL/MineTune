@@ -11,14 +11,14 @@ if (!fs.existsSync(electron)) {
   process.exit(0);
 }
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mineradio-cuefield-electron-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-cuefield-electron-'));
 const qaScript = path.join(tempDir, 'cuefield-qa.js');
 const preload = path.join(tempDir, 'cuefield-preload.js');
 
 fs.writeFileSync(preload, `
 try {
-  window.localStorage.setItem('mineradio-startup-fast-skip-v1', 'true');
-  window.localStorage.removeItem('mineradio-cuefield-automix-v1');
+  window.localStorage.setItem('minetune-startup-fast-skip-v1', 'true');
+  window.localStorage.removeItem('minetune-cuefield-automix-v1');
 } catch (_) {}
 `, 'utf8');
 
@@ -26,11 +26,11 @@ fs.writeFileSync(qaScript, `
 const path = require('path');
 const { app, BrowserWindow } = require('electron');
 
-const appRoot = process.env.MINERADIO_QA_APP_ROOT;
-const preload = process.env.MINERADIO_QA_PRELOAD;
+const appRoot = process.env.MINETUNE_QA_APP_ROOT;
+const preload = process.env.MINETUNE_QA_PRELOAD;
 
 function finish(code, payload) {
-  console.log('MINERADIO_CUEFIELD_QA:' + JSON.stringify(payload));
+  console.log('MINETUNE_CUEFIELD_QA:' + JSON.stringify(payload));
   setTimeout(() => app.exit(code), 60);
 }
 
@@ -95,14 +95,14 @@ try {
     cwd: appRoot,
     env: {
       ...process.env,
-      MINERADIO_QA_APP_ROOT: appRoot,
-      MINERADIO_QA_PRELOAD: preload,
+      MINETUNE_QA_APP_ROOT: appRoot,
+      MINETUNE_QA_PRELOAD: preload,
     },
     encoding: 'utf8',
     timeout: 30000,
   });
   const stdout = String(result.stdout || '');
-  const match = stdout.match(/MINERADIO_CUEFIELD_QA:(\{.*\})/);
+  const match = stdout.match(/MINETUNE_CUEFIELD_QA:(\{.*\})/);
   const payload = match ? JSON.parse(match[1]) : null;
   if (result.error || result.status !== 0 || !payload || payload.ok !== true) {
     process.stdout.write(stdout);

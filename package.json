@@ -1,9 +1,9 @@
 {
-  "name": "mineradio",
-  "productName": "Mineradio",
+  "name": "minetune",
+  "productName": "MineTune",
   "version": "2.2.0",
-  "description": "Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。",
-  "author": "Mineradio",
+  "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
+  "author": "MineTune",
   "license": "GPL-3.0-only",
   "main": "desktop/main.js",
   "private": true,
@@ -17,8 +17,8 @@
     "build:win:internal-beta": "electron-builder --config electron-builder.internal-beta.json --win nsis --publish never"
   },
   "build": {
-    "appId": "com.mineradio.desktop",
-    "productName": "Mineradio",
+    "appId": "com.minetune.desktop",
+    "productName": "MineTune",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -41,6 +41,7 @@
       "dj-analyzer.js",
       "LICENSE",
       "NOTICE.md",
+      "DISCLAIMER.md",
       "docs/THIRD_PARTY_PORTS.md",
       "package.json",
       "!desktop/wallpaper-preload.js",
@@ -50,7 +51,7 @@
     ],
     "asar": false,
     "win": {
-      "executableName": "Mineradio",
+      "executableName": "MineTune",
       "icon": "build/icon.ico",
       "signAndEditExecutable": false,
       "target": [
@@ -68,35 +69,23 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Mineradio",
+      "shortcutName": "MineTune",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
       "include": "build/installer.nsh",
-      "artifactName": "Mineradio-${version}-Setup.${ext}"
-    },
-    "publish": [
-      {
-        "provider": "github",
-        "owner": "XxHuberrr",
-        "repo": "Mineradio"
-      }
-    ]
+      "artifactName": "MineTune-${version}-Setup.${ext}"
+    }
   },
-  "mineradio": {
+  "minetune": {
     "update": {
-      "provider": "github",
-      "owner": "XxHuberrr",
-      "repo": "Mineradio",
+      "provider": "none",
+      "disabled": true,
       "preview": false,
-      "preferMirrors": true,
-      "mirrors": [
-        "https://gh.llkk.cc/",
-        "https://ghfast.top/",
-        "https://gh-proxy.com/"
-      ]
+      "preferMirrors": false,
+      "mirrors": []
     }
   },
   "dependencies": {

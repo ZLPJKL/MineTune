@@ -2,8 +2,8 @@ function markAppPerf(name) {
   try {
     var value = performance.now();
     appPerfMarks.push({ name: name, value: Math.round(value) });
-    if (performance && performance.mark) performance.mark('mineradio:' + name);
-    if (appPerfMarks.length <= 16) console.debug('[MineradioPerf]', name, Math.round(value) + 'ms');
+    if (performance && performance.mark) performance.mark('minetune:' + name);
+    if (appPerfMarks.length <= 16) console.debug('[MineTunePerf]', name, Math.round(value) + 'ms');
   } catch (e) { }
 }
 markAppPerf('script-start');
@@ -13,7 +13,7 @@ function installStartupLongTaskObserver() {
     var observer = new PerformanceObserver(function (list) {
       list.getEntries().forEach(function (entry) {
         if (entry.startTime > 15000) return;
-        console.debug('[MineradioPerf] longtask', Math.round(entry.startTime) + 'ms', Math.round(entry.duration) + 'ms');
+        console.debug('[MineTunePerf] longtask', Math.round(entry.startTime) + 'ms', Math.round(entry.duration) + 'ms');
       });
     });
     observer.observe({ entryTypes: ['longtask'] });

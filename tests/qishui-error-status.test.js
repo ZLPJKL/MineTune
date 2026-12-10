@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mineradio-qishui-status-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-qishui-status-'));
 process.env.PORT = '0';
 process.env.HOST = '127.0.0.1';
 process.env.COOKIE_FILE = path.join(tempDir, '.cookie');
@@ -19,8 +19,8 @@ process.env.KUGOU_COOKIE_FILE = path.join(tempDir, '.kugou-cookie');
 process.env.QISHUI_COOKIE_FILE = path.join(tempDir, '.qishui-cookie');
 process.env.QISHUI_TOKEN_FILE = path.join(tempDir, '.qishui-token');
 process.env.QISHUI_QR_CONFIG_FILE = path.join(tempDir, '.qishui-qr-login.json');
-process.env.MINERADIO_BEAT_CACHE_DIR = path.join(tempDir, 'beatmaps');
-process.env.MINERADIO_LISTEN_SYNC_FILE = path.join(tempDir, 'listen-sync.json');
+process.env.MINETUNE_BEAT_CACHE_DIR = path.join(tempDir, 'beatmaps');
+process.env.MINETUNE_LISTEN_SYNC_FILE = path.join(tempDir, 'listen-sync.json');
 process.env.CUEFIELD_FEEDBACK_FILE = path.join(tempDir, 'cuefield-feedback.jsonl');
 
 const server = require('../server.js');

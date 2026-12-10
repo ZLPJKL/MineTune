@@ -675,7 +675,7 @@ function renderAudioOutputDeviceUi() {
     '<div class="audio-route-graph' + (bridgeEnabled ? ' bridge-on' : '') + '">' +
       '<svg id="audio-route-workflow-svg" class="workflow-link-layer audio-link-layer" aria-hidden="true"></svg>' +
       '<div class="audio-flow-source workflow-node" data-audio-node="player">' +
-        '<span class="route-node-kicker">SOURCE</span><span class="route-node-icon">MR</span><span class="route-node-text"><b>Mineradio Player</b><small>' + escHtml(summaryText) + '</small></span><span class="audio-source-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="flow-port out" data-audio-route-source="player" title="Mineradio 输出"></span>' +
+        '<span class="route-node-kicker">SOURCE</span><span class="route-node-icon">MR</span><span class="route-node-text"><b>MineTune Player</b><small>' + escHtml(summaryText) + '</small></span><span class="audio-source-meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="flow-port out" data-audio-route-source="player" title="MineTune 输出"></span>' +
       '</div>' +
       '<div class="audio-route-status"><span class="route-energy-dot"></span><b>Patch Bay</b><small>' + escHtml(audioOutputDeviceId ? '主监听已指定' : '主监听跟随系统默认') + '</small></div>' +
       '<div class="audio-route-board">' +
@@ -752,8 +752,8 @@ async function refreshAudioOutputDevices(showNotice) {
   }
 }
 function bindAudioOutputMirrorEvents(media) {
-  if (!media || media._mineradioAudioMirrorBound) return;
-  media._mineradioAudioMirrorBound = true;
+  if (!media || media._minetuneAudioMirrorBound) return;
+  media._minetuneAudioMirrorBound = true;
   ['play', 'playing', 'pause', 'ended', 'seeking', 'seeked', 'ratechange', 'volumechange', 'emptied'].forEach(function (name) {
     media.addEventListener(name, function () { syncAudioOutputMirrors(name); });
   });
@@ -824,13 +824,13 @@ function syncAudioOutputMirrors(reason) {
       mirror.playbackRate = audio.playbackRate || 1;
       audioOutputMirrorElements[id] = mirror;
     }
-    if (mirror._mineradioSinkId !== id || !mirror._mineradioSinkReady) {
-      mirror._mineradioSinkId = id;
-      if (!mirror._mineradioSinkBusy) {
-        mirror._mineradioSinkBusy = true;
+    if (mirror._minetuneSinkId !== id || !mirror._minetuneSinkReady) {
+      mirror._minetuneSinkId = id;
+      if (!mirror._minetuneSinkBusy) {
+        mirror._minetuneSinkBusy = true;
         Promise.resolve(applyAudioOutputMirrorSink(mirror, id)).then(function (ok) {
-          mirror._mineradioSinkBusy = false;
-          mirror._mineradioSinkReady = !!ok;
+          mirror._minetuneSinkBusy = false;
+          mirror._minetuneSinkReady = !!ok;
           if (ok) syncAudioOutputMirrors('mirror-sink-ready');
         });
       }
@@ -844,7 +844,7 @@ function syncAudioOutputMirrors(reason) {
         mirror.currentTime = audio.currentTime;
       }
     } catch (e) { }
-    if (!mirror._mineradioSinkReady) return;
+    if (!mirror._minetuneSinkReady) return;
     if (audio.paused || audio.ended) {
       try { mirror.pause(); } catch (e) { }
       markAudioOutputMirrorRuntime(id, 'paused', '随主播放器暂停');

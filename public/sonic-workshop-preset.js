@@ -2,7 +2,7 @@
 
 (function (global) {
   var INDEX = 8;
-  var BRIDGE_SRC = 'vendor/sonic-workshop/mineradio-bridge.html';
+  var BRIDGE_SRC = 'vendor/sonic-workshop/minetune-bridge.html';
   var MOUNT_ID = 'sonic-workshop-layer';
   var AUDIO_PUSH_INTERVAL_MS = 33;
   var MEDIA_PUSH_INTERVAL_MS = 250;
@@ -18,7 +18,7 @@
   var WORKSHOP_DEFAULT_PROPERTIES = {
     schemecolor: '0.3333333333333333 0.0196078431372549 0.3333333333333333',
     theme: 'coral-mirage',
-    mineradioCustomTheme: null,
+    minetuneCustomTheme: null,
     themeCycleInterval: 50,
     peakColorEnabled: true,
     peakColorIntensity: 0.62,
@@ -331,8 +331,8 @@
     var peak = rgbToHexLocal(peakRgb.r, peakRgb.g, peakRgb.b);
     var glow = clamp(0.62 + hsl.s * 0.20 + hsl.l * 0.10, 0.62, 0.98);
     return {
-      name: 'Mineradio Custom',
-      id: 'mineradio-custom',
+      name: 'MineTune Custom',
+      id: 'minetune-custom',
       __primaryColor: hex,
       uBaseColor1: mixHex('#000000', hex, 0.075),
       uBaseColor2: mixHex('#000000', hex, 0.18),
@@ -379,8 +379,8 @@
     var peakInfo = workshopHexInfo(peak);
     var glow = clamp(0.62 + info.chroma * 0.10 + Math.max(coolInfo.chroma, peakInfo.chroma) * 0.08 + Math.max(0, info.lum - 0.38) * 0.06, 0.62, 0.96);
     return {
-      name: 'Mineradio Region Palette',
-      id: 'mineradio-custom',
+      name: 'MineTune Region Palette',
+      id: 'minetune-custom',
       __primaryColor: primary,
       uBaseColor1: mixHex('#000000', base, 0.20),
       uBaseColor2: mixHex(base, primary, 0.22),
@@ -430,8 +430,8 @@
   function cloneWorkshopTheme(theme) {
     theme = theme || workshopCustomThemeForColor('#cb6c89');
     var out = {
-      name: theme.name || 'Mineradio Region Palette',
-      id: theme.id || 'mineradio-custom',
+      name: theme.name || 'MineTune Region Palette',
+      id: theme.id || 'minetune-custom',
       __primaryColor: normalizeHex(theme.__primaryColor || '#cb6c89', '#cb6c89'),
       uGlowIntensity: Number(theme.uGlowIntensity) || 1
     };
@@ -446,8 +446,8 @@
     to = cloneWorkshopTheme(to);
     t = clamp01(t);
     var out = {
-      name: to.name || from.name || 'Mineradio Region Palette',
-      id: to.id || from.id || 'mineradio-custom',
+      name: to.name || from.name || 'MineTune Region Palette',
+      id: to.id || from.id || 'minetune-custom',
       __primaryColor: mixHex(from.__primaryColor, to.__primaryColor, t),
       uGlowIntensity: Number((from.uGlowIntensity + (to.uGlowIntensity - from.uGlowIntensity) * t).toFixed(3))
     };
@@ -472,11 +472,11 @@
   }
 
   function applyWorkshopThemeTransition(props) {
-    if (!props || !props.mineradioCustomTheme) return props;
-    var target = cloneWorkshopTheme(props.mineradioCustomTheme);
+    if (!props || !props.minetuneCustomTheme) return props;
+    var target = cloneWorkshopTheme(props.minetuneCustomTheme);
     state.displayedTheme = target;
     state.themeTransition = null;
-    props.mineradioCustomTheme = target;
+    props.minetuneCustomTheme = target;
     props.schemecolor = hexToSchemeColor(target.__primaryColor);
     return props;
   }
@@ -507,16 +507,16 @@
     var frame = state.iframe && state.iframe.contentWindow;
     if (!frame) return;
     try {
-      if (type === 'mineradio-sonic-workshop-audio' && typeof frame.__mineradioApplyAudio === 'function') {
-        frame.__mineradioApplyAudio(payload.samples);
+      if (type === 'minetune-sonic-workshop-audio' && typeof frame.__minetuneApplyAudio === 'function') {
+        frame.__minetuneApplyAudio(payload.samples);
         return;
       }
-      if (type === 'mineradio-sonic-workshop-media' && typeof frame.__mineradioApplyMedia === 'function') {
-        frame.__mineradioApplyMedia(payload.media);
+      if (type === 'minetune-sonic-workshop-media' && typeof frame.__minetuneApplyMedia === 'function') {
+        frame.__minetuneApplyMedia(payload.media);
         return;
       }
-      if (type === 'mineradio-sonic-workshop-properties' && typeof frame.__mineradioApplyProperties === 'function') {
-        frame.__mineradioApplyProperties(payload.properties);
+      if (type === 'minetune-sonic-workshop-properties' && typeof frame.__minetuneApplyProperties === 'function') {
+        frame.__minetuneApplyProperties(payload.properties);
         return;
       }
     } catch (e) {}
@@ -619,12 +619,12 @@
       }
       paletteHexes.push(hex);
     });
-    props.theme = 'mineradio-custom';
-    props.mineradioCustomTheme = workshopCustomThemeForRegions(regions);
+    props.theme = 'minetune-custom';
+    props.minetuneCustomTheme = workshopCustomThemeForRegions(regions);
     props.schemecolor = hexToSchemeColor(colorHex);
-    props.__mineradioColorHex = colorHex;
-    props.__mineradioPaletteHexes = paletteHexes.join(',');
-    props.__mineradioNearestTheme = fx.sonicWorkshopColorMode === 'custom' ? customTheme : workshopThemeForColor(colorHex);
+    props.__minetuneColorHex = colorHex;
+    props.__minetunePaletteHexes = paletteHexes.join(',');
+    props.__minetuneNearestTheme = fx.sonicWorkshopColorMode === 'custom' ? customTheme : workshopThemeForColor(colorHex);
     return props;
   }
 
@@ -636,7 +636,7 @@
     if (!force && key === state.lastPropertiesKey && now - state.lastPropertiesAt < PROPERTIES_PUSH_INTERVAL_MS) return;
     state.lastPropertiesKey = key;
     state.lastPropertiesAt = now;
-    postMessage('mineradio-sonic-workshop-properties', { properties: props });
+    postMessage('minetune-sonic-workshop-properties', { properties: props });
   }
 
   function pushMedia(force) {
@@ -657,7 +657,7 @@
     state.lastMediaKey = key;
     state.lastMediaAt = now;
     state.media = media;
-    postMessage('mineradio-sonic-workshop-media', { media: media });
+    postMessage('minetune-sonic-workshop-media', { media: media });
   }
 
   function rawAudioArray() {
@@ -753,7 +753,7 @@
     var now = nowMs();
     if (!force && now - state.lastAudioAt < AUDIO_PUSH_INTERVAL_MS) return;
     state.lastAudioAt = now;
-    postMessage('mineradio-sonic-workshop-audio', { samples: buildAudioSamples(audioFrame || {}) });
+    postMessage('minetune-sonic-workshop-audio', { samples: buildAudioSamples(audioFrame || {}) });
   }
 
   function update(dt, ctx) {
@@ -799,7 +799,7 @@
 
   global.addEventListener && global.addEventListener('message', function (event) {
     var data = event && event.data || {};
-    if (data.type === 'mineradio-sonic-workshop-ready') {
+    if (data.type === 'minetune-sonic-workshop-ready') {
       state.ready = true;
       pushProperties(true);
       pushMedia(true);
@@ -807,7 +807,7 @@
     }
   });
 
-  global.MineradioSonicWorkshop = {
+  global.MineTuneSonicWorkshop = {
     INDEX: INDEX,
     isActive: isActive,
     update: update,

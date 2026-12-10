@@ -75,7 +75,7 @@ async function mainTarget(timeoutMs = 15000) {
     } catch (_) { }
     await sleep(100);
   }
-  throw new Error('Mineradio CDP target was not ready');
+  throw new Error('MineTune CDP target was not ready');
 }
 
 async function run() {
@@ -108,15 +108,15 @@ async function run() {
       searchArea.classList.add('peek');
       await new Promise((resolve) => setTimeout(resolve, 520));
       const rect = input.getBoundingClientRect();
-      window.__mineradioKeyboardProbe = { trustedPointerDown: false, pointerTarget: '', f13: 0 };
+      window.__minetuneKeyboardProbe = { trustedPointerDown: false, pointerTarget: '', f13: 0 };
       document.addEventListener('pointerdown', (event) => {
-        window.__mineradioKeyboardProbe.trustedPointerDown = event.isTrusted === true;
-        window.__mineradioKeyboardProbe.pointerTarget = event.target && event.target.id || '';
+        window.__minetuneKeyboardProbe.trustedPointerDown = event.isTrusted === true;
+        window.__minetuneKeyboardProbe.pointerTarget = event.target && event.target.id || '';
       }, { once: true, capture: true });
-      window.__mineradioKeyboardProbeKeyListener = (event) => {
-        if (event.code === 'F13') window.__mineradioKeyboardProbe.f13 += 1;
+      window.__minetuneKeyboardProbeKeyListener = (event) => {
+        if (event.code === 'F13') window.__minetuneKeyboardProbe.f13 += 1;
       };
-      document.addEventListener('keydown', window.__mineradioKeyboardProbeKeyListener, { capture: true });
+      document.addEventListener('keydown', window.__minetuneKeyboardProbeKeyListener, { capture: true });
       return {
         status,
         originalValue: input.value,
@@ -189,7 +189,7 @@ async function run() {
     });
     await sleep(140);
 
-    const marker = `MineradioKeyboardFocus-${Date.now()}`;
+    const marker = `MineTuneKeyboardFocus-${Date.now()}`;
     await client.call('Input.insertText', { text: marker });
     await client.call('Input.dispatchKeyEvent', {
       type: 'keyDown',
@@ -209,7 +209,7 @@ async function run() {
 
     const restored = await client.evaluate(`(() => {
       const input = document.getElementById('search-input');
-      const probe = window.__mineradioKeyboardProbe || {};
+      const probe = window.__minetuneKeyboardProbe || {};
       const snapshot = {
         documentFocused: document.hasFocus(),
         activeId: document.activeElement && document.activeElement.id || '',
@@ -225,7 +225,7 @@ async function run() {
     assert.equal(restored.trustedPointerDown, true,
       'CDP pointer plumbing did not reach the renderer as a trusted pointer event');
     assert.equal(restored.documentFocused, true,
-      'trusted Mineradio pointerdown did not restore renderer keyboard focus');
+      'trusted MineTune pointerdown did not restore renderer keyboard focus');
     assert.equal(restored.activeId, 'search-input');
     assert.equal(restored.inserted, true, 'focused search input did not accept text');
     assert.equal(restored.f13 > 0, true, 'renderer did not receive a keydown after focus restoration');
@@ -248,7 +248,7 @@ async function run() {
       manualHardwareChecksStillRequired: [
         'Click the search field with the real mouse and type English text.',
         'Use the real Chinese IME and confirm composition/candidate input works.',
-        'After clicking a real desktop icon, click Mineradio again and test Space, arrows, and configured local hotkeys.',
+        'After clicking a real desktop icon, click MineTune again and test Space, arrows, and configured local hotkeys.',
       ],
       leftEnabled: leaveEnabled,
     }, null, 2));
@@ -262,11 +262,11 @@ async function run() {
         }
         const searchArea = document.getElementById('search-area');
         if (searchArea && !${originalSearchPeek}) searchArea.classList.remove('peek');
-        if (window.__mineradioKeyboardProbeKeyListener) {
-          document.removeEventListener('keydown', window.__mineradioKeyboardProbeKeyListener, true);
-          delete window.__mineradioKeyboardProbeKeyListener;
+        if (window.__minetuneKeyboardProbeKeyListener) {
+          document.removeEventListener('keydown', window.__minetuneKeyboardProbeKeyListener, true);
+          delete window.__minetuneKeyboardProbeKeyListener;
         }
-        delete window.__mineradioKeyboardProbe;
+        delete window.__minetuneKeyboardProbe;
         try { await desktopWindow.setDesktopSoftwareLocked(false); } catch (_) { }
         if (!${leaveEnabled}) {
           fx.wallpaperMode = false;
