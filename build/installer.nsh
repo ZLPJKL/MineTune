@@ -117,6 +117,8 @@
 !macroend
 
 !macro customInstall
+  WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
   FileOpen $0 "$INSTDIR\${MINETUNE_INSTALL_MARKER}" w
   ${IfNot} ${Errors}
     FileWrite $0 "MineTune install root$\r$\n"
@@ -1116,6 +1118,15 @@ FunctionEnd
 
 !macro customUnInit
   StrCpy $MineTuneDeleteAppData "0"
+  ReadRegStr $0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation"
+  ${If} $0 != ""
+    Push "$0"
+    Call un.MineTuneInstallDirLooksOwned
+    Pop $1
+    ${If} $1 == "1"
+      StrCpy $INSTDIR "$0"
+    ${EndIf}
+  ${EndIf}
   ReadEnvStr $0 "MINETUNE_UNINSTALL_DELETE_APPDATA"
   ${If} $0 == "1"
     StrCpy $MineTuneDeleteAppData "1"
@@ -1183,6 +1194,18 @@ Function un.MineTuneTrimInstallDir
 FunctionEnd
 
 Function un.MineTuneValidateUninstallDir
+  Push "$INSTDIR"
+  Call un.MineTuneInstallDirLooksOwned
+  Pop $0
+  ${If} $0 != "1"
+    Push "$EXEDIR"
+    Call un.MineTuneInstallDirLooksOwned
+    Pop $0
+    ${If} $0 == "1"
+      StrCpy $INSTDIR "$EXEDIR"
+    ${EndIf}
+  ${EndIf}
+
   Push "$INSTDIR"
   Call un.MineTuneTrimInstallDir
   Pop $0
