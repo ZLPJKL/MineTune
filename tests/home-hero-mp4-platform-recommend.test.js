@@ -95,12 +95,14 @@ test('home hero video is low-impact and releases its object URL off home', () =>
 
 test('platform recommendation entry uses real feeds and does not synthesize radio searches', () => {
   assert.match(indexHtml, /id="home-platform-recommend-mask"/);
-  for (const source of ['netease', 'qishui', 'qq', 'kugou']) {
+  for (const source of ['netease', 'qishui', 'qq']) {
     assert.match(indexHtml, new RegExp(`data-home-recommend-source="${source}"`));
   }
   // Spotify was removed as a provider (server answers PROVIDER_REMOVED), so the
   // recommendation tab must not come back without restoring the server routes.
   assert.doesNotMatch(indexHtml, /data-home-recommend-source="spotify"/);
+  // Kugou was removed as a provider together with its server routes.
+  assert.doesNotMatch(indexHtml, /data-home-recommend-source="kugou"/);
   const openRadio = namedFunctionSource(dashboardScript, 'openHomeDashboardRadio');
   assert.match(openRadio, /openHomePlatformRecommendations\s*\(/);
   assert.doesNotMatch(openRadio, /runHomeSearch|通勤|深夜|专注|私人电台/);
@@ -112,7 +114,7 @@ test('platform recommendation entry uses real feeds and does not synthesize radi
   assert.match(neteaseLoader, /\/api\/podcast\/hot/);
   const feedConfig = namedFunctionSource(dashboardScript, 'homePlatformRecommendationFeedConfig');
   assert.match(feedConfig, /\/api\/qishui\/feed/);
-  assert.match(feedConfig, /\/api\/kugou\/recommendations/);
+  assert.doesNotMatch(feedConfig, /\/api\/kugou\//);
   assert.doesNotMatch(feedConfig, /\/api\/spotify\//);
   assert.doesNotMatch(feedConfig, /\/api\/qq\/|search/);
   assert.match(namedFunctionSource(dashboardScript, 'loadHomePlatformFeedRecommendations'), /apiJson\s*\(\s*config\.endpoint/);

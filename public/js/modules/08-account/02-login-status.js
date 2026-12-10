@@ -542,11 +542,9 @@ function renderUserBtn() {
       return renderTopAccountPill(provider);
     }).join('');
   } else {
-    btn.classList.add('logged-out', 'login-eye-avatar');
+    btn.classList.add('logged-out');
     btn.title = '登录账号';
-    btn.innerHTML = typeof loginEasterEggEyeMarkup === 'function'
-      ? loginEasterEggEyeMarkup(true)
-      : '<span class="login-word">登录</span>';
+    btn.innerHTML = '<span class="login-word">登录</span>';
   }
   if (typeof updateAccountPillGlassDisplacementMap === 'function') {
     requestAnimationFrame(updateAccountPillGlassDisplacementMap);

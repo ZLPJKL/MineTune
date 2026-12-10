@@ -300,7 +300,7 @@ function isSameTitleArtist(source, candidate) {
   return a.some(function (name) { return b.indexOf(name) >= 0; });
 }
 var SOURCE_FALLBACK_SEARCH_TIMEOUT_MS = 6500;
-var SOURCE_FALLBACK_DIRECT_PROVIDERS = ['netease', 'qq', 'kugou'];
+var SOURCE_FALLBACK_DIRECT_PROVIDERS = ['netease', 'qq'];
 var SOURCE_FALLBACK_RECOVERY_TIMEOUT_MS = 20000;
 var SOURCE_FALLBACK_MAX_QUEUE_ADVANCES = 2;
 var SOURCE_FALLBACK_MAX_PROVIDER_ATTEMPTS = 4;
@@ -464,7 +464,7 @@ function sourceFallbackProviderReady(provider) {
   if (SOURCE_FALLBACK_DIRECT_PROVIDERS.indexOf(provider) < 0) return false;
   var status = typeof platformStatus === 'function' ? platformStatus(provider) : null;
   if (!status || !status.loggedIn) return false;
-  if (provider === 'qq' || provider === 'kugou') return status.playbackKeyReady === true;
+  if (provider === 'qq') return status.playbackKeyReady === true;
   return true;
 }
 function alternatePlaybackProviders(song) {

@@ -77,14 +77,14 @@ function onUserBtnClick() {
   }
   showLoginModal({ provider: hasAnyPlatformLogin() ? firstLoggedProvider() : loginProvider, source: 'top-account' });
 }
-var ACCOUNT_PROVIDER_KEYS = ['netease', 'qq', 'kugou', 'qishui'];
+var ACCOUNT_PROVIDER_KEYS = ['netease', 'qq', 'qishui'];
 var ACCOUNT_PROVIDER_ORDER_STORE_KEY = 'minetune-account-provider-order-v1';
 var ACCOUNT_PROVIDER_VISIBLE_STORE_KEY = 'minetune-account-provider-visible-v1';
 var topAccountPillDrag = null;
 var topAccountPillClickSuppressed = false;
 
 function normalizeAccountProviderKey(provider) {
-  return provider === 'qq' ? 'qq' : (provider === 'kugou' ? 'kugou' : (provider === 'qishui' ? 'qishui' : 'netease'));
+  return provider === 'qq' ? 'qq' : (provider === 'qishui' ? 'qishui' : 'netease');
 }
 function normalizeAccountProviderList(list) {
   var seen = {};
@@ -219,7 +219,6 @@ function syncAccountProviderOrderUi() {
 }
 function platformMeta(provider) {
   if (provider === 'qq') return { key: 'qq', short: 'QQ', label: 'QQ 音乐', app: 'QQ 音乐 App', dot: 'qq' };
-  if (provider === 'kugou') return { key: 'kugou', short: 'KG', label: '酷狗音乐', app: '酷狗音乐 App', dot: 'kugou' };
   if (provider === 'qishui') return { key: 'qishui', short: 'QS', label: '汽水音乐', app: '汽水音乐 App', dot: 'qishui' };
   if (provider === 'spotify') return { key: 'spotify', short: 'SP', label: 'Spotify', app: 'Spotify', dot: 'spotify' };
   return { key: 'netease', short: 'NE', label: '网易云音乐', app: '网易云音乐 App', dot: 'netease' };
@@ -227,7 +226,6 @@ function platformMeta(provider) {
 function platformStatus(provider) {
   if (provider === 'spotify') return spotifyLoginStatus;
   if (provider === 'qishui') return qishuiLoginStatus;
-  if (provider === 'kugou') return kugouLoginStatus;
   return provider === 'qq' ? qqLoginStatus : loginStatus;
 }
 function providerVipType(provider, status) {
@@ -280,7 +278,7 @@ function hasPlatformLogin(provider) {
   return !!(st && st.loggedIn);
 }
 function hasAnyPlatformLogin() {
-  return hasPlatformLogin('netease') || hasPlatformLogin('qq') || hasPlatformLogin('kugou') || hasPlatformLogin('qishui');
+  return hasPlatformLogin('netease') || hasPlatformLogin('qq') || hasPlatformLogin('qishui');
 }
 function firstLoggedProvider() {
   if (hasPlatformLogin(activeAccountProvider)) return activeAccountProvider;
@@ -305,9 +303,8 @@ function providerMembershipNeedsSync(provider, status) {
     (typeof qqLoginNeedsAuthorizationRefresh === 'function' && qqLoginNeedsAuthorizationRefresh(status)) ||
     (typeof qqMembershipNeedsSync === 'function' && qqMembershipNeedsSync(status))
   );
-  if (provider !== 'kugou' && provider !== 'qishui') return false;
-  return !!(status.stale || status.membershipStale ||
-    (provider === 'kugou' ? status.membershipVerified !== true : status.membershipKnown !== true));
+  if (provider !== 'qishui') return false;
+  return !!(status.stale || status.membershipStale || status.membershipKnown !== true);
 }
 function providerVipBadge(provider, status, idAttr, includeNormal) {
   status = status || platformStatus(provider) || {};

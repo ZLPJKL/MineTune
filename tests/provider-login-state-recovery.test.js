@@ -64,17 +64,12 @@ test('API timeout remains active while a response body is stalled', async () => 
 
 test('temporary provider errors retain account identity without claiming current authorization', async () => {
   const ctx = renderer();
-  const kg = await ctx.refreshKugouLoginStatus();
   const qs = await ctx.refreshQishuiLoginStatus();
-  for (const status of [kg, qs]) {
-    assert.equal(status.loggedIn, true);
-    assert.equal(status.stale, true);
-    assert.equal(status.membershipStale, true);
-    assert.equal(status.playbackKeyReady, false);
-    assert.match(ctx.providerVipBadge(status.provider, status, '', true), /待同步/);
-  }
-  assert.equal(kg.membershipVerified, false);
-  assert.equal(kg.playbackReady, false);
+  assert.equal(qs.loggedIn, true);
+  assert.equal(qs.stale, true);
+  assert.equal(qs.membershipStale, true);
+  assert.equal(qs.playbackKeyReady, false);
+  assert.match(ctx.providerVipBadge(qs.provider, qs, '', true), /待同步/);
   assert.equal(ctx.notices.length, 0);
 });
 

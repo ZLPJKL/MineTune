@@ -108,33 +108,33 @@ function openProviderLogin(provider) {
   showLoginModal({ provider: provider });
 }
 
-var logoutAllAccountsResetBusy = false;
-var logoutAllAccountsResetConfirmUntil = 0;
-var logoutAllAccountsResetConfirmTimer = null;
+var logoutAllAccountsBusy = false;
+var logoutAllAccountsConfirmUntil = 0;
+var logoutAllAccountsConfirmTimer = null;
 
-function clearLogoutAllAccountsResetConfirmation() {
-  logoutAllAccountsResetConfirmUntil = 0;
-  if (logoutAllAccountsResetConfirmTimer) {
-    window.clearTimeout(logoutAllAccountsResetConfirmTimer);
-    logoutAllAccountsResetConfirmTimer = null;
+function clearLogoutAllAccountsConfirmation() {
+  logoutAllAccountsConfirmUntil = 0;
+  if (logoutAllAccountsConfirmTimer) {
+    window.clearTimeout(logoutAllAccountsConfirmTimer);
+    logoutAllAccountsConfirmTimer = null;
   }
   var button = document.getElementById('login-reset-all-btn');
   if (button) {
     button.classList.remove('confirming');
-    if (!logoutAllAccountsResetBusy) button.textContent = '退出登录';
+    if (!logoutAllAccountsBusy) button.textContent = '退出登录';
   }
 }
 
-function armLogoutAllAccountsResetConfirmation() {
-  logoutAllAccountsResetConfirmUntil = Date.now() + 5000;
+function armLogoutAllAccountsConfirmation() {
+  logoutAllAccountsConfirmUntil = Date.now() + 5000;
   var button = document.getElementById('login-reset-all-btn');
   if (button) {
     button.classList.add('confirming');
     button.textContent = '再次点击确认';
   }
   if (typeof showToast === 'function') showToast('再次点击“退出登录”以清除全部平台 Cookie');
-  if (logoutAllAccountsResetConfirmTimer) window.clearTimeout(logoutAllAccountsResetConfirmTimer);
-  logoutAllAccountsResetConfirmTimer = window.setTimeout(clearLogoutAllAccountsResetConfirmation, 5000);
+  if (logoutAllAccountsConfirmTimer) window.clearTimeout(logoutAllAccountsConfirmTimer);
+  logoutAllAccountsConfirmTimer = window.setTimeout(clearLogoutAllAccountsConfirmation, 5000);
 }
 
 function resetAllProviderRendererLoginState() {
@@ -169,15 +169,15 @@ function resetAllProviderRendererLoginState() {
   }
 }
 
-async function logoutAllAccountsAndResetEasterEgg() {
-  if (logoutAllAccountsResetBusy) return;
-  if (Date.now() > logoutAllAccountsResetConfirmUntil) {
-    armLogoutAllAccountsResetConfirmation();
+async function logoutAllAccounts() {
+  if (logoutAllAccountsBusy) return;
+  if (Date.now() > logoutAllAccountsConfirmUntil) {
+    armLogoutAllAccountsConfirmation();
     return;
   }
-  logoutAllAccountsResetBusy = true;
+  logoutAllAccountsBusy = true;
   var button = document.getElementById('login-reset-all-btn');
-  clearLogoutAllAccountsResetConfirmation();
+  clearLogoutAllAccountsConfirmation();
   if (button) {
     button.disabled = true;
     button.textContent = '正在清除…';
@@ -186,15 +186,9 @@ async function logoutAllAccountsAndResetEasterEgg() {
     await Promise.allSettled([
       apiJson('/api/logout'),
       apiJson('/api/qq/logout'),
-      apiJson('/api/kugou/logout'),
       apiJson('/api/qishui/logout')
     ]);
-    var result = await requestLoginEasterEggReplayReset();
-    if (!result || !result.ok || result.unlocked || result.resetComplete === false) {
-      throw new Error(result && (result.error || result.message) || 'LOGIN_EASTER_EGG_REPLAY_RESET_FAILED');
-    }
     resetAllProviderRendererLoginState();
-    resetLoginEasterEggUiForReplay();
     closeCollectModal();
     closeUserModal();
     closeLoginModal();
@@ -207,12 +201,12 @@ async function logoutAllAccountsAndResetEasterEgg() {
     if (typeof setHomeControlsLocked === 'function') setHomeControlsLocked(true);
     if (typeof updateEmptyHomeVisibility === 'function') updateEmptyHomeVisibility({ forceLoad: false });
     if (typeof renderHomeDashboard === 'function') renderHomeDashboard();
-    showToast('已退出全部账号，登录彩蛋已重新开启');
+    showToast('已退出全部账号');
   } catch (error) {
-    console.warn('Logout all accounts and reset easter egg failed:', error);
+    console.warn('Logout all accounts failed:', error);
     showToast('清理未完成，请重启后重试');
   } finally {
-    logoutAllAccountsResetBusy = false;
+    logoutAllAccountsBusy = false;
     if (button) {
       button.disabled = false;
       button.classList.remove('confirming');

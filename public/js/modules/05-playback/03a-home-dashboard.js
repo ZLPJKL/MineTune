@@ -860,7 +860,6 @@ function homePlatformRecommendationSourceLabel(source) {
     netease: '网易云',
     qishui: '汽水',
     qq: 'QQ 音乐',
-    kugou: '酷狗音乐',
   }[source] || '当前平台';
 }
 
@@ -872,13 +871,6 @@ function homePlatformRecommendationFeedConfig(source) {
       cardLabel: '汽水推荐 Feed',
       readyText: '来自汽水推荐 Feed',
       playlistName: '汽水推荐 Feed',
-    },
-    kugou: {
-      endpoint: '/api/kugou/recommendations?limit=12',
-      sectionTitle: '推荐 FM',
-      cardLabel: '酷狗推荐 FM',
-      readyText: '来自酷狗 FM 推荐',
-      playlistName: '酷狗推荐 FM',
     },
   }[source] || null;
 }
@@ -1207,7 +1199,7 @@ function bindHomePlatformRecommendationControls() {
     closeHomePlatformRecommendations();
     if (kind === 'netease-playlist' && typeof openHomePlaylist === 'function') openHomePlaylist(index);
     else if (kind === 'netease-song' && typeof playHomeSong === 'function') playHomeSong(index);
-    else if (/^(qishui|kugou|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
+    else if (/^(qishui|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
   });
   if (list) list.addEventListener('scroll', scheduleHomePlatformDailyWindowRender, { passive: true });
   window.addEventListener('resize', scheduleHomePlatformDailyWindowRender, { passive: true });
@@ -1236,8 +1228,8 @@ function openHomePlatformRecommendations(preferredSource) {
     ? 'netease'
     : (qishuiLoginStatus && (qishuiLoginStatus.loggedIn || qishuiLoginStatus.configured)
       ? 'qishui'
-      : (kugouLoginStatus && kugouLoginStatus.loggedIn ? 'kugou' : 'netease'));
-  var source = /^(netease|qishui|qq|kugou)$/.test(String(preferredSource || '')) ? preferredSource : defaultSource;
+      : 'netease');
+  var source = /^(netease|qishui|qq)$/.test(String(preferredSource || '')) ? preferredSource : defaultSource;
   loadHomePlatformRecommendations(source, false);
   setTimeout(function () {
     var activeTab = mask.querySelector('[data-home-recommend-source="' + source + '"]');

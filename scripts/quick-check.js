@@ -266,7 +266,6 @@ function runQQVipEntitlementRegressionCheck() {
   const testFiles = [
     path.join(appRoot, 'tests', 'qq-vip-entitlement.test.js'),
     path.join(appRoot, 'tests', 'kugou-vip-hardening.test.js'),
-    path.join(appRoot, 'tests', 'kugou-login-bridge.test.js'),
     path.join(appRoot, 'tests', 'kugou-api-resilience.test.js'),
     path.join(appRoot, 'tests', 'provider-login-state-recovery.test.js'),
     path.join(appRoot, 'tests', 'provider-entitlement-boundary.test.js'),
@@ -279,24 +278,6 @@ function runQQVipEntitlementRegressionCheck() {
     process.stdout.write(result.stdout || '');
     process.stderr.write(result.stderr || '');
     fail('QQ/Kugou provider entitlement regression failed');
-  }
-  process.stdout.write(result.stdout || '');
-}
-
-function runLoginEasterEggGateRegressionCheck() {
-  logStep('Login easter egg one-time gate and IME focus regression');
-  const testFiles = [
-    path.join(appRoot, 'tests', 'login-easter-egg-gate.test.js'),
-    path.join(appRoot, 'tests', 'login-easter-egg-ime-focus.test.js'),
-  ];
-  const result = spawnSync(process.execPath, ['--test'].concat(testFiles), {
-    cwd: appRoot,
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout || '');
-    process.stderr.write(result.stderr || '');
-    fail(`login easter egg gate/IME regression failed: ${testFiles.map(rel).join(', ')}`);
   }
   process.stdout.write(result.stdout || '');
 }
@@ -5661,7 +5642,6 @@ async function main() {
   runCuratedVisualPresetsRegressionCheck();
   runVisualClarityAndPortraitFullscreenRegressionCheck();
   runQQVipEntitlementRegressionCheck();
-  runLoginEasterEggGateRegressionCheck();
   runQishuiProviderDistributionRegressionCheck();
   runProviderRemovalDiyCinemaRegressionCheck();
   runVisualPerformanceControlsRegressionCheck();

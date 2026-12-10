@@ -172,7 +172,7 @@ test('catalogue search readiness is separate from login state', () => {
   assert.equal(sandbox.canSearch('spotify-off'), false);
   assert.equal(sandbox.canSearch('netease'), true);
   assert.equal(sandbox.canSearch('qq'), true);
-  assert.equal(sandbox.canSearch('kugou'), true);
+  assert.equal(sandbox.canSearch('kugou'), false, 'removed provider must not expose catalogue search');
 });
 
 test('ranking favors exact originals while preserving explicitly requested versions', () => {

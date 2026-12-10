@@ -52,7 +52,7 @@ function initStartupDisclaimer() {
   if (!mask) return;
   if (startupDisclaimerRetryTimer) return;
   var attempts = 0;
-  // Never stack on top of the login easter-egg gate or the startup login guide.
+  // Never stack on top of the startup login guide or another open modal.
   // The splash overlay can outlive its animation in hidden/offscreen windows, so
   // after a bounded wait the disclaimer opens anyway instead of never showing.
   var tryShow = function () {
