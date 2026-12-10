@@ -2,7 +2,7 @@
 
 ## 本二创项目的发布边界
 
-- 当前版本：**1.0.0**（Tag `v1.0.0`，基于上游 Mineradio 2.2.0 源码）。
+- 当前版本：**1.0.0**（Tag `v1.0`，基于上游 Mineradio 2.2.0 源码）。
 - 许可证：**GPL-3.0-only**，详见 `LICENSE`；原作者与项目地址见 `DISCLAIMER.md`。
 - **本项目不发布预编译安装包，也没有网盘下载入口**；GitHub Release 仅提供源代码归档（自动生成的 Source code zip / tar.gz）。
 - 软件内更新检查已关闭（`package.json` 的 `minetune.update.provider = "none"`），不会向上游仓库发起版本查询。

@@ -29,7 +29,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.0.0**（Tag 1.0.0，基于上游 Mineradio 2.2.0 源码）
+- 当前版本：**1.0.0**（Tag `v1.0`，基于上游 Mineradio 2.2.0 源码）
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
