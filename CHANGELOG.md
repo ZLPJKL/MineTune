@@ -1,5 +1,9 @@
 # Changelog
 
+## MineTune 1.1.6（安装器视觉统一，2026-12-11）
+
+- 安装器不再强制深色标题栏，与卸载器统一为浅色标题栏；两边的上方 UI 现在保持一致。
+
 ## MineTune 1.1.5（稳定性与安全加固，2026-12-11）
 
 - 修复 Sonic Topography 未初始化时点击触发 `addRipple` 抛 `Cannot set properties of undefined (setting 'x')` 的异常，并补充回归测试。

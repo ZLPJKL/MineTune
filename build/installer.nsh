@@ -207,8 +207,8 @@ FunctionEnd
 !ifndef BUILD_UNINSTALLER
 Function MineTuneGuiInit
   System::Call 'user32::SetWindowText(p $HWNDPARENT, t "安装 MineTune")'
-  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 1, i 4) i .r0'
-  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 19, *i 1, i 4) i .r0'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 0, i 4) i .r0'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 19, *i 0, i 4) i .r0'
   Call MineTuneTintCommonControls
 FunctionEnd
 
@@ -1026,6 +1026,8 @@ FunctionEnd
 
 Function un.MineTuneUnGuiInit
   System::Call 'user32::SetWindowText(p $HWNDPARENT, t "卸载 MineTune")'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 0, i 4) i .r0'
+  System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 19, *i 0, i 4) i .r0'
 FunctionEnd
 
 Function un.MineTuneUnWelcomeShow
