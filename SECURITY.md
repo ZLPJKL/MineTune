@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-本二创项目按现状维护，不承诺固定更新周期，也不发布预编译安装包。安全问题请通过本仓库的 Issue 反馈。
+本二创项目按现状维护，不承诺固定更新周期；Windows 安装包仅通过本仓库 GitHub Releases 发布。安全问题请通过本仓库的 Issue 反馈。
 
 ## 与上游的关系
 
@@ -10,7 +10,8 @@ MineTune 是 [Mineradio](https://github.com/XxHuberrr/Mineradio) 的非官方二
 
 ## Installer Safety Notice
 
-- 本二创项目**没有发布任何官方安装包、网盘链接或下载站**。如果你看到声称提供 MineTune 安装包的页面，请视为第三方来源并自行评估风险。
+- 本二创项目**仅在本仓库 GitHub Releases 发布安装包**；网盘、第三方下载站或“MineTune 下载页”均非本项目渠道，请自行评估风险。
+- 安装包未做代码签名，运行前请核对 Release 页公布的 SHA-256，并对 SmartScreen 提示选择“更多信息 → 仍要运行”。
 - 上游 Mineradio 的 `v1.0.10` 及更早安装包存在安全风险，已不建议安装；相关说明见上游仓库。
 - 本项目从源码构建时默认关闭代码签名（`signAndEditExecutable: false`），自行构建的产物可能触发 SmartScreen 提示。
 
