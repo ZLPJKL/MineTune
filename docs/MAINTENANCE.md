@@ -2,7 +2,7 @@
 
 本仓库是 **Mineradio** 的非官方二创版本，上游已停更、作者公开源码供二创。以下是接手开发时需要知道的运行方式、设计决策与本次整理记录。原作者与项目地址见 [DISCLAIMER.md](../DISCLAIMER.md)。
 
-> 仓库所在文件夹仍叫 `Mineradio-paused`（克隆自上游仓库名），这是本机目录名，与应用品牌无关；应用自身已全部改名为 MineTune。
+> 源码文件夹在桌面的 `ZZZ\MineTune`；已安装的运行目录在 `%LOCALAPPDATA%\Programs\MineTune`，桌面与开始菜单的快捷方式都指向后者。
 
 ## 环境要求
 
