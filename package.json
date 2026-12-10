@@ -1,7 +1,7 @@
 {
   "name": "minetune",
   "productName": "MineTune",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
   "author": "MineTune",
   "license": "GPL-3.0-only",
@@ -73,10 +73,13 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerSidebar": "build/installerSidebar.bmp",
-      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/uninstallerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",
       "include": "build/installer.nsh",
-      "artifactName": "MineTune-${version}-Setup.${ext}"
+      "artifactName": "MineTune-${version}-Setup.${ext}",
+      "installerLanguages": [
+        "zh_CN"
+      ]
     }
   },
   "minetune": {
