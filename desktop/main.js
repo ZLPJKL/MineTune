@@ -5566,10 +5566,13 @@ async function createWindowOnce() {
   });
 
   win.webContents.on('did-finish-load', () => {
-    showMainWindowSafely(win, 'did-finish-load');
+    // During boot the window is transparent and has no painted frame yet;
+    // showing here can expose the compositor's white backdrop before
+    // startup.html paints. ready-to-show is the first-paint signal.
+    if (startupCompleted) showMainWindowSafely(win, 'did-finish-load');
   });
   win.webContents.on('dom-ready', () => {
-    showMainWindowSafely(win, 'dom-ready');
+    if (startupCompleted) showMainWindowSafely(win, 'dom-ready');
   });
   win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return;
@@ -5792,11 +5795,26 @@ async function createWindowOnce() {
 
   const startupShell = path.join(__dirname, 'startup.html');
   if (fs.existsSync(startupShell)) {
+    // Let the dark startup shell paint before navigating to the main page.
+    // Otherwise ready-to-show can fire during the navigation, exposing the
+    // transparent window's white backdrop before the main document paints.
+    const shellFirstPaint = new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, 1200);
+      win.once('ready-to-show', done);
+    });
     win.loadFile(startupShell).catch((error) => {
       if (!/ERR_ABORTED|ERR_FAILED/i.test(String(error && error.message || error))) {
         console.warn('[StartupWindow] startup shell skipped:', error.message || error);
       }
     });
+    await shellFirstPaint;
   }
 
   await ensureLocalServerStarted();
