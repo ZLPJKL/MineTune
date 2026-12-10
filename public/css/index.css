@@ -7835,6 +7835,16 @@ body.login-guide-active #login-guide-canvas {
   transition: transform .58s cubic-bezier(.18, .86, .24, 1), filter .34s ease
 }
 
+.dual-login-modal .login-panel-head {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  min-height: 29px
+}
+
 .dual-login-modal.login-details-open .login-node-graph {
   transform: translateY(-4px)
 }
