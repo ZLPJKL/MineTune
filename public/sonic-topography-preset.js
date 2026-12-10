@@ -849,6 +849,7 @@
   }
 
   function addRipple(x, z, strength, white) {
+    if (!state.ripples || state.ripples.length < RIPPLE_MAX) return;
     var idx = state.rippleIdx;
     var r = state.ripples[idx];
     r.x = x;

@@ -119,7 +119,7 @@ const {
 const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge');
 
 const PORT = process.env.PORT || 3000;
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
@@ -755,10 +755,14 @@ function compactBeatMapCachePayload(body) {
   };
 }
 function readBeatMapCache(key) {
-  const file = safeBeatMapCacheFile(key);
-  if (!file || !fs.existsSync(file)) return null;
-  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-  return raw && raw.map ? raw : null;
+  try {
+    const file = safeBeatMapCacheFile(key);
+    if (!file || !fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return raw && raw.map ? raw : null;
+  } catch (_) {
+    return null;
+  }
 }
 function writeBeatMapCache(body) {
   const payload = compactBeatMapCachePayload(body);
@@ -6677,8 +6681,14 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  let filePath = pn === '/' ? '/index.html' : pn;
-  filePath = path.join(__dirname, 'public', filePath);
+  const publicRoot = path.resolve(__dirname, 'public');
+  const relativePath = pn === '/' ? 'index.html' : pn.replace(/^[/\\]+/, '');
+  const filePath = path.resolve(publicRoot, relativePath);
+  if (filePath !== publicRoot && !filePath.startsWith(publicRoot + path.sep)) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
   serveStatic(res, filePath);
 });
 

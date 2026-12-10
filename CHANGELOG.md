@@ -1,5 +1,12 @@
 # Changelog
 
+## MineTune 1.1.5（稳定性与安全加固，2026-12-11）
+
+- 修复 Sonic Topography 未初始化时点击触发 `addRipple` 抛 `Cannot set properties of undefined (setting 'x')` 的异常，并补充回归测试。
+- 静态资源服务增加目录边界校验，拒绝越出 `public` 的路径；服务默认只监听 `127.0.0.1`，仍可用 `HOST` 环境变量覆盖。
+- 节拍缓存文件损坏时按未命中处理，不再把 JSON 解析异常抛到请求层。
+- 测试增至 179 项。
+
 ## MineTune 1.1.1（安装兼容性修复，2026-12-11）
 
 - 移除“电脑有 D-Z 盘就不允许安装到 C 盘”的限制，现在可以自由选择任意盘的 MineTune 目录。
