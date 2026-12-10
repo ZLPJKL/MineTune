@@ -173,9 +173,9 @@ test('subsequent imports append to the persistent library by default', async (t)
 test('GB18030 sidecar lyrics and synchronized embedded lyrics normalize to readable LRC', () => {
   const gb18030 = Buffer.concat([
     Buffer.from('[00:01.00]', 'ascii'),
-    Buffer.from([0xca, 0xc0, 0xbd, 0xe7, 0xba, 0xcd, 0xc6, 0xbd]),
+    Buffer.from([0xb2, 0xe2, 0xca, 0xd4, 0xb8, 0xe8, 0xb4, 0xca]),
   ]);
-  assert.equal(decodeLyricBuffer(gb18030), '[00:01.00]世界和平');
+  assert.equal(decodeLyricBuffer(gb18030), '[00:01.00]测试歌词');
   assert.equal(embeddedLyricText({
     lyrics: [{
       syncText: [

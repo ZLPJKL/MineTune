@@ -47,7 +47,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **Spotify 与酷狗已移除**：`server.js` 对 `/api/spotify/*` 与 `/api/kugou/*` 统一返回 `404 PROVIDER_REMOVED`；前端的登录入口、账号 tab、搜索模式、平台推荐 tab 与搜索/回退清单都已移除，可用平台只剩网易云、QQ 音乐、汽水音乐。`spotify-api.js`、`kugou-api.js` 与部分播放适配代码作为历史参考保留但不暴露入口；恢复平台需要同时恢复服务端路由与前端清单。
 - **歌词整曲行会停在画面外**：多行模式下，整曲 track 行会为滚动预留位置，屏幕外的行通过 `mesh.visible=false` / 透明度 0 剔除。判断"幽灵译文行"时必须同时满足"可见且有透明度"，不能只看 y 坐标。
 - **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版进一步关闭了更新检查。
-- **登录彩蛋门禁已删除**：不再有“心愿是 / 世界和平”解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
+- **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
 
 ## 本次整理记录
@@ -69,7 +69,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 8. **改名 MineTune**
    代码、配置、安装器、界面文案统一改名；新增免责声明（`DISCLAIMER.md` + 应用内弹窗）；关闭软件内更新检查。
 9. **删除登录彩蛋门禁**
-   移除“心愿是 / 世界和平”解锁界面、桌面端 `login-easter-egg-gate.js`、服务端 423 拦截、相关 IPC 与 CSS（约 16 KB 样式），登录按钮现在直接打开登录面板。
+   移除登录彩蛋解锁界面、桌面端 `login-easter-egg-gate.js`、服务端 423 拦截、相关 IPC 与 CSS（约 16 KB 样式），登录按钮现在直接打开登录面板。
 
 10. **移除酷狗平台**
    `/api/kugou/*` 返回 404；删除搜索模式 KG、登录平台 tab、账号 tab/补登按钮、平台推荐 tab，并从搜索顺序、账号顺序与音源回退清单中移除；`kugou-api.js` 等内部实现保留作参考。
