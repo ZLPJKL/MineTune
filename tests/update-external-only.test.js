@@ -26,7 +26,7 @@ function serverFunctionSource(name, nextName) {
 }
 
 test('release update metadata accepts only a bounded HTTPS external page', () => {
-  assert.equal(packageData.version, '1.1.0');
+  assert.equal(packageData.version, '1.1.1');
   assert.equal(packageData.minetune.update.preview, false);
   assert.match(serverText, /function safeExternalUpdateUrl\(value\)/);
   assert.match(serverText, /raw\.length > 2048/);

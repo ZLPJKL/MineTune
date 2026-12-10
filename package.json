@@ -1,7 +1,7 @@
 {
   "name": "minetune",
   "productName": "MineTune",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
   "author": "MineTune",
   "license": "GPL-3.0-only",

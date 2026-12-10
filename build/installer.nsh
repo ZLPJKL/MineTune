@@ -79,8 +79,32 @@
   Var MineTuneUnSmallFont
 !endif
 
+!macro MineTuneDropStaleUninstallRegistry
+  ReadRegStr $0 HKCU "${UNINSTALL_REGISTRY_KEY}" "UninstallString"
+  ${If} $0 != ""
+    StrCpy $4 $0 1 0
+    StrCmp $4 '"' 0 MineTuneStaleDone
+    StrCpy $1 $0 "" 1
+    StrCpy $2 0
+    MineTuneStaleLoop:
+      StrCpy $3 $1 1 $2
+      StrCmp $3 '"' MineTuneStaleFound
+      StrCmp $3 "" MineTuneStaleFound
+      IntOp $2 $2 + 1
+      Goto MineTuneStaleLoop
+    MineTuneStaleFound:
+      StrCpy $1 $1 $2
+      ${IfNot} ${FileExists} "$1"
+        DeleteRegKey HKCU "${UNINSTALL_REGISTRY_KEY}"
+        DeleteRegKey HKCU "${INSTALL_REGISTRY_KEY}"
+      ${EndIf}
+  ${EndIf}
+  MineTuneStaleDone:
+!macroend
+
 !macro customInit
   !ifndef BUILD_UNINSTALLER
+    !insertmacro MineTuneDropStaleUninstallRegistry
     StrCpy $MineTuneExplicitInstallDir "0"
     StrCpy $MineTuneUserPickedDir "0"
     StrCpy $0 "$LOCALAPPDATA\Programs\${MINETUNE_INSTALL_DIR_NAME}"
@@ -109,7 +133,7 @@
     LangString MUI_UNTEXT_FINISH_TITLE 2052 "卸载完成"
     LangString MUI_UNTEXT_FINISH_SUBTITLE 2052 "MineTune 已从这台电脑移除。"
     LangString MUI_UNTEXT_FINISH_INFO_TITLE 2052 "卸载完成"
-    LangString MUI_UNTEXT_FINISH_INFO_TEXT 2052 "MineTune 已从这台电脑移除。$\r$\n$\r$\n单击 [完成] 关闭向导。"
+    LangString MUI_UNTEXT_FINISH_INFO_TEXT 2052 "MineTune 已从这台电脑移除。$\r$\n$\r$\n按回车或单击 [完成] 关闭向导。"
     LangString MUI_UNTEXT_ABORT_TITLE 2052 "卸载已中止"
     LangString MUI_UNTEXT_ABORT_SUBTITLE 2052 "卸载未能完成，请重试。"
     !pragma warning enable 6030
@@ -148,6 +172,17 @@
   Page custom MineTuneDirectoryShow MineTuneDirectoryLeave
 !macroend
 
+!ifndef BUILD_UNINSTALLER
+Function MineTuneFinishShow
+  System::Call 'user32::SetForegroundWindow(p $HWNDPARENT)'
+  GetDlgItem $0 $HWNDPARENT 1
+  ${If} $0 <> 0
+    SendMessage $0 0x0004 1 1
+  ${EndIf}
+  SendMessage $HWNDPARENT 0x0402 1 0
+FunctionEnd
+!endif
+
 !macro customFinishPage
   !ifndef HIDE_RUN_AFTER_FINISH
     Function MineTuneFinishStartApp
@@ -163,9 +198,9 @@
     !define MUI_FINISHPAGE_RUN_FUNCTION "MineTuneFinishStartApp"
   !endif
   !define MUI_FINISHPAGE_TITLE "安装完成"
-  !define MUI_FINISHPAGE_TEXT "MineTune 已安装到：$\r$\n$INSTDIR$\r$\n$\r$\n你可以从桌面或开始菜单启动它。"
+  !define MUI_FINISHPAGE_TEXT "MineTune 已安装到：$\r$\n$INSTDIR$\r$\n$\r$\n你可以从桌面或开始菜单启动它；按回车或点击“完成”关闭向导。"
   !define MUI_FINISHPAGE_RUN_TEXT "启动 MineTune"
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW MineTuneTintCommonControls
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW MineTuneFinishShow
   !insertmacro MUI_PAGE_FINISH
 !macroend
 
@@ -402,37 +437,6 @@ Function MineTuneUseFirstAvailableInstallDir
     Return
 FunctionEnd
 
-Function MineTuneHasPreferredInstallDrive
-  IfFileExists "D:\*.*" hasPreferred 0
-  IfFileExists "E:\*.*" hasPreferred 0
-  IfFileExists "F:\*.*" hasPreferred 0
-  IfFileExists "G:\*.*" hasPreferred 0
-  IfFileExists "H:\*.*" hasPreferred 0
-  IfFileExists "I:\*.*" hasPreferred 0
-  IfFileExists "J:\*.*" hasPreferred 0
-  IfFileExists "K:\*.*" hasPreferred 0
-  IfFileExists "L:\*.*" hasPreferred 0
-  IfFileExists "M:\*.*" hasPreferred 0
-  IfFileExists "N:\*.*" hasPreferred 0
-  IfFileExists "O:\*.*" hasPreferred 0
-  IfFileExists "P:\*.*" hasPreferred 0
-  IfFileExists "Q:\*.*" hasPreferred 0
-  IfFileExists "R:\*.*" hasPreferred 0
-  IfFileExists "S:\*.*" hasPreferred 0
-  IfFileExists "T:\*.*" hasPreferred 0
-  IfFileExists "U:\*.*" hasPreferred 0
-  IfFileExists "V:\*.*" hasPreferred 0
-  IfFileExists "W:\*.*" hasPreferred 0
-  IfFileExists "X:\*.*" hasPreferred 0
-  IfFileExists "Y:\*.*" hasPreferred 0
-  IfFileExists "Z:\*.*" hasPreferred 0
-  Push "0"
-  Return
-
-  hasPreferred:
-    Push "1"
-    Return
-FunctionEnd
 
 Function MineTuneNormalizeInstallDir
   Exch $0
@@ -801,26 +805,6 @@ Function MineTuneValidateInstallDir
   Push "$INSTDIR"
   Call MineTuneExistingInstallPathCanBeAdopted
   Pop $4
-
-  StrCpy $0 "$INSTDIR" 1 0
-  StrCpy $1 "$INSTDIR" 1 1
-  ${If} $1 == ":"
-    ${If} $0 == "C"
-    ${OrIf} $0 == "c"
-      Call MineTuneHasPreferredInstallDrive
-      Pop $2
-      ${If} $2 == "1"
-      ${AndIf} $3 != "1"
-      ${AndIf} $4 != "1"
-        ${If} ${Silent}
-          SetErrorLevel 2
-          Quit
-        ${EndIf}
-        MessageBox MB_ICONSTOP|MB_OK "检测到这台电脑还有 D-Z 盘，MineTune 不安装到 C 盘。请改选 D 盘或其它非 C 盘的 MineTune 文件夹。$\r$\n$\r$\n如果电脑只有 C 盘，安装器会自动放行 C:\MineTune。"
-        Abort
-      ${EndIf}
-    ${EndIf}
-  ${EndIf}
 
   StrLen $0 "$INSTDIR"
   StrLen $2 "${MINETUNE_INSTALL_DIR_NAME}"
