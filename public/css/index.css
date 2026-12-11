@@ -676,6 +676,7 @@ body.desktop-shell #desktop-titlebar::after {
 }
 
 body.desktop-shell #desktop-titlebar #visual-guide-btn,
+body.desktop-shell #desktop-titlebar #disclaimer-btn,
 body.desktop-shell #desktop-titlebar #update-entry {
   width: 30px;
   height: 30px;
@@ -690,6 +691,11 @@ body.desktop-shell #desktop-titlebar #update-entry {
 
 body.desktop-shell #desktop-titlebar #visual-guide-btn {
   font-size: 14px
+}
+
+body.desktop-shell #desktop-titlebar #disclaimer-btn svg {
+  width: 15px;
+  height: 15px
 }
 
 body.desktop-shell #desktop-titlebar #update-entry.available {
@@ -707,6 +713,7 @@ body.desktop-shell #desktop-titlebar #update-entry::after {
 }
 
 body.desktop-shell #desktop-titlebar #visual-guide-btn:hover,
+body.desktop-shell #desktop-titlebar #disclaimer-btn:hover,
 body.desktop-shell #desktop-titlebar #update-entry:hover {
   background: rgba(255, 83, 103, .10);
   border-color: rgba(255, 83, 103, .32);
@@ -15750,6 +15757,26 @@ html.control-glass-svg-ok #visual-guide-btn {
 #visual-guide-btn:hover,
 body.desktop-shell #desktop-titlebar #visual-guide-btn:hover,
 html.control-glass-svg-ok #visual-guide-btn:hover {
+  color: #fff !important;
+  border-color: rgba(255, 255, 255, .24) !important;
+  background: rgba(72, 76, 86, .72) !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .10) !important;
+}
+
+#disclaimer-btn,
+body.desktop-shell #desktop-titlebar #disclaimer-btn,
+html.control-glass-svg-ok #disclaimer-btn {
+  color: rgba(184, 188, 196, .58) !important;
+  border-color: rgba(255, 255, 255, .08) !important;
+  background: rgba(36, 38, 44, .46) !important;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+#disclaimer-btn:hover,
+body.desktop-shell #desktop-titlebar #disclaimer-btn:hover,
+html.control-glass-svg-ok #disclaimer-btn:hover {
   color: #fff !important;
   border-color: rgba(255, 255, 255, .24) !important;
   background: rgba(72, 76, 86, .72) !important;

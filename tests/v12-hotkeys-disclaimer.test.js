@@ -30,3 +30,10 @@ test('immersive hotkey is wired and the disclaimer can be reopened from the titl
   assert.match(index, /id="disclaimer-btn"[\s\S]*?onclick="openStartupDisclaimer\(\)"/);
   assert.ok(index.indexOf('id="disclaimer-btn"') < index.indexOf('id="visual-guide-btn"'), 'disclaimer button sits left of help');
 });
+
+test('disclaimer states the software is free and the entry matches the titlebar buttons', () => {
+  const css = fs.readFileSync(path.join(root, 'public', 'css', 'index.css'), 'utf8');
+  assert.match(index, /免费使用：[\s\S]*?不收取任何费用/);
+  assert.match(css, /body\.desktop-shell #desktop-titlebar #visual-guide-btn,\s*body\.desktop-shell #desktop-titlebar #disclaimer-btn,/);
+  assert.match(css, /#disclaimer-btn,\s*body\.desktop-shell #desktop-titlebar #disclaimer-btn,[\s\S]*?background: rgba\(36, 38, 44, \.46\) !important;/);
+});
