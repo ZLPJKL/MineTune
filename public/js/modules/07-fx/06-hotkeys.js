@@ -10,13 +10,31 @@ function readHotkeySettings() {
   var defaults = getHotkeyDefaults();
   try {
     var raw = JSON.parse(localStorage.getItem(HOTKEY_SETTINGS_STORE_KEY) || '{}') || {};
-    return {
+    var settings = {
       local: Object.assign({}, defaults.local, raw.local || {}),
       global: Object.assign({}, defaults.global, raw.global || {})
     };
+    return migrateLegacyGlobalHotkeyDefaults(settings);
   } catch (e) {
     return defaults;
   }
+}
+// Older builds shipped Ctrl+Alt+* global defaults. Clear only bindings that
+// still equal those legacy defaults; user-customised global hotkeys survive.
+function migrateLegacyGlobalHotkeyDefaults(settings) {
+  try {
+    if (localStorage.getItem(HOTKEY_GLOBAL_DEFAULTS_CLEARED_KEY) === '1') return settings;
+    var changed = false;
+    Object.keys(HOTKEY_LEGACY_GLOBAL_DEFAULTS).forEach(function (actionKey) {
+      if (settings.global[actionKey] === HOTKEY_LEGACY_GLOBAL_DEFAULTS[actionKey]) {
+        settings.global[actionKey] = '';
+        changed = true;
+      }
+    });
+    if (changed) localStorage.setItem(HOTKEY_SETTINGS_STORE_KEY, JSON.stringify(settings));
+    localStorage.setItem(HOTKEY_GLOBAL_DEFAULTS_CLEARED_KEY, '1');
+  } catch (_) { }
+  return settings;
 }
 function saveHotkeySettings() {
   try { localStorage.setItem(HOTKEY_SETTINGS_STORE_KEY, JSON.stringify(hotkeySettings || getHotkeyDefaults())); } catch (e) { }
@@ -92,6 +110,7 @@ function hotkeyDuplicateMap(scope) {
 }
 function executeHotkeyAction(actionKey, source) {
   if (actionKey === 'togglePlay') return togglePlay();
+  if (actionKey === 'toggleImmersiveMode') return toggleImmersiveMode();
   if (actionKey === 'prevTrack') return prevTrack(true);
   if (actionKey === 'nextTrack') return nextTrack(true);
   if (actionKey === 'volumeUp') return adjustVolumeByKeyboard(0.05);

@@ -25,6 +25,16 @@
         <div class="desktop-app-title" aria-hidden="true"></div>
       </div>
       <div class="desktop-window-controls">
+        <button id="disclaimer-btn" class="icon-btn disclaimer-entry-btn" type="button"
+          onclick="openStartupDisclaimer()" title="查看免责声明" aria-label="查看免责声明">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 3h7l4 4v14H7z"></path>
+            <path d="M14 3v5h5"></path>
+            <path d="M10 13h6"></path>
+            <path d="M10 17h6"></path>
+          </svg>
+        </button>
         <button id="visual-guide-btn" class="icon-btn" type="button" onclick="startVisualGuide({ manual: true })"
           title="查看使用引导" aria-label="查看使用引导">?</button>
         <button id="update-entry" class="update-entry" type="button" onclick="openUpdatePanel()" title="发现新版本"
