@@ -72,23 +72,7 @@ const {
   preserveQQVipStalePositive,
   qqVipObjectLooksExpired: qqVipObjectLooksExpiredStrict,
 } = require('./qq-vip-api');
-const {
-  handleKugouSearch,
-  handleKugouSongUrl,
-  handleKugouLyric,
-  handleKugouGuessLike,
-  handleKugouUserPlaylists,
-  handleKugouPlaylistTracks,
-  handleKugouLikeCheck,
-  handleKugouLikeToggle,
-  handleKugouPlaylistAddSong,
-  getKugouLoginInfo,
-  normalizeKugouCookieInput,
-  clearKugouSessionCaches,
-  kugouCookieHasPlayback,
-  extractKugouAuth,
-  kugouAudioReferer,
-} = require('./kugou-api');
+
 const {
   getQishuiStatus,
   handleQishuiStatus,
@@ -111,7 +95,6 @@ const {
   handleQishuiSongUrl,
 } = require('./qishui-api');
 const qishuiQrLogin = require('./qishui-qr-login');
-const { clearSpotifyToken } = require('./spotify-api');
 const {
   appendCuefieldFeedback,
   readCuefieldFeedbackStats,
@@ -127,7 +110,6 @@ const PUBLIC_API_PATHS = new Set(['/api/app/version']);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
-const DEFAULT_KUGOU_COOKIE_FILE = path.join(__dirname, '.kugou-cookie');
 const DEFAULT_QISHUI_COOKIE_FILE = path.join(__dirname, '.qishui-cookie');
 const BEATMAP_CACHE_DIR = process.env.MINETUNE_BEAT_CACHE_DIR || 'D:\\MineTuneCache\\beatmaps';
 const CUEFIELD_FEEDBACK_FILE = process.env.CUEFIELD_FEEDBACK_FILE || path.join(__dirname, 'data', 'cuefield-feedback.jsonl');
@@ -291,9 +273,6 @@ function getCookieFile() {
 function getQQCookieFile() {
   return process.env.QQ_COOKIE_FILE || DEFAULT_QQ_COOKIE_FILE;
 }
-function getKugouCookieFile() {
-  return process.env.KUGOU_COOKIE_FILE || DEFAULT_KUGOU_COOKIE_FILE;
-}
 function getQishuiCookieFile() {
   return process.env.QISHUI_COOKIE_FILE || DEFAULT_QISHUI_COOKIE_FILE;
 }
@@ -312,7 +291,6 @@ function writeConfiguredCookieFile(file, value) {
 const configuredCookieStores = {
   netease: { file: '', value: '', getFile: getCookieFile },
   qq: { file: '', value: '', getFile: getQQCookieFile },
-  kugou: { file: '', value: '', getFile: getKugouCookieFile },
   qishui: { file: '', value: '', getFile: getQishuiCookieFile },
 };
 function refreshConfiguredCookieStore(store, force) {
@@ -343,11 +321,6 @@ function saveQQCookie(c) {
   clearQQLikedPlaylistCoverCache();
 }
 
-let kugouCookie = '';
-function saveKugouCookie(c) {
-  kugouCookie = saveConfiguredCookieStore(configuredCookieStores.kugou, normalizeCookieHeader(c) || rawCookieFallback(c));
-  clearKugouSessionCaches();
-}
 
 let qishuiCookie = '';
 function saveQishuiCookie(c) {
@@ -356,7 +329,6 @@ function saveQishuiCookie(c) {
 function refreshConfiguredCookieStores(force) {
   userCookie = refreshConfiguredCookieStore(configuredCookieStores.netease, force);
   qqCookie = refreshConfiguredCookieStore(configuredCookieStores.qq, force);
-  kugouCookie = refreshConfiguredCookieStore(configuredCookieStores.kugou, force);
   qishuiCookie = refreshConfiguredCookieStore(configuredCookieStores.qishui, force);
 }
 function refreshQQConfiguredCookieStore(force) {
@@ -368,7 +340,6 @@ refreshConfiguredCookieStores(true);
 function clearAllRuntimeLoginCredentials(reason) {
   userCookie = '';
   qqCookie = '';
-  kugouCookie = '';
   qishuiCookie = '';
   Object.keys(configuredCookieStores).forEach((key) => {
     configuredCookieStores[key].value = '';
@@ -376,9 +347,7 @@ function clearAllRuntimeLoginCredentials(reason) {
   clearNeteaseLoginInfoCache();
   qqVipInfoCache.clear();
   clearQQLikedPlaylistCoverCache();
-  clearKugouSessionCaches();
   const qishui = clearQishuiAccessToken();
-  clearSpotifyToken();
   return {
     ok: true,
     reason: String(reason || 'login-reset'),
@@ -2874,6 +2843,13 @@ async function qqGetJSON(targetUrl, params, opts) {
   return parseJSONText(text);
 }
 
+function kugouAudioReferer(audioUrl) {
+  try {
+    if (new URL(audioUrl).hostname.toLowerCase().includes('kugou.com')) return 'https://www.kugou.com/';
+  } catch (_) {}
+  return '';
+}
+
 function audioProxyHeadersFor(audioUrl, range) {
   const headers = { 'User-Agent': UA, Referer: 'https://music.163.com/' };
   try {
@@ -4999,321 +4975,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pn === '/api/kugou/search') {
-    try {
-      const kw = url.searchParams.get('keywords') || '';
-      const limit = Math.max(4, Math.min(20, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
-      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      const songs = await handleKugouSearch(kw, limit, kugouCookie, offset);
-      sendJSON(res, { provider: 'kugou', songs, offset, limit, nextOffset: offset + songs.length, hasMore: songs.length >= limit });
-    } catch (err) {
-      console.error('[KugouSearch]', err);
-      sendJSON(res, { provider: 'kugou', error: err.message, songs: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/recommendations') {
-    try {
-      const limit = Math.max(4, Math.min(20, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
-      sendJSON(res, await handleKugouGuessLike(kugouCookie, limit));
-    } catch (err) {
-      console.error('[KugouRecommendations]', err);
-      sendJSON(res, { provider: 'kugou', error: err.message, songs: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/status') {
-    try {
-      sendJSON(res, await handleSpotifyStatus());
-    } catch (err) {
-      console.error('[SpotifyStatus]', err);
-      sendJSON(res, { provider: 'spotify', configured: false, loggedIn: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/setup/diagnostics') {
-    try {
-      sendJSON(res, await handleSpotifySetupDiagnostics());
-    } catch (err) {
-      console.error('[SpotifySetupDiagnostics]', err);
-      sendJSON(res, {
-        provider: 'spotify',
-        ok: false,
-        ready: false,
-        error: err.code || err.message,
-        message: err.message || 'Spotify 接口体检失败',
-        checks: [],
-      }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/config') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'spotify', ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      const saved = saveSpotifyConfig(body);
-      const status = await handleSpotifyStatus();
-      sendJSON(res, Object.assign({}, status, saved, {
-        ok: true,
-        configured: true,
-        oauthConfigured: true,
-        message: status.loggedIn
-          ? status.message
-          : 'Spotify Client ID 已保存，可打开官方 OAuth 授权。'
-      }));
-    } catch (err) {
-      console.error('[SpotifyConfig]', err);
-      const missing = err && err.missing || [];
-      sendJSON(res, {
-        provider: 'spotify',
-        ok: false,
-        configured: getSpotifyConfig().configured,
-        loggedIn: false,
-        error: err.code || err.message,
-        message: err.code === 'SPOTIFY_CLIENT_ID_REQUIRED' || err.message === 'SPOTIFY_CLIENT_ID_REQUIRED'
-          ? '请先粘贴 Spotify Client ID。'
-          : (err.code === 'SPOTIFY_CLIENT_ID_INVALID'
-            ? 'Client ID 格式不正确，请只复制 Spotify Dashboard 中的 Client ID。'
-            : (err.code === 'SPOTIFY_REDIRECT_URI_INVALID'
-              ? '回调地址无效，请使用 MineTune 显示的 127.0.0.1 回调地址。'
-              : err.message)),
-        missing,
-      }, err && /^SPOTIFY_(?:CLIENT_ID|REDIRECT_URI)_/.test(String(err.code || '')) ? 400 : 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/logout') {
-    try {
-      sendJSON(res, clearSpotifyToken());
-    } catch (err) {
-      console.error('[SpotifyLogout]', err);
-      sendJSON(res, { provider: 'spotify', ok: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/user/playlists') {
-    try {
-      const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '300', 10) || 300));
-      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      sendJSON(res, await handleSpotifyUserPlaylists({ limit, offset }));
-    } catch (err) {
-      console.error('[SpotifyUserPlaylists]', err);
-      sendJSON(res, { provider: 'spotify', loggedIn: false, error: err.message, playlists: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/song/like/check') {
-    try {
-      const ids = String(url.searchParams.get('ids') || url.searchParams.get('id') || '')
-        .split(',').map(value => value.trim()).filter(Boolean);
-      sendJSON(res, await handleSpotifyLibraryCheck('track', ids));
-    } catch (err) {
-      console.error('[SpotifyLikeCheck]', err);
-      sendJSON(res, { provider: 'spotify', liked: {}, error: err.code || err.message, message: err.message }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/song/like') {
-    try {
-      const body = req.method === 'POST' ? await readRequestBody(req) : {};
-      const song = body.song || {
-        id: body.id || url.searchParams.get('id') || '',
-        spotifyId: body.spotifyId || url.searchParams.get('spotifyId') || '',
-        spotifyUri: body.spotifyUri || body.uri || url.searchParams.get('uri') || '',
-      };
-      const liked = String(body.like != null ? body.like : (url.searchParams.get('like') || 'true')) !== 'false';
-      sendJSON(res, await handleSpotifyLibrarySet('track', song, liked));
-    } catch (err) {
-      console.error('[SpotifyLike]', err);
-      sendJSON(res, {
-        provider: 'spotify',
-        success: false,
-        error: err.code || err.message,
-        message: err.code === 'SPOTIFY_WRITE_SCOPE_REQUIRED'
-          ? '请在账号面板重新连接 Spotify，授予资料库写入权限。'
-          : err.message,
-        missingScopes: err.missingScopes || [],
-      }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/album/like/check') {
-    try {
-      const ids = String(url.searchParams.get('ids') || url.searchParams.get('id') || '')
-        .split(',').map(value => value.trim()).filter(Boolean);
-      sendJSON(res, await handleSpotifyLibraryCheck('album', ids));
-    } catch (err) {
-      console.error('[SpotifyAlbumLikeCheck]', err);
-      sendJSON(res, { provider: 'spotify', liked: {}, error: err.code || err.message, message: err.message }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/album/like') {
-    try {
-      const body = req.method === 'POST' ? await readRequestBody(req) : {};
-      const album = body.album || {
-        id: body.id || body.albumId || url.searchParams.get('id') || '',
-        albumId: body.albumId || '',
-        spotifyUri: body.spotifyUri || body.uri || '',
-      };
-      const liked = String(body.like != null ? body.like : (url.searchParams.get('like') || 'true')) !== 'false';
-      sendJSON(res, await handleSpotifyLibrarySet('album', album, liked));
-    } catch (err) {
-      console.error('[SpotifyAlbumLike]', err);
-      sendJSON(res, { provider: 'spotify', success: false, error: err.code || err.message, message: err.message, missingScopes: err.missingScopes || [] }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/playlist/add-song') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'spotify', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      sendJSON(res, await handleSpotifyPlaylistAddSong(body.pid || body.playlistId || '', body.song || body));
-    } catch (err) {
-      console.error('[SpotifyPlaylistAddSong]', err);
-      sendJSON(res, {
-        provider: 'spotify',
-        success: false,
-        error: err.code || err.message,
-        message: err.code === 'SPOTIFY_WRITE_SCOPE_REQUIRED'
-          ? '请重新连接 Spotify，授予歌单写入权限。'
-          : err.message,
-        missingScopes: err.missingScopes || [],
-      }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/playlist/create') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'spotify', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      sendJSON(res, await handleSpotifyCreatePlaylist(body.name || '', {
-        public: body.public === true,
-        description: body.description || '',
-      }));
-    } catch (err) {
-      console.error('[SpotifyPlaylistCreate]', err);
-      sendJSON(res, { provider: 'spotify', success: false, error: err.code || err.message, message: err.message, missingScopes: err.missingScopes || [] }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/playlist/collect') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'spotify', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      const collected = String(body.collected != null ? body.collected : 'true') !== 'false';
-      const result = await handleSpotifyLibrarySet('playlist', {
-        id: body.id || body.playlistId || '',
-        spotifyUri: body.spotifyUri || body.uri || '',
-      }, collected);
-      sendJSON(res, Object.assign({ collected, success: true }, result));
-    } catch (err) {
-      console.error('[SpotifyPlaylistCollect]', err);
-      sendJSON(res, { provider: 'spotify', success: false, error: err.code || err.message, message: err.message, missingScopes: err.missingScopes || [] }, Number(err.statusCode) || 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/playlist/tracks') {
-    try {
-      const id = url.searchParams.get('id') || url.searchParams.get('playlistId') || '';
-      const limit = Math.max(1, Math.min(100, parseInt(url.searchParams.get('limit') || '48', 10) || 48));
-      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      sendJSON(res, await handleSpotifyPlaylistTracks(id, { limit, offset, market: url.searchParams.get('market') || '' }));
-    } catch (err) {
-      console.error('[SpotifyPlaylistTracks]', err);
-      sendJSON(res, { provider: 'spotify', error: err.message, tracks: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/album/detail') {
-    try {
-      const id = url.searchParams.get('id') || url.searchParams.get('albumId') || '';
-      const limit = Math.max(1, Math.min(100, parseInt(url.searchParams.get('limit') || '80', 10) || 80));
-      sendJSON(res, await handleSpotifyAlbumDetail(id, { limit, market: url.searchParams.get('market') || '' }));
-    } catch (err) {
-      console.error('[SpotifyAlbumDetail]', err);
-      sendJSON(res, { provider: 'spotify', error: err.message, album: null, songs: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/search') {
-    try {
-      const kw = url.searchParams.get('keywords') || '';
-      const limit = Math.max(4, Math.min(20, parseInt(url.searchParams.get('limit') || '10', 10) || 10));
-      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      sendJSON(res, await handleSpotifySearch(kw, limit, offset));
-    } catch (err) {
-      console.error('[SpotifySearch]', err);
-      sendJSON(res, { provider: 'spotify', configured: getSpotifyConfig().configured, error: err.message, songs: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/recommendations') {
-    try {
-      const limit = Math.max(4, Math.min(10, parseInt(url.searchParams.get('limit') || '10', 10) || 10));
-      sendJSON(res, await handleSpotifyRecommendations(limit));
-    } catch (err) {
-      console.error('[SpotifyRecommendations]', err);
-      sendJSON(res, { provider: 'spotify', error: err.message, songs: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/song/url') {
-    try {
-      sendJSON(res, await handleSpotifySongUrl({
-        id: url.searchParams.get('id') || '',
-        providerSongId: url.searchParams.get('providerSongId') || '',
-        spotifyId: url.searchParams.get('spotifyId') || '',
-        uri: url.searchParams.get('uri') || '',
-      }));
-    } catch (err) {
-      console.error('[SpotifySongUrl]', err);
-      sendJSON(res, { provider: 'spotify', url: '', playable: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/spotify/lyric') {
-    try {
-      const id = url.searchParams.get('id') || '';
-      sendJSON(res, await handleSpotifyLyric(id));
-    } catch (err) {
-      console.error('[SpotifyLyric]', err);
-      sendJSON(res, { provider: 'spotify', error: err.message, lyric: '', tlyric: '', yrc: '', ytlrc: '' }, 500);
-    }
-    return;
-  }
-
   if (pn === '/api/qishui/login/qrcode') {
     try {
       const result = await qishuiQrLogin.createQrCode();
@@ -5606,156 +5267,6 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       console.error('[QishuiLyric]', err);
       sendJSON(res, { provider: 'qishui', error: err.message, lyric: '', tlyric: '' }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/song/url') {
-    try {
-      const info = await handleKugouSongUrl({
-        hash: url.searchParams.get('hash') || url.searchParams.get('id') || '',
-        albumId: url.searchParams.get('albumId') || url.searchParams.get('album_id') || '',
-        albumAudioId: url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || url.searchParams.get('mixSongId') || '',
-        mixSongId: url.searchParams.get('mixSongId') || url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || '',
-        hqHash: url.searchParams.get('hqHash') || url.searchParams.get('hq_hash') || '',
-        sqHash: url.searchParams.get('sqHash') || url.searchParams.get('sq_hash') || '',
-        resHash: url.searchParams.get('resHash') || url.searchParams.get('res_hash') || '',
-        quality: url.searchParams.get('quality') || '',
-        vipRequired: url.searchParams.get('vipRequired') || '',
-        needVip: url.searchParams.get('needVip') || url.searchParams.get('need_vip') || '',
-        onlyVipPlayable: url.searchParams.get('onlyVipPlayable') || url.searchParams.get('only_vip_playable') || '',
-        privilege: url.searchParams.get('privilege') || url.searchParams.get('mediaPrivilege') || url.searchParams.get('media_privilege') || '',
-        fee: url.searchParams.get('fee') || '',
-      }, kugouCookie);
-      sendJSON(res, info);
-    } catch (err) {
-      console.error('[KugouSongUrl]', err);
-      sendJSON(res, { provider: 'kugou', url: '', playable: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/lyric') {
-    try {
-      const hash = url.searchParams.get('hash') || url.searchParams.get('id') || '';
-      const albumAudioId = url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || '';
-      const duration = url.searchParams.get('duration') || '';
-      if (!hash) { sendJSON(res, { provider: 'kugou', error: 'Missing Kugou hash', lyric: '' }, 400); return; }
-      const data = await handleKugouLyric(hash, albumAudioId, duration);
-      sendJSON(res, data);
-    } catch (err) {
-      console.error('[KugouLyric]', err);
-      sendJSON(res, { provider: 'kugou', error: err.message, lyric: '' }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/login/status') {
-    try {
-      sendJSON(res, await getKugouLoginInfo(kugouCookie));
-    } catch (err) {
-      console.error('[KugouLoginStatus]', err);
-      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/login/cookie') {
-    try {
-      const body = await readRequestBody(req);
-      const raw = body.cookie || body.data || body.text || '';
-      const normalized = normalizeKugouCookieInput(raw);
-      const auth = extractKugouAuth(normalized);
-      if (!auth.loggedIn && !parseCookieString(normalized).kg_mid) {
-        sendJSON(res, { provider: 'kugou', loggedIn: false, error: 'INVALID_KUGOU_COOKIE', message: '酷狗 cookie 无效或缺少登录标识' }, 400);
-        return;
-      }
-      saveKugouCookie(normalized);
-      const info = await getKugouLoginInfo(kugouCookie);
-      sendJSON(res, { ...info, saved: true, partial: auth.loggedIn && !auth.playbackReady });
-    } catch (err) {
-      console.error('[KugouLoginCookie]', err);
-      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/logout') {
-    saveKugouCookie('');
-    sendJSON(res, { provider: 'kugou', loggedIn: false, ok: true });
-    return;
-  }
-
-  if (pn === '/api/kugou/user/playlists') {
-    try {
-      sendJSON(res, await handleKugouUserPlaylists(kugouCookie));
-    } catch (err) {
-      console.error('[KugouUserPlaylists]', err);
-      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message, playlists: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/playlist/tracks') {
-    try {
-      const id = url.searchParams.get('id') || url.searchParams.get('global_collection_id') || '';
-      const paged = url.searchParams.has('limit') || url.searchParams.has('offset');
-      const limit = Math.max(10, Math.min(50, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
-      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      sendJSON(res, await handleKugouPlaylistTracks(id, kugouCookie, paged ? { limit, offset, paged: true } : {}));
-    } catch (err) {
-      console.error('[KugouPlaylistTracks]', err);
-      sendJSON(res, { provider: 'kugou', error: err.message, tracks: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/song/like/check') {
-    try {
-      if (!kugouCookieHasPlayback(kugouCookie)) {
-        sendJSON(res, { provider: 'kugou', loggedIn: false, liked: {}, error: 'KUGOU_AUTH_REQUIRED' });
-        return;
-      }
-      const hashes = url.searchParams.get('hashes') || url.searchParams.get('hash') || '';
-      sendJSON(res, await handleKugouLikeCheck({ hashes }, kugouCookie));
-    } catch (err) {
-      console.error('[KugouLikeCheck]', err);
-      sendJSON(res, { provider: 'kugou', liked: {}, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/song/like') {
-    try {
-      if (!kugouCookieHasPlayback(kugouCookie)) {
-        sendJSON(res, { provider: 'kugou', success: false, error: 'KUGOU_AUTH_REQUIRED' }, 401);
-        return;
-      }
-      const body = req.method === 'POST' ? await readRequestBody(req) : {};
-      const song = body.song || {};
-      const like = String(body.like != null ? body.like : (url.searchParams.get('like') || 'true')) !== 'false';
-      sendJSON(res, await handleKugouLikeToggle(song, like, kugouCookie));
-    } catch (err) {
-      console.error('[KugouLike]', err);
-      sendJSON(res, { provider: 'kugou', success: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/kugou/playlist/add-song') {
-    try {
-      if (!kugouCookieHasPlayback(kugouCookie)) {
-        sendJSON(res, { provider: 'kugou', success: false, error: 'KUGOU_AUTH_REQUIRED' }, 401);
-        return;
-      }
-      const body = req.method === 'POST' ? await readRequestBody(req) : {};
-      const pid = body.pid || url.searchParams.get('pid') || '';
-      const song = body.song || body;
-      if (!pid) { sendJSON(res, { provider: 'kugou', success: false, error: 'Missing playlist id' }, 400); return; }
-      sendJSON(res, await handleKugouPlaylistAddSong(pid, song, kugouCookie));
-    } catch (err) {
-      console.error('[KugouPlaylistAddSong]', err);
-      sendJSON(res, { provider: 'kugou', success: false, error: err.message }, 500);
     }
     return;
   }

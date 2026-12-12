@@ -17,10 +17,8 @@ const {
 const { BuiltInPlaylistLibrary } = require('./built-in-playlist-library');
 const { WallpaperEngineRuntime } = require('./wallpaper-engine-runtime');
 const { FullDesktopModeRuntime } = require('./full-desktop-mode-runtime');
-const { extractKugouAuth } = require('../kugou-api');
 const { readSecretFile } = require('../security/secret-store');
 const { qishuiCookieHasLogin } = require('../qishui-api');
-const { clearSpotifyToken } = require('../spotify-api');
 
 registerWallpaperEngineScheme(protocol);
 registerLocalMusicScheme(protocol);
@@ -125,11 +123,6 @@ const NETEASE_LOGIN_URL = 'https://music.163.com/#/login';
 const QQ_LOGIN_PARTITION = 'persist:minetune-qqmusic-login';
 const QQ_LOGIN_URL = 'https://y.qq.com/n/ryqq/profile';
 const QQ_LOGIN_FALLBACK_URL = 'https://y.qq.com/';
-const KUGOU_LOGIN_PARTITION = 'persist:minetune-kugou-login';
-const KUGOU_LOGIN_URL = 'https://www.kugou.com/';
-const KUGOU_LOGIN_WARMUP_URL = 'https://www.kugou.com/newuc/user/uc/type=edit';
-const SPOTIFY_LOGIN_PARTITION = 'persist:minetune-spotify-login';
-const SPOTIFY_OAUTH_TIMEOUT_MS = 3 * 60 * 1000;
 
 // Keep app-owned settings and provider credentials independent from the
 // user-selectable Chromium cache. app.setName() must run before the first
@@ -520,18 +513,6 @@ const NETEASE_LOGIN_COOKIE_PRIORITY = [
   'WEVNSM',
   'WNMCID',
   'JSESSIONID-WYYY',
-];
-const KUGOU_LOGIN_COOKIE_PRIORITY = [
-  'KuGoo',
-  'token',
-  'userid',
-  'KugooID',
-  'kugouID',
-  'UserId',
-  'kg_mid',
-  'kg_dfid',
-  'Kugou',
-  'NickName',
 ];
 function findOpenPort(startPort) {
   return new Promise((resolve, reject) => {
@@ -2430,19 +2411,6 @@ function isNeteaseCookieDomain(domain) {
     normalized === 'netease.com' || normalized.endsWith('.netease.com');
 }
 
-function isKugouCookieDomain(domain) {
-  const normalized = String(domain || '').replace(/^\./, '').toLowerCase();
-  return normalized === 'kugou.com' || normalized.endsWith('.kugou.com');
-}
-
-function kugouCookieHasLogin(cookieText) {
-  return extractKugouAuth(cookieText).loggedIn;
-}
-
-function kugouCookieHasPlayback(cookieText) {
-  return extractKugouAuth(cookieText).playbackReady;
-}
-
 function cookieIsExpired(cookie, nowSeconds) {
   const expires = Number(cookie && cookie.expirationDate);
   return Number.isFinite(expires) && expires > 0 && expires <= nowSeconds;
@@ -2510,11 +2478,6 @@ async function readQQLoginCookieHeader(cookieSession) {
 async function readNeteaseLoginCookieHeader(cookieSession) {
   const cookies = await cookieSession.cookies.get({});
   return buildCookieHeaderFor(cookies, isNeteaseCookieDomain, NETEASE_LOGIN_COOKIE_PRIORITY);
-}
-
-async function readKugouLoginCookieHeader(cookieSession) {
-  const cookies = await cookieSession.cookies.get({});
-  return buildCookieHeaderFor(cookies, isKugouCookieDomain, KUGOU_LOGIN_COOKIE_PRIORITY);
 }
 
 async function openNeteaseMusicLoginWindow(owner) {
@@ -2851,124 +2814,6 @@ async function clearQQMusicLoginSession() {
   return { ok: true };
 }
 
-async function openKugouMusicLoginWindow(owner, options) {
-  options = options && typeof options === 'object' ? options : {};
-  const cookieSession = session.fromPartition(KUGOU_LOGIN_PARTITION);
-  // Explicit re-login must discard the revoked session before considering reuse.
-  // Cookie presence alone cannot establish whether the server still accepts it.
-  if (options.forceReauth === true) {
-    await cookieSession.clearStorageData({
-      storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
-    });
-  }
-  const initialCookie = await readKugouLoginCookieHeader(cookieSession);
-  if (kugouCookieHasPlayback(initialCookie)) return { ok: true, cookie: initialCookie, reused: true };
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let pollTimer = null;
-    let warmupStarted = false;
-
-    const loginWindow = new BrowserWindow({
-      width: 900,
-      height: 720,
-      minWidth: 760,
-      minHeight: 560,
-      parent: owner && !owner.isDestroyed() ? owner : undefined,
-      modal: false,
-      show: false,
-      autoHideMenuBar: true,
-      title: '酷狗音乐登录',
-      backgroundColor: '#111111',
-      icon: APP_ICON_ICO,
-      webPreferences: {
-        partition: KUGOU_LOGIN_PARTITION,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    });
-
-    const finish = async (result) => {
-      if (settled) return;
-      settled = true;
-      if (pollTimer) clearInterval(pollTimer);
-      if (loginWindow && !loginWindow.isDestroyed()) loginWindow.close();
-      resolve(result);
-    };
-
-    const checkCookies = async () => {
-      try {
-        const cookie = await readKugouLoginCookieHeader(cookieSession);
-        if (kugouCookieHasPlayback(cookie)) {
-          finish({ ok: true, cookie });
-        } else if (kugouCookieHasLogin(cookie) && !warmupStarted) {
-          warmupStarted = true;
-          setTimeout(() => {
-            if (!settled && loginWindow && !loginWindow.isDestroyed()) {
-              loginWindow.loadURL(KUGOU_LOGIN_WARMUP_URL).catch((e) => console.warn('Kugou login warmup navigation failed:', e.message));
-            }
-          }, 900);
-        }
-      } catch (e) {
-        console.warn('Kugou login cookie check failed:', e.message);
-      }
-    };
-
-    loginWindow.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\//i.test(url)) {
-        loginWindow.loadURL(url).catch((e) => console.warn('Kugou login popup navigation failed:', e.message));
-      } else {
-        shell.openExternal(url).catch(() => {});
-      }
-      return { action: 'deny' };
-    });
-
-    loginWindow.webContents.on('did-finish-load', () => {
-      checkCookies();
-      loginWindow.webContents.executeJavaScript(`
-        setTimeout(() => {
-          const nodes = Array.from(document.querySelectorAll('a, button, span, div'));
-          const loginNode = nodes.find((node) => {
-            const text = (node.textContent || '').trim();
-            if (!/登录|登陆/.test(text)) return false;
-            const rect = node.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-          });
-          if (loginNode) loginNode.click();
-        }, 700);
-      `, true).catch(() => {});
-    });
-
-    loginWindow.on('ready-to-show', () => loginWindow.show());
-    loginWindow.on('closed', async () => {
-      if (settled) return;
-      if (pollTimer) clearInterval(pollTimer);
-      try {
-        const cookie = await readKugouLoginCookieHeader(cookieSession);
-        resolve(kugouCookieHasPlayback(cookie)
-          ? { ok: true, cookie }
-          : (kugouCookieHasLogin(cookie)
-            ? { ok: true, cookie, partial: true, message: '酷狗账号已登录，但播放 token 不完整，请稍后在播放器内重试登录' }
-            : { ok: false, cancelled: true, message: '酷狗登录窗口已关闭' }));
-      } catch (e) {
-        resolve({ ok: false, error: e.message || '酷狗登录窗口已关闭' });
-      }
-    });
-
-    pollTimer = setInterval(checkCookies, 1200);
-    loginWindow.loadURL(KUGOU_LOGIN_URL).catch((e) => finish({ ok: false, error: e.message }));
-  });
-}
-
-async function clearKugouMusicLoginSession() {
-  const cookieSession = session.fromPartition(KUGOU_LOGIN_PARTITION);
-  await cookieSession.clearStorageData({
-    storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
-  });
-  return { ok: true };
-}
-
 async function clearNeteaseMusicLoginSession() {
   const cookieSession = session.fromPartition(NETEASE_LOGIN_PARTITION);
   await cookieSession.clearStorageData({
@@ -2999,288 +2844,6 @@ function base64Url(buffer) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/g, '');
-}
-
-function createSpotifyPkcePair() {
-  const codeVerifier = base64Url(crypto.randomBytes(48));
-  const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
-  return { codeVerifier, codeChallenge };
-}
-
-function spotifyOAuthRedirectMatches(targetUrl, redirectUri) {
-  try {
-    const target = new URL(String(targetUrl || ''));
-    const redirect = new URL(String(redirectUri || ''));
-    const normalizePath = (value) => (value || '/').replace(/\/+$/, '') || '/';
-    return target.protocol === redirect.protocol &&
-      target.host === redirect.host &&
-      normalizePath(target.pathname) === normalizePath(redirect.pathname);
-  } catch (e) {
-    return false;
-  }
-}
-
-function spotifyOAuthResultHtml(ok, message) {
-  const escaped = String(message || '').replace(/[<>&"]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[ch]));
-  return [
-    '<!doctype html><meta charset="utf-8">',
-    '<title>Spotify Login</title>',
-    '<style>',
-    'html,body{margin:0;height:100%;background:#101414;color:#f3fff6;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}',
-    'body{display:grid;place-items:center;}',
-    'main{max-width:520px;padding:30px;text-align:center;}',
-    '.brand{font-size:12px;letter-spacing:.24em;color:#1ed760;font-weight:900;margin-bottom:14px;}',
-    'h1{font-size:26px;margin:0 0 12px;font-weight:850;}',
-    'p{margin:0 auto;color:rgba(243,255,246,.72);line-height:1.7;font-size:14px;}',
-    '</style>',
-    '<main><div class="brand">SPOTIFY</div><h1>' + (ok ? '授权完成' : '授权失败') + '</h1><p>' + escaped + '</p></main>',
-  ].join('');
-}
-
-function startSpotifyOAuthCallbackServer(redirectUri, onCallback) {
-  return new Promise((resolve, reject) => {
-    let redirect = null;
-    try {
-      redirect = new URL(String(redirectUri || ''));
-    } catch (e) {
-      reject(Object.assign(new Error('SPOTIFY_REDIRECT_URI_INVALID'), { code: 'SPOTIFY_REDIRECT_URI_INVALID' }));
-      return;
-    }
-    const redirectHost = String(redirect.hostname || '').toLowerCase();
-    if (redirect.protocol !== 'http:' || (redirectHost !== '127.0.0.1' && redirectHost !== '::1' && redirectHost !== '[::1]')) {
-      reject(Object.assign(new Error('SPOTIFY_REDIRECT_URI_MUST_BE_HTTP_LOCALHOST'), { code: 'SPOTIFY_REDIRECT_URI_MUST_BE_HTTP_LOCALHOST' }));
-      return;
-    }
-    const port = Number(redirect.port || 80);
-    const host = redirect.hostname || '127.0.0.1';
-    const normalizePath = (value) => (value || '/').replace(/\/+$/, '') || '/';
-    const expectedPath = normalizePath(redirect.pathname);
-    const callbackServer = http.createServer(async (req, res) => {
-      let current = null;
-      try {
-        current = new URL(req.url || '/', redirect.origin);
-      } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Bad callback URL');
-        return;
-      }
-      if (normalizePath(current.pathname) !== expectedPath) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('Not Found');
-        return;
-      }
-      try {
-        const result = await onCallback(current);
-        const ok = !!(result && result.ok);
-        res.writeHead(ok ? 200 : 500, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(spotifyOAuthResultHtml(ok, (result && (result.message || result.error)) || (ok ? '可以回到 MineTune。' : '请回到 MineTune 重新尝试。')));
-      } catch (e) {
-        res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(spotifyOAuthResultHtml(false, e && e.message || 'SPOTIFY_OAUTH_CALLBACK_FAILED'));
-      }
-    });
-    callbackServer.once('error', (err) => {
-      const code = err && err.code === 'EADDRINUSE' ? 'SPOTIFY_CALLBACK_PORT_BUSY' : (err && err.code || 'SPOTIFY_CALLBACK_SERVER_FAILED');
-      reject(Object.assign(new Error(code), { code, cause: err }));
-    });
-    callbackServer.listen(port, host, () => {
-      resolve({
-        server: callbackServer,
-        close: () => {
-          try { callbackServer.close(); } catch (_) {}
-        },
-      });
-    });
-  });
-}
-
-async function verifySpotifyOAuthCallbackEndpoint() {
-  const config = getSpotifyOAuthConfig();
-  if (!config.configured) {
-    return {
-      ok: false,
-      provider: 'spotify',
-      error: 'SPOTIFY_OAUTH_NOT_CONFIGURED',
-      missing: config.missing || [],
-      redirectUri: config.redirectUri,
-      message: !config.clientIdValid
-        ? 'Client ID 格式不正确，请重新复制。'
-        : '请先保存 Spotify Client ID。',
-    };
-  }
-  let callbackServer = null;
-  try {
-    callbackServer = await startSpotifyOAuthCallbackServer(config.redirectUri, async () => ({
-      ok: false,
-      error: 'SPOTIFY_PREFLIGHT_ONLY',
-      message: '当前仅执行本机回调检测。',
-    }));
-    return {
-      ok: true,
-      provider: 'spotify',
-      redirectUri: config.redirectUri,
-      callbackReady: true,
-      message: '本机回调端口可用。请确认 Spotify Dashboard 中保存了完全相同的地址。',
-    };
-  } catch (error) {
-    const code = error && (error.code || error.message) || 'SPOTIFY_CALLBACK_SERVER_FAILED';
-    return {
-      ok: false,
-      provider: 'spotify',
-      error: code,
-      redirectUri: config.redirectUri,
-      callbackReady: false,
-      message: code === 'SPOTIFY_CALLBACK_PORT_BUSY'
-        ? '本机 43879 端口被其他程序占用，请关闭占用程序后重试。'
-        : '本机回调检测失败：' + code,
-    };
-  } finally {
-    if (callbackServer && typeof callbackServer.close === 'function') callbackServer.close();
-  }
-}
-
-async function openSpotifyMusicLoginWindow(owner) {
-  const config = getSpotifyOAuthConfig();
-  if (!config.configured) {
-    return {
-      ok: false,
-      provider: 'spotify',
-      error: 'SPOTIFY_OAUTH_NOT_CONFIGURED',
-      missing: config.missing,
-      redirectUri: config.redirectUri,
-      message: 'Spotify 登录需要先配置 SPOTIFY_CLIENT_ID，并在 Spotify Developer Dashboard 登记本地回调地址 ' + config.redirectUri,
-    };
-  }
-
-  const oauthState = crypto.randomBytes(16).toString('hex');
-  const pkce = createSpotifyPkcePair();
-  let authUrl = '';
-  try {
-    authUrl = buildSpotifyOAuthAuthorizeUrl({
-      state: oauthState,
-      codeChallenge: pkce.codeChallenge,
-      redirectUri: config.redirectUri,
-      scope: config.scope,
-    });
-  } catch (e) {
-    return {
-      ok: false,
-      provider: 'spotify',
-      error: e.code || e.message,
-      missing: e.missing || config.missing,
-      message: e.message || 'Spotify 授权地址生成失败',
-    };
-  }
-
-  return new Promise(async (resolve) => {
-    let settled = false;
-    let exchangeStarted = false;
-    let callbackServer = null;
-    let oauthTimeout = null;
-
-    const finish = (result) => {
-      if (settled) return result;
-      settled = true;
-      if (oauthTimeout) clearTimeout(oauthTimeout);
-      if (callbackServer && typeof callbackServer.close === 'function') callbackServer.close();
-      resolve(result);
-      return result;
-    };
-
-    const exchangeFromRedirect = async (targetUrl, event) => {
-      if (event && typeof event.preventDefault === 'function') event.preventDefault();
-      if (exchangeStarted) return { ok: true, provider: 'spotify', message: 'Spotify 授权正在处理。' };
-      exchangeStarted = true;
-      let parsed = null;
-      try {
-        parsed = targetUrl instanceof URL ? targetUrl : new URL(String(targetUrl || ''));
-      } catch (e) {
-        return finish({ ok: false, provider: 'spotify', error: 'SPOTIFY_OAUTH_BAD_REDIRECT', message: e.message });
-      }
-      const returnedState = parsed.searchParams.get('state') || '';
-      if (returnedState !== oauthState) {
-        return finish({ ok: false, provider: 'spotify', error: 'SPOTIFY_OAUTH_STATE_MISMATCH', message: 'Spotify 授权状态校验失败，请重新登录。' });
-      }
-      const oauthError = parsed.searchParams.get('error') || '';
-      if (oauthError) {
-        return finish({
-          ok: false,
-          provider: 'spotify',
-          error: oauthError,
-          message: parsed.searchParams.get('error_description') || 'Spotify 授权已取消或失败。',
-        });
-      }
-      const code = parsed.searchParams.get('code') || '';
-      if (!code) {
-        return finish({ ok: false, provider: 'spotify', error: 'SPOTIFY_OAUTH_CODE_MISSING', message: 'Spotify 回调没有返回 code。' });
-      }
-      try {
-        const info = await exchangeSpotifyOAuthCode({
-          code,
-          codeVerifier: pkce.codeVerifier,
-          redirectUri: config.redirectUri,
-        });
-        return finish(Object.assign({ ok: true, provider: 'spotify', opened: true }, info || {}, {
-          redirectUri: config.redirectUri,
-          message: 'Spotify 登录成功，会员状态、歌单和 Liked Songs 已可同步。',
-        }));
-      } catch (e) {
-        return finish({
-          ok: false,
-          provider: 'spotify',
-          error: e.code || e.message || 'SPOTIFY_OAUTH_EXCHANGE_FAILED',
-          message: e.message || 'Spotify token 换取失败。',
-          missing: e.missing || [],
-        });
-      }
-    };
-
-    try {
-      callbackServer = await startSpotifyOAuthCallbackServer(config.redirectUri, exchangeFromRedirect);
-    } catch (e) {
-      resolve({
-        ok: false,
-        provider: 'spotify',
-        error: e.code || e.message || 'SPOTIFY_CALLBACK_SERVER_FAILED',
-        redirectUri: config.redirectUri,
-        message: (e.code || e.message) === 'SPOTIFY_CALLBACK_PORT_BUSY'
-          ? 'Spotify 本地回调端口被占用，请关闭占用 43879 端口的程序后重试。'
-          : 'Spotify 本地回调端口启动失败：' + (e.message || e.code || ''),
-      });
-      return;
-    }
-
-    oauthTimeout = setTimeout(() => {
-      finish({
-        ok: false,
-        provider: 'spotify',
-        error: 'SPOTIFY_OAUTH_TIMEOUT',
-        redirectUri: config.redirectUri,
-        message: '三分钟内没有收到 Spotify 回调。请确认 Dashboard 回调地址完全一致、App 所有者为 Premium，且当前账号已加入 Users Management。',
-      });
-    }, SPOTIFY_OAUTH_TIMEOUT_MS);
-
-    try {
-      await shell.openExternal(authUrl);
-    } catch (error) {
-      finish({
-        ok: false,
-        provider: 'spotify',
-        error: error && error.message || 'SPOTIFY_AUTH_BROWSER_OPEN_FAILED',
-        redirectUri: config.redirectUri,
-        message: '无法打开系统浏览器，请检查 Windows 默认浏览器设置。',
-      });
-    }
-  });
-}
-
-async function clearSpotifyMusicLoginSession() {
-  const cookieSession = session.fromPartition(SPOTIFY_LOGIN_PARTITION);
-  await cookieSession.clearStorageData({
-    storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
-  });
-  clearSpotifyToken();
-  return { ok: true, provider: 'spotify' };
 }
 
 function getWindowDisplay(win) {
@@ -4695,7 +4258,6 @@ function loginCookieExportMeta(provider) {
     netease: { label: '网易云音乐', files: [process.env.COOKIE_FILE, path.join(userData, '.cookie')] },
     qq: { label: 'QQ音乐', files: [process.env.QQ_COOKIE_FILE, path.join(userData, '.qq-cookie')] },
       qishui: { label: '汽水音乐', files: [process.env.QISHUI_COOKIE_FILE, path.join(userData, '.qishui-cookie'), process.env.QISHUI_TOKEN_FILE, path.join(userData, '.qishui-token')] },
-    spotify: { label: 'Spotify', files: [process.env.SPOTIFY_TOKEN_FILE, path.join(userData, '.spotify-token.json')] },
   };
   return entries[key] || null;
 }
@@ -4983,7 +4545,7 @@ function appOwnedMigrationFileValid(name, file) {
     if (!text) return false;
     if (name === '.cookie') return neteaseCookieHasLogin(text);
     if (name === '.qq-cookie') return qqCookieHasLogin(text);
-    if (name === '.kugou-cookie') return kugouCookieHasLogin(text);
+    if (name === '.kugou-cookie') return text.length >= 10;
     if (name === '.qishui-cookie') return qishuiCookieHasLogin(text);
     if (name === '.qishui-token') return text.length >= 10;
     if (name === 'cuefield-feedback.jsonl') {

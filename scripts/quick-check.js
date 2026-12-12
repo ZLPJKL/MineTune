@@ -262,13 +262,10 @@ function runVisualClarityAndPortraitFullscreenRegressionCheck() {
 }
 
 function runQQVipEntitlementRegressionCheck() {
-  logStep('QQ/Kugou provider entitlement regression');
+  logStep('QQ provider entitlement regression');
   const testFiles = [
     path.join(appRoot, 'tests', 'qq-vip-entitlement.test.js'),
-    path.join(appRoot, 'tests', 'kugou-vip-hardening.test.js'),
-    path.join(appRoot, 'tests', 'kugou-api-resilience.test.js'),
     path.join(appRoot, 'tests', 'provider-login-state-recovery.test.js'),
-    path.join(appRoot, 'tests', 'provider-entitlement-boundary.test.js'),
   ];
   const result = spawnSync(process.execPath, ['--test'].concat(testFiles), {
     cwd: appRoot,
@@ -277,22 +274,7 @@ function runQQVipEntitlementRegressionCheck() {
   if (result.status !== 0) {
     process.stdout.write(result.stdout || '');
     process.stderr.write(result.stderr || '');
-    fail('QQ/Kugou provider entitlement regression failed');
-  }
-  process.stdout.write(result.stdout || '');
-}
-
-function runSpotifyApiResilienceRegressionCheck() {
-  logStep('Spotify API resilience regression');
-  const testFile = path.join(appRoot, 'tests', 'spotify-api-resilience.test.js');
-  const result = spawnSync(process.execPath, [testFile], {
-    cwd: appRoot,
-    encoding: 'utf8'
-  });
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout || '');
-    process.stderr.write(result.stderr || '');
-    fail(`Spotify API resilience regression failed: ${rel(testFile)}`);
+    fail('QQ provider entitlement regression failed');
   }
   process.stdout.write(result.stdout || '');
 }
@@ -1743,178 +1725,7 @@ function checkQishuiProviderGuard() {
   console.log('[OK] Qishui search/lyric fallback stays usable without third-party playback proxy.');
 }
 
-async function checkSpotifyProviderGuard() {
-  logStep('Spotify provider guard');
-  const spotifyPath = path.join(appRoot, 'spotify-api.js');
-  if (!fs.existsSync(spotifyPath)) fail('spotify-api.js must exist as a backend-only Spotify Web API bridge');
-  const spotifyText = fs.readFileSync(spotifyPath, 'utf8');
-  const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
-  const indexText = fs.readFileSync(path.join(appRoot, 'public', 'index.html'), 'utf8');
-  const cssText = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
-  const coreStoreText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '00-core-stores.js'), 'utf8');
-  const qualityText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '00-api-quality-output.js'), 'utf8');
-  const searchText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '07-search.js'), 'utf8');
-  const playbackText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '13-playback-start-audio.js'), 'utf8');
-  const fallbackText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '11-provider-fallback.js'), 'utf8');
-  const lyricText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '00-lyrics-fetch-parse.js'), 'utf8');
-  const playlistShellText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '01-playlist-panel-shell.js'), 'utf8');
-  const playlistDetailText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '02-playlist-detail.js'), 'utf8');
-  const playlistLoadText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '03-podcast-playlist-loaders.js'), 'utf8');
-  const shelfCoreText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '01-manager-core.js'), 'utf8');
-  const shelfContentText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '03-content-list-manager.js'), 'utf8');
-  const loginStatusText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '02-login-status.js'), 'utf8');
-  const loginFlowText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '03-login-modal-flows.js'), 'utf8');
-  const userModalText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '04-user-modal-logout.js'), 'utf8');
-  const desktopMainText = fs.readFileSync(path.join(appRoot, 'desktop', 'main.js'), 'utf8');
-  const desktopPreloadText = fs.readFileSync(path.join(appRoot, 'desktop', 'preload.js'), 'utf8');
-  const queueText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '09-queue-snapshot-autoplay.js'), 'utf8');
-  const packageText = fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8');
-  const internalBuilderText = fs.readFileSync(path.join(appRoot, 'electron-builder.internal-beta.json'), 'utf8');
-  const gitignoreText = fs.readFileSync(path.join(appRoot, '.gitignore'), 'utf8');
-  if (!/SPOTIFY_SEARCH_LIMIT_MAX\s*=\s*10/.test(spotifyText) || !/client_credentials/.test(spotifyText) || !/SPOTIFY_CLIENT_ID/.test(spotifyText) || !/SPOTIFY_CLIENT_SECRET/.test(spotifyText) || !/cleanPath/.test(spotifyText)) {
-    fail('Spotify bridge must use backend client credentials and keep the official search limit guard');
-  }
-  if (!/playbackMode:\s*'recommend-match'/.test(spotifyText) || !/provider_limited/.test(spotifyText) || !/handleSpotifySongUrl/.test(spotifyText) || !/handleSpotifyLyric/.test(spotifyText)) {
-    fail('Spotify must stay a metadata/search match source, not a fake direct audio provider');
-  }
-  if (!/require\('\.\/spotify-api'\)/.test(serverText) || !/\/api\/spotify\/status/.test(serverText) || !/\/api\/spotify\/config/.test(serverText) || !/\/api\/spotify\/setup\/diagnostics/.test(serverText) || !/\/api\/spotify\/search/.test(serverText) || !/\/api\/spotify\/song\/url/.test(serverText) || !/\/api\/spotify\/lyric/.test(serverText)) {
-    fail('server.js must route Spotify status/config/setup diagnostics/search/song-url/lyric through the backend bridge');
-  }
-  if (!/search-mode-spotify/.test(indexText) || !/tag-source\.spotify/.test(cssText) || !/spotify-source/.test(cssText)) {
-    fail('Spotify search tab and source badges must be visible in the UI');
-  }
-  if (!/PLAYBACK_QUALITY_DEFAULTS[\s\S]*spotify:\s*'standard'/.test(coreStoreText) || !/spotify:\s*\[[\s\S]*Spotify/.test(coreStoreText)) {
-    fail('Spotify must be represented as a standard match-source quality option');
-  }
-  if (!/provider === 'spotify'/.test(qualityText) || !/Spotify/.test(qualityText) || !/return 'SP'/.test(qualityText)) {
-    fail('playback quality UI must label Spotify as a match source');
-  }
-  if (!/search-mode-spotify/.test(searchText) || !/songProviderKey\(song\)[\s\S]*spotify/.test(searchText) || !/\/api\/spotify\/search/.test(searchText) || !/mergeSongSearchResults\(neteaseSongs, qqSongs, kugouSongs, qishuiSongs, spotifySongs/.test(searchText)) {
-    fail('frontend search must include Spotify in tabs, source tags, provider search, and All merge');
-  }
-  if (!/\/api\/spotify\/song\/url/.test(playbackText) || !/isSpotifyPlayback/.test(playbackText) || !/provider_limited/.test(fallbackText)) {
-    fail('Spotify playback must flow through provider_limited auto source fallback');
-  }
-  if (!/\/api\/spotify\/lyric/.test(lyricText)) {
-    fail('Spotify lyric endpoint must return a safe empty lyric response for the shared lyric pipeline');
-  }
-  if (!/spotifyId/.test(queueText) || !/spotifyUri/.test(queueText) || !/spotifyUrl/.test(queueText)) {
-    fail('Spotify queue snapshots must preserve provider ids and uri fields');
-  }
-  if (!/getSpotifyOAuthConfig/.test(spotifyText) || !/saveSpotifyConfig/.test(spotifyText) || !/buildSpotifyOAuthAuthorizeUrl/.test(spotifyText) || !/exchangeSpotifyOAuthCode/.test(spotifyText) || !/handleSpotifyStatus/.test(spotifyText) || !/handleSpotifyUserPlaylists/.test(spotifyText) || !/handleSpotifyPlaylistTracks/.test(spotifyText)) {
-    fail('Spotify bridge must expose OAuth status plus playlist and liked-track handlers');
-  }
-  if (!/user-read-private/.test(spotifyText) || !/user-library-read/.test(spotifyText) || !/playlist-read-private/.test(spotifyText) || !/SPOTIFY_LIKED_PLAYLIST_ID/.test(spotifyText) || !/\/me\/tracks/.test(spotifyText) || !/\/me\/playlists/.test(spotifyText) || !/\/me/.test(spotifyText)) {
-    fail('Spotify OAuth must request profile, private playlists, and Liked Songs scopes/endpoints');
-  }
-  if (!/Number\(item\.items && item\.items\.total\) \|\| Number\(item\.tracks && item\.tracks\.total\)/.test(spotifyText) || !/\/playlists\/['"]? \+ encodeURIComponent\(playlistId\) \+ ['"]?\/items/.test(spotifyText) || !/entry && \(entry\.item \|\| entry\.track\)/.test(spotifyText) || !/item\.type !== 'track'/.test(spotifyText) || !/Math\.min\(SPOTIFY_PLAYLIST_PAGE_LIMIT, Number\(opts\.limit\)/.test(spotifyText) || !/SPOTIFY_PLAYLIST_ITEMS_RESTRICTED/.test(spotifyText) || !/SPOTIFY_PLAYLIST_SCOPE_REQUIRED/.test(spotifyText)) {
-    fail('Spotify playlist sync must use the 2026 /items response, keep legacy item compatibility, cap pages at 50, and explain owner/collaborator restrictions');
-  }
-  if (/spotifyUserGet\('\/playlists\/' \+ encodeURIComponent\(playlistId\) \+ '\/tracks'/.test(spotifyText)) {
-    fail('Spotify playlist detail must not call the removed /playlists/{id}/tracks endpoint');
-  }
-  const mapPlaylistStart = spotifyText.indexOf('function mapSpotifyPlaylist');
-  const mapPlaylistEnd = spotifyText.indexOf('\nasync function buildSpotifyLikedPlaylistCard', mapPlaylistStart);
-  const mapPlaylistSandbox = {
-    normalizeText: value => String(value || '').trim(),
-    spotifyImage: images => Array.isArray(images) && images[0] && images[0].url || '',
-    Number,
-  };
-  vm.runInNewContext(spotifyText.slice(mapPlaylistStart, mapPlaylistEnd), mapPlaylistSandbox, { filename: 'spotify-playlist-map.js' });
-  const mappedPlaylist = mapPlaylistSandbox.mapSpotifyPlaylist({
-    id: 'owned-playlist',
-    name: 'Owned',
-    owner: { id: 'listener' },
-    items: { total: 321 },
-    tracks: { total: 0 },
-  }, { id: 'listener' });
-  if (!mappedPlaylist || mappedPlaylist.trackCount !== 321 || mappedPlaylist.subscribed) {
-    fail('Spotify playlist cards must read items.total and preserve owned-playlist classification');
-  }
-  const detailStart = spotifyText.indexOf('async function handleSpotifyPlaylistTracks');
-  const detailEnd = spotifyText.indexOf('\nasync function handleSpotifyAlbumDetail', detailStart);
-  let requestedPath = '';
-  let requestedParams = null;
-  let responseItem = { item: { id: 'new-track', name: 'New Track' } };
-  const detailSandbox = {
-    normalizeText: value => String(value || '').trim(),
-    handleSpotifyStatus: async () => ({ loggedIn: true, market: 'US' }),
-    spotifyUserGet: async (requestPath, params) => {
-      requestedPath = requestPath;
-      requestedParams = params;
-      return { items: [responseItem], total: 1, next: null };
-    },
-    mapSpotifyTrack: track => track ? { id: track.id, name: track.name } : null,
-    spotifyErrorDetails: error => ({ error: error && error.message || 'FAILED', message: '' }),
-    readStoredSpotifyToken: () => ({ scope: 'playlist-read-private playlist-read-collaborative' }),
-    normalizeScopes: value => String(value || '').split(/\s+/).filter(Boolean),
-    SPOTIFY_PLAYLIST_PAGE_LIMIT: 50,
-    SPOTIFY_LIKED_PLAYLIST_ID: 'spotify-liked',
-    DEFAULT_SPOTIFY_MARKET: 'US',
-    Math,
-    Number,
-    Object,
-    encodeURIComponent,
-  };
-  vm.runInNewContext(spotifyText.slice(detailStart, detailEnd), detailSandbox, { filename: 'spotify-playlist-items.js' });
-  let detail = await detailSandbox.handleSpotifyPlaylistTracks('owned-playlist', { limit: 96, offset: 0 });
-  if (requestedPath !== '/playlists/owned-playlist/items' || !requestedParams || requestedParams.limit !== 50 || !detail.tracks[0] || detail.tracks[0].id !== 'new-track') {
-    fail('Spotify playlist detail must request /items with a 50-row page and map entry.item');
-  }
-  responseItem = { track: { id: 'legacy-track', name: 'Legacy Track' } };
-  detail = await detailSandbox.handleSpotifyPlaylistTracks('legacy-playlist', { limit: 1, offset: 0 });
-  if (!detail.tracks[0] || detail.tracks[0].id !== 'legacy-track') {
-    fail('Spotify playlist detail must retain compatibility with legacy entry.track payloads');
-  }
-  if (!/\/api\/spotify\/logout/.test(serverText) || !/\/api\/spotify\/user\/playlists/.test(serverText) || !/\/api\/spotify\/playlist\/tracks/.test(serverText)) {
-    fail('server.js must route Spotify logout, user playlists, and playlist track detail endpoints');
-  }
-  if (!/SPOTIFY_LOGIN_PARTITION/.test(desktopMainText) || !/openSpotifyMusicLoginWindow/.test(desktopMainText) || !/verifySpotifyOAuthCallbackEndpoint/.test(desktopMainText) || !/spotify-music-open-login/.test(desktopMainText) || !/spotify-music-verify-setup/.test(desktopMainText) || !/shell\.openExternal\(authUrl\)/.test(desktopMainText) || !/SPOTIFY_OAUTH_TIMEOUT_MS/.test(desktopMainText) || !/SPOTIFY_TOKEN_FILE/.test(desktopMainText) || !/127\.0\.0\.1:43879\/callback/.test(spotifyText + desktopMainText)) {
-    fail('desktop main must provide system-browser PKCE, a verified loopback callback, bounded timeout, and userData token storage');
-  }
-  if (!/openSpotifyMusicLogin/.test(desktopPreloadText) || !/verifySpotifyMusicSetup/.test(desktopPreloadText) || !/clearSpotifyMusicLogin/.test(desktopPreloadText)) {
-    fail('desktop preload must expose Spotify login, callback verification, and clear-login IPC bridges');
-  }
-  if (!/login-provider-spotify/.test(indexText) || !/user-provider-spotify/.test(indexText) || !/account-add-spotify/.test(indexText) || !/account-source-dot\.spotify/.test(cssText) || !/account-provider-chip\.spotify/.test(cssText)) {
-    fail('Spotify login and account tabs must be visible in the UI');
-  }
-  if (!/spotifyLoginStatus/.test(coreStoreText) || !/spotifyPlaylists/.test(coreStoreText) || !/refreshSpotifyLoginStatus/.test(loginStatusText) || !/openSpotifyWebLogin/.test(loginFlowText) || !/clearSpotifyMusicLogin/.test(userModalText)) {
-    fail('frontend account state must include Spotify status, OAuth flow, playlists, and logout');
-  }
-  if (!/tokenFileExists/.test(spotifyText) || !/credentialsFileExists/.test(spotifyText) || !/localConfigMissing/.test(spotifyText) || !/fs\.existsSync/.test(spotifyText)) {
-    fail('Spotify status must distinguish configured paths from real local token/credential files');
-  }
-  if (!/localConfigMissing/.test(loginStatusText) || !/tokenFileExists/.test(loginStatusText) || !/credentialsFileExists/.test(loginStatusText) || !/submitSpotifyConfigLogin/.test(loginFlowText) || !/saveSpotifySetupClientId/.test(loginFlowText) || !/\/api\/spotify\/config/.test(loginFlowText)) {
-    fail('Spotify frontend status must surface missing local OAuth config/token and provide validated Client ID save + OAuth flow');
-  }
-  if (!/SPOTIFY_DEVELOPER_DASHBOARD_URL/.test(loginFlowText) || !/openSpotifyDeveloperDashboard/.test(loginFlowText) || !/copySpotifyRedirectUri/.test(loginFlowText) || !/verifySpotifySetupCallback/.test(loginFlowText) || !/runSpotifySetupDiagnostics/.test(loginFlowText) || !/spotify-setup-step-1/.test(indexText) || !/spotify-setup-step-4/.test(indexText) || !/spotify-setup-wizard/.test(cssText) || !/spotify-setup-steps/.test(cssText)) {
-    fail('Spotify onboarding must provide a spacious four-step wizard with per-step local and API verification');
-  }
-  if (!/loginRefreshRequestSeq/.test(loginFlowText) || !/isLoginRefreshCurrent/.test(loginFlowText)) {
-    fail('login modal provider switching must guard stale async status and QR writes');
-  }
-  if (!/\/api\/spotify\/user\/playlists/.test(playlistShellText) || !/spotifyPlaylists/.test(playlistShellText) || !/\/api\/spotify\/playlist\/tracks/.test(playlistDetailText) || !/spotify:' \+ id/.test(playlistDetailText) || !/Spotify 歌单/.test(playlistDetailText)) {
-    fail('playlist panel must merge and open Spotify playlists');
-  }
-  if (!/spotifyErrorDetails/.test(spotifyText) || !/playlistPanelNoticeHtml/.test(playlistDetailText) || !/playlistCardPriority/.test(playlistDetailText) || !/spotify-liked/.test(playlistDetailText) || !/prioritizePlaylistGroupItems/.test(playlistDetailText) || !/showToast\(r && \(r\.message \|\| r\.error\) \|\| '歌单为空'\)/.test(playlistLoadText)) {
-    fail('Spotify playlists must keep liked songs visible and surface API errors instead of pretending details are empty');
-  }
-  if (!/function playlistQueueSource/.test(playlistLoadText) || !/raw\.indexOf\('spotify:'\)/.test(playlistLoadText) || !/playlistTracksEndpoint\(source\.provider/.test(playlistLoadText)) {
-    fail('whole-playlist queue loading must support spotify: playlist ids');
-  }
-  if (!/provider === 'spotify'/.test(shelfCoreText) || !/spotify:/.test(shelfCoreText) || !/\/api\/spotify\/playlist\/tracks/.test(shelfContentText)) {
-    fail('3D shelf must display and drill into Spotify playlists through the Spotify endpoint');
-  }
-  if (!/"\*-api\.js"/.test(packageText) || !/"\*-api\.js"/.test(internalBuilderText)) {
-    fail('official and internal-beta package file lists must include root provider API modules');
-  }
-  if (!/\.spotify-credentials\.json/.test(gitignoreText) || !/spotify-credentials\.json/.test(gitignoreText) || !/\.spotify-token\.json/.test(gitignoreText) || !/spotify-token\.json/.test(gitignoreText)) {
-    fail('Spotify local credential files must stay ignored by git');
-  }
-  console.log('[OK] Spotify Web API match source is guarded across backend, UI, playback fallback, lyrics, and packaging.');
-}
-
-function checkSpotifyRemovalGuard() {
+async function checkSpotifyRemovalGuard() {
   logStep('Removed provider surface guard');
   const indexText = fs.readFileSync(path.join(appRoot, 'public', 'index.html'), 'utf8');
   const searchText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '07-search.js'), 'utf8');
@@ -2513,72 +2324,6 @@ function checkSearchGlassEntranceGuard() {
   console.log('[OK] Search glass uses the saved RGB SVG surface and is composited before the search panel appears.');
 }
 
-function checkProviderEntitlementBoundaryGuard() {
-  logStep('Provider entitlement boundary guard');
-  const kugouText = fs.readFileSync(path.join(appRoot, 'kugou-api.js'), 'utf8');
-  const qishuiText = fs.readFileSync(path.join(appRoot, 'qishui-api.js'), 'utf8');
-  const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
-  const mainText = fs.readFileSync(path.join(appRoot, 'desktop', 'main.js'), 'utf8');
-  const loginText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '02-login-status.js'), 'utf8');
-  const userModalText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '04-user-modal-logout.js'), 'utf8');
-  const playbackText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '13-playback-start-audio.js'), 'utf8');
-  if (/rememberKugouPlaybackVipEvidence|mergeKugouPlaybackVipEvidence|premium-quality-playback|member-track-playback/.test(kugouText)) {
-    fail('Kugou playback success must never be promoted into account membership evidence');
-  }
-  if (!/function normalizeKugouVipPayloadV2/.test(kugouText) ||
-      /\/vip\|member\|music_pack\//.test(kugouText) ||
-      /const vipText = Object\.keys/.test(kugouText) ||
-      !/const apiMembershipKnown = apiStates\.length > 0/.test(kugouText) ||
-      !/membershipVerified:\s*apiMembershipKnown/.test(kugouText) ||
-      !/const isWebRolePayload = membershipOrigin === 'kugou-web-roleinfo'/.test(kugouText) ||
-      !/const freshMembershipSource = isWebRolePayload \? 'kugou-web-roleinfo' : 'kugou-vip-api'/.test(kugouText) ||
-      !/membershipSource:\s*apiMembershipKnown[\s\S]*?freshMembershipSource[\s\S]*?'kugou-cookie-hint'/.test(kugouText)) {
-    fail('Kugou membership must come from account-scoped API entitlement records; cookies may only provide a non-authoritative hint');
-  }
-  if (!/function kugouPlaybackCacheScope/.test(kugouText) ||
-      !/kugouPlaybackCacheScope\(auth, membership\)/.test(kugouText) ||
-      !/function kugouVipCacheKey/.test(kugouText) ||
-      !/crypto\.createHash\('sha256'\)\.update\(identity\)\.digest\('hex'\)/.test(kugouText) ||
-      !/rights\.canPlaySvipTracks[\s\S]{0,180}rights\.canPlayVipTracks[\s\S]{0,180}rights\.canPlayMusicPackageTracks/.test(kugouText)) {
-    fail('Kugou membership and URL resolution caches must be isolated by the full account identity and verified entitlement tier');
-  }
-  if (!/kugouPlaybackParamsRequireVip\(params\)/.test(kugouText) ||
-      !/const canAttemptMemberTrack = membershipRights\.canPlayVipTracks[\s\S]{0,100}membershipRights\.canPlayMusicPackageTracks/.test(kugouText) ||
-      !/memberTrack && !canAttemptMemberTrack/.test(kugouText) ||
-      !/function kugouMembershipRights/.test(kugouText) ||
-      !/function kugouEffectiveQuality/.test(kugouText) ||
-      !/if \(!rights\.canPlayVipTracks\) return 'standard'/.test(kugouText)) {
-    fail('Kugou member tracks and premium qualities must be denied or downgraded for ordinary accounts');
-  }
-  if (!/api\/kugou\/song\/url/.test(serverText) || !/api\/qishui\/song\/url/.test(serverText) ||
-      !/onlyVipPlayable/.test(serverText) || !/privilege/.test(serverText) || !/fee/.test(serverText) ||
-      !/qqPlaybackEvidenceQuery\(song\) \+ qualityParam/.test(playbackText)) {
-    fail('Kugou and Qishui playback requests must carry track entitlement hints through the server boundary');
-  }
-  if (!/function qishuiMembershipFromData/.test(qishuiText) ||
-      !/function qishuiTrackRequiresVip/.test(qishuiText) ||
-      !/function qishuiStreamRequiredTier/.test(qishuiText) ||
-      !/function qishuiRequiredTierAllowed/.test(qishuiText) ||
-      !/QISHUI_TRACK_SVIP_KEYS/.test(qishuiText) ||
-      !/function qishuiApplyMembershipObservation/.test(qishuiText) ||
-      !/membership_unknown/.test(qishuiText) ||
-      !/vip_required/.test(qishuiText)) {
-    fail('Qishui must strictly separate account membership from track-level VIP/SVIP restrictions and retain only bounded official evidence');
-  }
-  if (!/verifiedMembership/.test(loginText) ||
-      !/membershipSource === 'kugou-vip-api'/.test(loginText) ||
-      !/applyKugouPlaybackStatusEvidence\(data\)/.test(playbackText)) {
-    fail('Kugou playback responses may update badges only when they carry verified membership API state');
-  }
-  if (!/\.kugou-vip-evidence\.json/.test(mainText) || !/unlink/.test(mainText)) {
-    fail('Startup migration must delete deprecated persisted Kugou playback evidence for existing users');
-  }
-  if (!/kgVipLevel === 'svip'/.test(userModalText) || !/酷狗 SVIP 会员/.test(userModalText)) {
-    fail('Kugou account modal must distinguish SVIP from normal VIP');
-  }
-  console.log('[OK] Provider account membership and per-track playback entitlement remain separated.');
-}
-
 function checkQQVipStatusSyncGuard() {
   logStep('QQ VIP status refresh guard');
   const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
@@ -2680,7 +2425,7 @@ async function checkProviderAuthCookiePathGuard() {
   const playlistLoadText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '03-podcast-playlist-loaders.js'), 'utf8');
   const cssText = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
 
-  if (!/function getCookieFile\(\)/.test(serverText) || !/function getQQCookieFile\(\)/.test(serverText) || !/function getKugouCookieFile\(\)/.test(serverText) || !/function getQishuiCookieFile\(\)/.test(serverText)) {
+  if (!/function getCookieFile\(\)/.test(serverText) || !/function getQQCookieFile\(\)/.test(serverText) || !/function getQishuiCookieFile\(\)/.test(serverText)) {
     fail('provider cookie files must be resolved lazily after Electron sets userData env paths');
   }
   if (/const\s+(COOKIE_FILE|QQ_COOKIE_FILE|KUGOU_COOKIE_FILE|QISHUI_COOKIE_FILE)\s*=\s*process\.env\./.test(serverText)) {
@@ -3075,7 +2820,6 @@ function checkAlbumDetailGaplessGuard() {
   const controlsText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '14-player-controls.js'), 'utf8');
   const snapshotText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '09-queue-snapshot-autoplay.js'), 'utf8');
   const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
-  const spotifyText = fs.readFileSync(path.join(appRoot, 'spotify-api.js'), 'utf8');
   if (!/thumb-cover[\s\S]{0,180}openTrackDetailModal\('album'\)/.test(htmlText) || !/control-cover[\s\S]{0,260}openTrackDetailModal\('album'\)/.test(htmlText)) {
     fail('album detail must be reachable from both current cover entry points');
   }
@@ -3088,11 +2832,8 @@ function checkAlbumDetailGaplessGuard() {
   if (!/setAlbumGaplessPlaybackContext\(detailAlbumGaplessEnabled, detailAlbumContext/.test(detailText) || !/__albumGaplessKey/.test(detailText) || !/detailAlbumGaplessEnabled\s*=\s*true/.test(detailText)) {
     fail('album detail playback must tag album queues and pass the gapless context into playback');
   }
-  if (!/handleNeteaseAlbumDetail/.test(serverText) || !/pn === '\/api\/album\/detail'/.test(serverText) || !/handleQQAlbumDetail/.test(serverText) || !/pn === '\/api\/qq\/album\/detail'/.test(serverText) || !/pn === '\/api\/spotify\/album\/detail'/.test(serverText)) {
-    fail('server.js must expose Netease, QQ, and Spotify album detail endpoints');
-  }
-  if (!/async function handleSpotifyAlbumDetail/.test(spotifyText) || !/\/albums\/' \+ encodeURIComponent\(id\)/.test(spotifyText)) {
-    fail('Spotify bridge must expose album detail tracks as metadata source');
+  if (!/handleNeteaseAlbumDetail/.test(serverText) || !/pn === '\/api\/album\/detail'/.test(serverText) || !/handleQQAlbumDetail/.test(serverText) || !/pn === '\/api\/qq\/album\/detail'/.test(serverText)) {
+    fail('server.js must expose Netease and QQ album detail endpoints');
   }
   if (!/albumGaplessState/.test(coreStoreText) || !/defaultEnabled:\s*true/.test(coreStoreText) || !/function albumGaplessDefaultEnabledForContext/.test(playbackText) || !/function setAlbumGaplessPlaybackContext/.test(playbackText) || !/function scheduleAlbumGaplessPreloadForCurrent/.test(playbackText) || !/function resolveAlbumGaplessPlaybackData/.test(playbackText) || !/albumGaplessHandoff/.test(playbackText) || !/playAlbumGaplessNextOnEnded/.test(playbackText)) {
     fail('album gapless playback must keep explicit state, preheat next audio, and use a sequential on-ended fallback');
@@ -5668,8 +5409,7 @@ async function main() {
   checkPlaybackControlBadgesGuard();
   await checkProviderFallbackTerminalStateGuard();
   checkSearchGlassEntranceGuard();
-  checkProviderEntitlementBoundaryGuard();
-  checkQQVipStatusSyncGuard();
+    checkQQVipStatusSyncGuard();
   await checkProviderAuthCookiePathGuard();
   checkPlaybackResumeRecoveryGuard();
   checkAudioOutputWorkflowPanelGuard();

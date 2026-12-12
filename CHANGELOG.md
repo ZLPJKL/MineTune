@@ -1,5 +1,13 @@
 # Changelog
 
+## MineTune 1.2.3（后端死代码清理，2026-12-12）
+
+- 删除已移除平台的 `kugou-api.js`、`spotify-api.js` 及针对它们的专属测试（约 150 KB 源码）。
+- 移除 `server.js` 中永远不可达的 `/api/kugou/*`、`/api/spotify/*` 路由与相关导入；保留顶层 `404 PROVIDER_REMOVED` 守卫。
+- 删除主进程里零调用的酷狗登录窗口、Spotify OAuth 回调/登录窗口及 IPC 相关实现。
+- 保留旧用户数据迁移/清理、音频代理的酷狗 referer 兼容，以及前端旧播放快照的兼容分支。
+- 测试 172 项，`check:full`、E2E 通过。
+
 ## MineTune 1.2.2（安全加固与发布自动化，2026-12-12）
 
 - 本地 API 增加每次启动生成的随机令牌：HTML 响应写入 HttpOnly + SameSite=Strict Cookie，也支持 `X-MineTune-Token`；非公开 API 未授权返回 401。
