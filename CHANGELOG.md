@@ -1,5 +1,14 @@
 # Changelog
 
+## MineTune 1.2.2（安全加固与发布自动化，2026-12-12）
+
+- 本地 API 增加每次启动生成的随机令牌：HTML 响应写入 HttpOnly + SameSite=Strict Cookie，也支持 `X-MineTune-Token`；非公开 API 未授权返回 401。
+- 拒绝跨源 Origin（403），移除 API 的通配 CORS；静态页与 API 增加基础安全响应头。
+- 登录 Cookie 使用 Electron `safeStorage`（Windows DPAPI）保护的 AES-256-GCM 加密落盘，旧明文 Cookie 首次读取时自动迁移。
+- 新增 GitHub Actions：推送 `v*` tag 时自动测试、构建并上传 Release 资产；预留 `CSC_LINK` / `CSC_KEY_PASSWORD` 签名 secrets。
+- 新增 `npm run test:e2e`：CDP 冒烟覆盖启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文。
+- 测试增至 187 项。
+
 ## MineTune 1.2.1（免责声明与标题栏按钮，2026-12-11）
 
 - 免责声明新增“免费使用”条款，`DISCLAIMER.md` 同步更新。

@@ -43,7 +43,7 @@ test.after(() => new Promise((resolve) => {
 async function postJson(route, body) {
   const response = await fetch(baseUrl + route, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-MineTune-Token': server.apiToken },
     body: JSON.stringify(body || {}),
   });
   let payload = null;

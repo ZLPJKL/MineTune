@@ -29,8 +29,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.2.1**（Tag `v1.2.1`，基于上游 Mineradio 2.2.0 源码）
-- v1.2.1 Release 资产：`MineTune-1.2.1-Setup.exe`（约 112 MB，未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.2.2**（Tag `v1.2.2`，基于上游 Mineradio 2.2.0 源码）
+- v1.2.2 Release 资产：`MineTune-1.2.2-Setup.exe`（约 112 MB，未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -86,3 +86,10 @@ $env:ELECTRON_RUN_AS_NODE = $null
 ## 已知环境噪音（非产品缺陷）
 
 在 `file://` 或自建 preload 的离屏测试环境里，Electron 自身的 `node:electron/js2c/sandbox_bundle` 会报一条 `Uncaught (in promise) TypeError: Failed to construct 'URL': Invalid URL`。调用栈完全位于 Electron 内部，正常从 `http://127.0.0.1:<port>` 加载的应用不受影响，无需修改业务代码。
+
+## CI 与发布自动化
+
+- `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run build:win`，生成 `SHA256SUMS.txt` 并上传到同名 GitHub Release。
+- 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
+- 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。
+

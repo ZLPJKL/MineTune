@@ -116,10 +116,14 @@ const {
   appendCuefieldFeedback,
   readCuefieldFeedbackStats,
 } = require('./cuefield/feedback-log');
+const { readSecretFile, writeSecretFile } = require('./security/secret-store');
 const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
+const API_TOKEN = process.env.MINETUNE_API_TOKEN || crypto.randomBytes(24).toString('hex');
+const API_COOKIE_NAME = 'minetune_api';
+const PUBLIC_API_PATHS = new Set(['/api/app/version']);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
@@ -295,15 +299,14 @@ function getQishuiCookieFile() {
 }
 function readConfiguredCookieFile(file) {
   try {
-    if (file && fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+    if (file && fs.existsSync(file)) return readSecretFile(file).trim();
   } catch (_) {}
   return '';
 }
 function writeConfiguredCookieFile(file, value) {
   try {
     if (!file) return;
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, String(value || ''), 'utf8');
+    writeSecretFile(file, String(value || ''));
   } catch (_) {}
 }
 const configuredCookieStores = {
@@ -384,27 +387,72 @@ function clearAllRuntimeLoginCredentials(reason) {
 }
 
 // ---------- 工具 ----------
-function serveStatic(res, filePath) {
+function apiCookieHeader() {
+  return API_COOKIE_NAME + '=' + API_TOKEN + '; Path=/; HttpOnly; SameSite=Strict';
+}
+function readCookieValue(header, name) {
+  const parts = String(header || '').split(';');
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i].trim();
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    if (part.slice(0, eq) === name) return part.slice(eq + 1);
+  }
+  return '';
+}
+function tokenEquals(candidate) {
+  const value = String(candidate || '');
+  if (!value) return false;
+  const a = Buffer.from(value);
+  const b = Buffer.from(API_TOKEN);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function apiRequestAuthorized(req) {
+  const cookieToken = readCookieValue(req.headers.cookie, API_COOKIE_NAME);
+  const headerToken = req.headers['x-minetune-token'] || '';
+  const auth = String(req.headers.authorization || '');
+  const bearerToken = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '') : '';
+  return tokenEquals(cookieToken) || tokenEquals(headerToken) || tokenEquals(bearerToken);
+}
+function apiOriginAllowed(req) {
+  const origin = String(req.headers.origin || '');
+  if (!origin) return true;
+  const port = String(PORT);
+  return origin === ('http://127.0.0.1:' + port) || origin === ('http://localhost:' + port);
+}
+function securityHeaders() {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Content-Security-Policy': "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+  };
+}
+function serveStatic(res, filePath, extraHeaders) {
   const ext = path.extname(filePath);
   fs.readFile(filePath, (err, data) => {
     if (err) { res.writeHead(404); res.end('Not Found'); return; }
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[ext] || 'text/plain',
       'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
       'Pragma': 'no-cache',
       'Expires': '0',
-    });
+    };
+    Object.assign(headers, securityHeaders());
+    if (extraHeaders) Object.assign(headers, extraHeaders);
+    res.writeHead(200, headers);
     res.end(data);
   });
 }
 function sendJSON(res, data, status) {
-  res.writeHead(status || 200, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
     'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
     'Pragma': 'no-cache',
     'Expires': '0',
-  });
+  };
+  Object.assign(headers, securityHeaders());
+  res.writeHead(status || 200, headers);
   res.end(JSON.stringify(data));
 }
 // Provider write endpoints used to answer every failure with HTTP 500, so a
@@ -4627,6 +4675,29 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost:' + PORT);
   const pn = url.pathname;
 
+  if (pn === '/api' || pn.indexOf('/api/') === 0) {
+    if (req.method === 'OPTIONS') {
+      const origin = String(req.headers.origin || '');
+      const headers = Object.assign({
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, X-MineTune-Token, Authorization',
+        'Access-Control-Max-Age': '600',
+      }, securityHeaders());
+      if (apiOriginAllowed(req)) headers['Access-Control-Allow-Origin'] = origin;
+      res.writeHead(204, headers);
+      res.end();
+      return;
+    }
+    if (!apiOriginAllowed(req)) {
+      sendJSON(res, { ok: false, error: 'ORIGIN_NOT_ALLOWED' }, 403);
+      return;
+    }
+    if (!PUBLIC_API_PATHS.has(pn) && !apiRequestAuthorized(req)) {
+      sendJSON(res, { ok: false, error: 'UNAUTHORIZED' }, 401);
+      return;
+    }
+  }
+
   if (pn === '/api/spotify' || pn.indexOf('/api/spotify/') === 0) {
     sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
     return;
@@ -6689,7 +6760,8 @@ const server = http.createServer(async (req, res) => {
     res.end('Not Found');
     return;
   }
-  serveStatic(res, filePath);
+  const staticHeaders = /\.html$/i.test(filePath) ? { 'Set-Cookie': apiCookieHeader() } : null;
+  serveStatic(res, filePath, staticHeaders);
 });
 
 server.listen(PORT, HOST, () => {
@@ -6700,5 +6772,6 @@ server.listen(PORT, HOST, () => {
 });
 
 server.clearAllLoginCredentials = clearAllRuntimeLoginCredentials;
+server.apiToken = API_TOKEN;
 
 module.exports = server;

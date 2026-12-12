@@ -18,6 +18,7 @@ const { BuiltInPlaylistLibrary } = require('./built-in-playlist-library');
 const { WallpaperEngineRuntime } = require('./wallpaper-engine-runtime');
 const { FullDesktopModeRuntime } = require('./full-desktop-mode-runtime');
 const { extractKugouAuth } = require('../kugou-api');
+const { readSecretFile } = require('../security/secret-store');
 const { qishuiCookieHasLogin } = require('../qishui-api');
 const { clearSpotifyToken } = require('../spotify-api');
 
@@ -4939,6 +4940,7 @@ function configureLocalServerEnvironment(port) {
   process.env.PORT = String(port);
   process.env.MINETUNE_BEAT_CACHE_DIR = cacheSettings.beatmapsPath;
   process.env.CUEFIELD_FEEDBACK_FILE = path.join(STABLE_USER_DATA_PATH, 'cuefield-feedback.jsonl');
+  process.env.MINETUNE_SECRET_KEY_FILE = path.join(STABLE_USER_DATA_PATH, 'secret.key');
   process.env.COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.cookie');
   process.env.QQ_COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.qq-cookie');
   process.env.KUGOU_COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.kugou-cookie');
@@ -4976,7 +4978,8 @@ function appOwnedMigrationFileValid(name, file) {
     if (!file || !fs.existsSync(file)) return false;
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size <= 0 || stat.size > 16 * 1024 * 1024) return false;
-    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim();
+    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie)$/.test(name);
+    const text = (encryptedCookie ? readSecretFile(file) : fs.readFileSync(file, 'utf8')).replace(/^\uFEFF/, '').trim();
     if (!text) return false;
     if (name === '.cookie') return neteaseCookieHasLogin(text);
     if (name === '.qq-cookie') return qqCookieHasLogin(text);

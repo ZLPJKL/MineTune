@@ -1,7 +1,7 @@
 {
   "name": "minetune",
   "productName": "MineTune",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
   "author": "MineTune",
   "license": "GPL-3.0-only",
@@ -10,6 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test \"tests/*.test.js\"",
+    "test:e2e": "node scripts/e2e-smoke.js",
     "check": "node scripts/quick-check.js",
     "check:full": "node scripts/quick-check.js --electron",
     "build:win": "electron-builder --win nsis",
@@ -32,6 +33,7 @@
       "public/**/*",
       "build/**/*",
       "cuefield/**/*",
+      "security/**/*",
       "server.js",
       "*-api.js",
       "qishui-auth-v6.js",
