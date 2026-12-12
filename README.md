@@ -32,22 +32,6 @@ MineTune 是一款 Windows 桌面沉浸式音乐播放器：搜索播放、歌�
 - 汽水音乐扫码登录与本地曲库接入
 - 本地音乐库、内置歌单与 Cuefield AutoMix（可选）
 
-## 运行与构建
-
-需要 Windows 10/11 x64 与 Node.js 22+。
-
-```bash
-npm install
-npm start            # 开发运行（Electron）
-npm test             # 单元 / 静态回归测试（185 项）
-npm run check        # 快速静态自检
-npm run check:full   # 静态 + 离屏 Electron 冒烟 + 真实主进程启动检查
-npm run build:win    # NSIS 安装包 -> dist/
-npm run build:win:dir # 免安装目录 -> dist/win-unpacked/
-```
-
-> 如果终端里存在 `ELECTRON_RUN_AS_NODE=1`，Electron 会退化成纯 Node，导致 `check:full` 与打包产物行为异常。运行前执行 `$env:ELECTRON_RUN_AS_NODE = $null`（PowerShell）。
-
 ## 数据与隐私
 
 - 用户数据目录：`%APPDATA%\MineTune`（改名后与旧 Mineradio 的数据目录相互独立）
