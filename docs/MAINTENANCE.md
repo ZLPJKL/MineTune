@@ -29,14 +29,14 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.2.3**（Tag `v1.2.3`，基于上游 Mineradio 2.2.0 源码）
-- v1.2.3 Release 资产：`MineTune-1.2.3-Setup.exe`（约 112 MB，未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.0**（Tag `v1.3`，基于上游 Mineradio 2.2.0 源码）
+- v1.3 Release 资产：`MineTune-1.3.0-Setup.exe`、`MineTune-1.3.0-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
 - 节奏分析缓存：`D:\MineTuneCache`（无 D 盘时回退到用户数据目录）
 - 环境变量前缀：`MINETUNE_*`（如 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE`、`MINETUNE_UPDATE_*`、`MINETUNE_STARTUP_QA_*`）
-- 软件内更新：**已关闭**（`package.json` 的 `minetune.update.provider = "none"`），不会查询上游 Release
+- 软件内更新：只查询本仓库 `ZLPJKL/MineTune` 的 Release（`provider = "github"`），不下载安装包、不查询上游仓库
 
 改名时保留的受保护标识（不要改写）：
 
@@ -48,7 +48,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 - **Spotify 与酷狗已移除**：`server.js` 对 `/api/spotify/*` 与 `/api/kugou/*` 统一返回 `404 PROVIDER_REMOVED`；前端的登录入口、账号 tab、搜索模式、平台推荐 tab 与搜索/回退清单都已移除，可用平台只剩网易云、QQ 音乐、汽水音乐。1.2.3 起 `spotify-api.js`、`kugou-api.js` 及零调用的登录实现已删除，只保留旧数据迁移/清理与前端旧快照兼容分支。
 - **歌词整曲行会停在画面外**：多行模式下，整曲 track 行会为滚动预留位置，屏幕外的行通过 `mesh.visible=false` / 透明度 0 剔除。判断"幽灵译文行"时必须同时满足"可见且有透明度"，不能只看 y 坐标。
-- **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版进一步关闭了更新检查。
+- **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版只查询本仓库 Release，更新按钮只跳转浏览器。
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
 

@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const http = require('http');
 const https = require('https');
 const path = require('path');
+const { readSecretFile, writeSecretFile } = require('./security/secret-store');
 
 const QISHUI_API_BASE = (process.env.QISHUI_API_BASE || 'https://open.douyin.com').replace(/\/+$/, '');
 const QISHUI_RELATED_MEDIA_PATH = '/api/luna/v1/platform/feed/related-media/';
@@ -78,7 +79,7 @@ function readQishuiOAuthFileConfig() {
   for (const file of candidates) {
     try {
       if (!fs.existsSync(file)) continue;
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+      const parsed = JSON.parse(readSecretFile(file).replace(/^\uFEFF/, ''));
       const config = normalizeQishuiOAuthFileConfig(parsed, file);
       if (config.clientKey || config.clientSecret || config.redirectUri || config.scope) return config;
     } catch (e) {
@@ -450,7 +451,7 @@ function qishuiAccessTokenInfo() {
   const file = qishuiTokenFile();
   try {
     if (fs.existsSync(file)) {
-      const token = normalizeQishuiToken(fs.readFileSync(file, 'utf8'));
+      const token = normalizeQishuiToken(readSecretFile(file));
       if (token) return { token, source: 'file', file };
     }
   } catch (_) {}
@@ -469,8 +470,7 @@ function saveQishuiAccessToken(value) {
     throw err;
   }
   const file = qishuiTokenFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, token, 'utf8');
+  writeSecretFile(file, token);
   clearQishuiRuntimeCaches();
   return { ...getQishuiStatus(), saved: true };
 }

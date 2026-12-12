@@ -1,5 +1,22 @@
 # Changelog
 
+## MineTune 1.3.0（安全收尾与日常体验，2026-12-13）
+
+### 安全收尾
+
+- Qishui 访问令牌与 `.qishui-oauth.json` 接入 Electron `safeStorage` 保护的 AES-256-GCM 加密，旧明文首次读取自动迁移。
+- 已移除平台的 `/api/kugou/*`、`/api/spotify/*` 恢复为**鉴权前**的 `404 PROVIDER_REMOVED`，旧客户端不会把移除误判为登录失败。
+- 核对网易云/QQ/汽水登录分区清理链路：退出登录的 IPC 会清理对应 Chromium partition。
+- CI Actions 升级到 `checkout@v5` / `setup-node@v5`。
+
+### 日常体验
+
+- 搜索结果整行可点击（含卡片边缘留白），并支持 Enter/空格；行内操作按钮不会误触整行播放。
+- 新增 Windows 媒体键支持：播放/暂停、上一首、下一首通过 globalShortcut → IPC 转发到播放器。
+- 应用内更新检查改为查询本仓库 `ZLPJKL/MineTune` 的 GitHub Releases；只展示更新并跳转浏览器，不下载安装包。
+- 新增便携版构建入口 `npm run build:win:portable`，产物 `MineTune-1.3.0-Portable.exe`。
+- 新增 ARM64 构建入口 `npm run build:win:arm64`，输出到 `dist-arm64/`，不覆盖 x64 安装包。
+
 ## MineTune 1.2.3（后端死代码清理，2026-12-12）
 
 - 删除已移除平台的 `kugou-api.js`、`spotify-api.js` 及针对它们的专属测试（约 150 KB 源码）。

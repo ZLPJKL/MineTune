@@ -4651,6 +4651,18 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost:' + PORT);
   const pn = url.pathname;
 
+  // Removed providers keep their explicit 404 contract even before auth so
+  // older clients do not mistake the removal for a login/session failure.
+  if (pn === '/api/spotify' || pn.indexOf('/api/spotify/') === 0) {
+    sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
+    return;
+  }
+
+  if (pn === '/api/kugou' || pn.indexOf('/api/kugou/') === 0) {
+    sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
+    return;
+  }
+
   if (pn === '/api' || pn.indexOf('/api/') === 0) {
     if (req.method === 'OPTIONS') {
       const origin = String(req.headers.origin || '');
@@ -4672,16 +4684,6 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { ok: false, error: 'UNAUTHORIZED' }, 401);
       return;
     }
-  }
-
-  if (pn === '/api/spotify' || pn.indexOf('/api/spotify/') === 0) {
-    sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
-    return;
-  }
-
-  if (pn === '/api/kugou' || pn.indexOf('/api/kugou/') === 0) {
-    sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
-    return;
   }
 
   if (pn === '/api/app/version') {

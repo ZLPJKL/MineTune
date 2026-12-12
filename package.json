@@ -1,7 +1,7 @@
 {
   "name": "minetune",
   "productName": "MineTune",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
   "author": "MineTune",
   "license": "GPL-3.0-only",
@@ -14,6 +14,8 @@
     "check": "node scripts/quick-check.js",
     "check:full": "node scripts/quick-check.js --electron",
     "build:win": "electron-builder --win nsis",
+    "build:win:portable": "electron-builder --win portable --publish never",
+    "build:win:arm64": "electron-builder --win nsis --arm64 --publish never -c.directories.output=dist-arm64 -c.nsis.artifactName=MineTune-${version}-Setup-arm64.${ext}",
     "build:win:dir": "electron-builder --win dir",
     "build:win:internal-beta": "electron-builder --config electron-builder.internal-beta.json --win nsis --publish never"
   },
@@ -82,12 +84,18 @@
       "installerLanguages": [
         "zh_CN"
       ]
+    },
+    "portable": {
+      "artifactName": "MineTune-${version}-Portable.${ext}"
     }
   },
   "minetune": {
     "update": {
-      "provider": "none",
-      "disabled": true,
+      "provider": "github",
+      "disabled": false,
+      "repository": "ZLPJKL/MineTune",
+      "owner": "ZLPJKL",
+      "repo": "MineTune",
       "preview": false,
       "preferMirrors": false,
       "mirrors": []

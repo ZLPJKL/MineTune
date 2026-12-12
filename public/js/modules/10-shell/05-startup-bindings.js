@@ -6,6 +6,15 @@ bindAudioOutputControls();
 bindVolumeControls();
 initControlGlassSurface();
 bindPlayerControlAnimations();
+if (window.desktopWindow && typeof window.desktopWindow.onMediaKey === 'function') {
+  window.desktopWindow.onMediaKey(function (payload) {
+    var action = payload && payload.action;
+    if (action === 'playpause') togglePlay();
+    else if (action === 'next') nextTrack(true);
+    else if (action === 'prev') prevTrack(true);
+  });
+}
+
 scheduleUiWarmTask(function () {
   updateControlGlassDisplacementMap();
   updateSearchBoxGlassDisplacementMap();

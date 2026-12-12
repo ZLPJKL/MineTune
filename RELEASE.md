@@ -2,10 +2,10 @@
 
 ## 本二创项目的发布边界
 
-- 当前版本：**1.2.3**（Tag `v1.2.3`，基于上游 Mineradio 2.2.0 源码）。
+- 当前版本：**1.3.0**（Tag `v1.3`，基于上游 Mineradio 2.2.0 源码）。
 - 许可证：**GPL-3.0-only**，详见 `LICENSE`；原作者与项目地址见 `DISCLAIMER.md`。
 - **本项目仅在本仓库 GitHub Release 发布 Windows 安装包 `MineTune-<version>-Setup.exe`（未签名）与源码归档**，不提供网盘下载入口；第三方下载站均非本项目渠道。
-- 软件内更新检查已关闭（`package.json` 的 `minetune.update.provider = "none"`），不会向上游仓库发起版本查询。
+- 软件内更新检查只查询本仓库 `ZLPJKL/MineTune` 的 Releases，不会向上游仓库发起版本查询。
 - 如你自行构建并分发，必须遵守 GPL-3.0：保留原作者版权与许可声明、提供完整对应源代码、同样以 GPL-3.0 授权，并自行承担分发责任。
 
 ## 构建命令

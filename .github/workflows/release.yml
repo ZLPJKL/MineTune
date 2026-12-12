@@ -21,12 +21,12 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -46,13 +46,19 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npm run build:win -- --publish never
 
+      - name: Build portable executable
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npm run build:win:portable
+
       - name: Write checksum
         shell: pwsh
         run: |
-          $file = Get-ChildItem dist -Filter 'MineTune-*-Setup.exe' | Select-Object -First 1
-          if (-not $file) { throw 'Installer was not produced' }
-          $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($file.Name)" | Set-Content -Path dist\SHA256SUMS.txt -NoNewline -Encoding ascii
+          $files = @(Get-ChildItem dist -Filter 'MineTune-*-Setup.exe') + @(Get-ChildItem dist -Filter 'MineTune-*-Portable.exe')
+          if ($files.Count -eq 0) { throw 'Installer/portable was not produced' }
+          $lines = $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }
+          $lines | Set-Content -Path dist\SHA256SUMS.txt -Encoding ascii
 
       - name: Publish release assets
         if: startsWith(github.ref, 'refs/tags/')
@@ -60,5 +66,6 @@ jobs:
         with:
           files: |
             dist/MineTune-*-Setup.exe
+            dist/MineTune-*-Portable.exe
             dist/SHA256SUMS.txt
           generate_release_notes: true

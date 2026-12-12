@@ -78,6 +78,12 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   openQQMusicLogin: (options) => ipcRenderer.invoke('qq-music-open-login', options || {}),
   clearQQMusicLogin: () => ipcRenderer.invoke('qq-music-clear-login'),
   clearQishuiMusicLogin: () => ipcRenderer.invoke('qishui-music-clear-login'),
+  onMediaKey: (callback) => {
+    if (typeof callback !== 'function') return false;
+    const handler = (_event, payload) => callback(payload || {});
+    ipcRenderer.on('minetune-media-key', handler);
+    return true;
+  },
   openUpdatePage: (url) => ipcRenderer.invoke('minetune-open-update-page', String(url || '')),
   restartApp: () => ipcRenderer.invoke('minetune-restart-app'),
   configureGlobalHotkeys: (bindings) => ipcRenderer.invoke('minetune-hotkeys-configure-global', bindings || []),

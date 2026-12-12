@@ -1741,6 +1741,36 @@ function sendGlobalHotkeyAction(action) {
   mainWindow.webContents.send('minetune-global-hotkey', { action });
 }
 
+const MEDIA_KEY_ACTIONS = [
+  ['MediaPlayPause', 'playpause'],
+  ['MediaNextTrack', 'next'],
+  ['MediaPreviousTrack', 'prev'],
+];
+const registeredMediaKeys = new Set();
+
+function sendMediaKeyAction(action) {
+  if (!mainWindow || mainWindow.isDestroyed() || !action) return;
+  mainWindow.webContents.send('minetune-media-key', { action });
+}
+
+function registerMediaKeyShortcuts() {
+  for (const [accelerator, action] of MEDIA_KEY_ACTIONS) {
+    if (registeredGlobalHotkeys.has(accelerator)) continue;
+    try {
+      if (!globalShortcut.isRegistered(accelerator) && globalShortcut.register(accelerator, () => sendMediaKeyAction(action))) {
+        registeredMediaKeys.add(accelerator);
+      }
+    } catch (_) { }
+  }
+}
+
+function unregisterMediaKeyShortcuts() {
+  for (const accelerator of registeredMediaKeys) {
+    try { globalShortcut.unregister(accelerator); } catch (_) { }
+  }
+  registeredMediaKeys.clear();
+}
+
 function unregisterMineTuneGlobalHotkeys() {
   for (const accelerator of registeredGlobalHotkeys.keys()) {
     try { globalShortcut.unregister(accelerator); } catch (e) {}
@@ -4540,7 +4570,7 @@ function appOwnedMigrationFileValid(name, file) {
     if (!file || !fs.existsSync(file)) return false;
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size <= 0 || stat.size > 16 * 1024 * 1024) return false;
-    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie)$/.test(name);
+    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie|qishui-token|qishui-oauth\.json)$/.test(name);
     const text = (encryptedCookie ? readSecretFile(file) : fs.readFileSync(file, 'utf8')).replace(/^\uFEFF/, '').trim();
     if (!text) return false;
     if (name === '.cookie') return neteaseCookieHasLogin(text);
@@ -5459,6 +5489,7 @@ if (!gotSingleInstanceLock) {
     powerMonitor.on('resume', () => restoreUnexpectedMainWindowVisibility(mainWindow, 'system-resume'));
     powerMonitor.on('unlock-screen', () => restoreUnexpectedMainWindowVisibility(mainWindow, 'screen-unlock'));
     await createWindow();
+    registerMediaKeyShortcuts();
   }).catch((e) => reportWindowCreationFailure('Main', e));
 
   app.on('activate', () => {
@@ -5481,6 +5512,7 @@ if (!gotSingleInstanceLock) {
     wallpaperEngineLibrary.dispose();
     stopMemoryAutoTimer();
     unregisterFullDesktopEscapeShortcut();
+    unregisterMediaKeyShortcuts();
     unregisterMineTuneGlobalHotkeys();
     closeDesktopLyricsWindow();
     if (localServer && localServer.close) localServer.close();
