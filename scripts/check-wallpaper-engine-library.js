@@ -146,14 +146,14 @@ async function main() {
     assert.strictEqual(sceneDetails.properties.find((property) => property.key === 'music').autoMuted, true);
     assert(!JSON.stringify(sceneDetails).includes(temp), 'on-demand property details must not expose absolute paths');
     const pakTarget = await instance.getNativeSceneTarget(pakScene.id);
-    assert.strictEqual(pakTarget.scenePackage, path.join(libraryRoot, 'pak-project', 'scene.pak'));
-    assert.strictEqual(pakTarget.projectFile, path.join(libraryRoot, 'pak-project', 'project.json'));
+    assert.strictEqual(canonicalPath(pakTarget.scenePackage), canonicalPath(path.join(libraryRoot, 'pak-project', 'scene.pak')));
+    assert.strictEqual(canonicalPath(pakTarget.projectFile), canonicalPath(path.join(libraryRoot, 'pak-project', 'project.json')));
 
     snapshot = await instance.addManualProjectFile(path.join(customPakProject, 'custom-name.pak'));
     const customPakScene = snapshot.projects.find((item) => item.title === 'Custom PAK Scene Fixture');
     assert(customPakScene && customPakScene.enginePlayable, 'a selected custom-name PKGV .pak should become the project package override');
     const customPakTarget = await instance.getNativeSceneTarget(customPakScene.id);
-    assert.strictEqual(customPakTarget.scenePackage, path.join(customPakProject, 'custom-name.pak'));
+    assert.strictEqual(canonicalPath(customPakTarget.scenePackage), canonicalPath(path.join(customPakProject, 'custom-name.pak')));
     await assert.rejects(
       () => instance.addManualProjectFile(path.join(invalidPakProject, 'resources.pak')),
       /不是有效的 Wallpaper Engine PKGV 场景包/
