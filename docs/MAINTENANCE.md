@@ -87,7 +87,15 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 在 `file://` 或自建 preload 的离屏测试环境里，Electron 自身的 `node:electron/js2c/sandbox_bundle` 会报一条 `Uncaught (in promise) TypeError: Failed to construct 'URL': Invalid URL`。调用栈完全位于 Electron 内部，正常从 `http://127.0.0.1:<port>` 加载的应用不受影响，无需修改业务代码。
 
+## 版本说明规范
+
+- 每个版本的 Release 说明与 `CHANGELOG.md` 只写用户可见的「修复」和「优化」。
+- 不写实现细节、测试/CI 流程、工程对话、排查过程或开发计划。
+- 下载地址与 SHA-256 属于发布必要信息，可以保留。
+- 建议固定结构：`修复` → `优化` → `下载与校验`。
+
 ## CI 与发布自动化
+
 
 - `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run build:win`，生成 `SHA256SUMS.txt` 并上传到同名 GitHub Release。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
