@@ -126,8 +126,11 @@ async function main() {
     assert(!JSON.stringify(snapshot.projects).includes(temp), 'renderer metadata must not expose absolute paths');
     assert.strictEqual(snapshot.enginePlayableCount, 2, 'valid .pkg and PKGV .pak Scene packages should be engine playable');
     const sceneTarget = await instance.getNativeSceneTarget(scene.id);
-    assert.strictEqual(sceneTarget.scenePackage, path.join(libraryRoot, 'scene-project', 'scene.pkg'));
-    assert.strictEqual(sceneTarget.projectFile, path.join(libraryRoot, 'scene-project', 'project.json'));
+    const canonicalPath = (value) => {
+      try { return fs.realpathSync.native(value); } catch (_) { return path.resolve(value); }
+    };
+    assert.strictEqual(canonicalPath(sceneTarget.scenePackage), canonicalPath(path.join(libraryRoot, 'scene-project', 'scene.pkg')));
+    assert.strictEqual(canonicalPath(sceneTarget.projectFile), canonicalPath(path.join(libraryRoot, 'scene-project', 'project.json')));
     assert.deepStrictEqual(sceneTarget.muteProperties, {
       volume: 0,
       dbVolume: -60,
