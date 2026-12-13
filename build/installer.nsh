@@ -160,12 +160,25 @@
 !macroend
 
 !macro customRemoveFiles
-  DeleteRegKey HKCU "${MINETUNE_STABLE_REGISTRY_KEY}"
+  StrCpy $MineTuneRemoveFailure "0"
   Call un.MineTuneRemoveInstalledFiles
+  ; A locked or blocked file must not turn into "uninstall entry gone, files
+  ; still there": keep the entry so the user can close the holder and retry.
+  ${If} $MineTuneRemoveFailure == "1"
+    ${If} ${Silent}
+      SetErrorLevel 3
+    ${Else}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "部分文件正在被占用，卸载没有完成。$\r$\n$\r$\n请完全退出 MineTune（包括托盘和桌面歌词窗口）、关闭资源管理器预览或杀毒软件拦截后重试。$\r$\n$\r$\n残留路径：$INSTDIR"
+    ${EndIf}
+    Quit
+  ${EndIf}
+  DeleteRegKey HKCU "${MINETUNE_STABLE_REGISTRY_KEY}"
   ${If} $MineTuneDeleteAppData == "1"
     DetailPrint "正在删除个人配置与登录数据..."
     RMDir /r "$APPDATA\MineTune"
     RMDir /r "$LOCALAPPDATA\MineTune"
+    ; 节奏分析缓存默认在 D:\MineTuneCache，不属于用户数据目录但同样是本应用产生的。
+    RMDir /r "D:\${MINETUNE_INSTALL_DIR_NAME}Cache"
   ${EndIf}
 !macroend
 
@@ -1126,6 +1139,9 @@ Function un.MineTuneUnWelcomeLeave
   ${EndIf}
 FunctionEnd
 
+Var /GLOBAL MineTuneRemoveFailure
+Var /GLOBAL MineTuneBackupDir
+
 !macro customUnInit
   StrCpy $MineTuneDeleteAppData "0"
   ReadRegStr $0 SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation"
@@ -1289,8 +1305,51 @@ Function un.MineTuneValidateUninstallDir
   ${EndIf}
 FunctionEnd
 
+Function un.MineTuneHasLeftovers
+  StrCpy $1 "0"
+  FindFirst $0 $2 "$INSTDIR\*.*"
+  loop:
+    StrCmp $2 "" done
+    StrCmp $2 "." next
+    StrCmp $2 ".." next
+    StrCpy $1 "1"
+    Goto done
+  next:
+    FindNext $0 $2
+    Goto loop
+  done:
+    FindClose $0
+  StrCpy $0 $1
+FunctionEnd
+
 Function un.MineTuneRemoveInstalledFiles
+  ; The uninstaller and the ownership marker are the only files a retry needs.
+  ; RMDir would delete them before we know whether the removal succeeded.
+  StrCpy $MineTuneBackupDir "$TEMP\MineTuneUninstallBackup"
+  CreateDirectory "$MineTuneBackupDir"
+  Delete "$MineTuneBackupDir\*.*"
+  CopyFiles /SILENT "$INSTDIR\Uninstall MineTune.exe" "$MineTuneBackupDir\"
+  CopyFiles /SILENT "$INSTDIR\${MINETUNE_INSTALL_MARKER}" "$MineTuneBackupDir\"
   SetOutPath $TEMP
   RMDir /r "$INSTDIR"
+  Call un.MineTuneHasLeftovers
+  Pop $0
+  ${If} $0 == "1"
+    ; A closing app or an antivirus scan often releases the files a moment
+    ; later, so give the removal one short retry before declaring failure.
+    Sleep 900
+    SetOutPath $TEMP
+    RMDir /r "$INSTDIR"
+    Call un.MineTuneHasLeftovers
+    Pop $0
+  ${EndIf}
+  ${If} $0 == "1"
+    CreateDirectory "$INSTDIR"
+    CopyFiles /SILENT "$MineTuneBackupDir\Uninstall MineTune.exe" "$INSTDIR\"
+    CopyFiles /SILENT "$MineTuneBackupDir\${MINETUNE_INSTALL_MARKER}" "$INSTDIR\"
+    DetailPrint "部分文件被占用，已保留卸载入口以便重试。"
+  ${EndIf}
+  RMDir /r "$MineTuneBackupDir"
+  StrCpy $MineTuneRemoveFailure "$0"
 FunctionEnd
 !endif
