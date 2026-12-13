@@ -390,7 +390,10 @@ function apiRequestAuthorized(req) {
 function apiOriginAllowed(req) {
   const origin = String(req.headers.origin || '');
   if (!origin) return true;
-  const port = String(PORT);
+  // Prefer the port the listener actually bound: a per-run, PORT=0, or
+  // wrapper-provided port must still recognize the app's own origin.
+  const address = typeof server !== 'undefined' && server && server.address ? server.address() : null;
+  const port = String(address && address.port || PORT);
   return origin === ('http://127.0.0.1:' + port) || origin === ('http://localhost:' + port);
 }
 function securityHeaders() {
@@ -398,7 +401,10 @@ function securityHeaders() {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'SAMEORIGIN',
-    'Content-Security-Policy': "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    // worker-src must allow blob: because the tempo/BPM worker is created from
+    // a Blob URL; 'self' never matches blob:, and the fallback chain would
+    // otherwise resolve to script-src and kill beat analysis silently.
+    'Content-Security-Policy': "script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   };
 }
 function serveStatic(res, filePath, extraHeaders) {
@@ -1252,6 +1258,7 @@ const NETEASE_DIRECT_RESOLVE_BUDGET_MS = 4800;
 const NETEASE_SOURCE_MATCH_TOTAL_BUDGET_MS = 8000;
 const NETEASE_SOURCE_MATCH_LOOKUP_BUDGET_MS = 4800;
 const NETEASE_SONG_URL_TOTAL_BUDGET_MS = 12000;
+const NETEASE_DISCOVER_PRIVILEGE_TIMEOUT_MS = 4000;
 const QQ_QUALITY_CANDIDATE_TEMPLATES = [
   { prefix: 'RS01', ext: '.flac', level: 'hires', label: 'Hi-Res FLAC' },
   { prefix: 'F000', ext: '.flac', level: 'lossless', label: '无损 FLAC' },
@@ -1785,7 +1792,27 @@ async function handleDiscoverHome() {
   if (result[2].status === 'fulfilled' && result[2].value) {
     const body = result[2].value.body || {};
     const raw = body.data && (body.data.dailySongs || body.data.recommend) || body.recommend || [];
-    const privileges = body.data && body.data.privileges || body.privileges || [];
+    let privileges = body.data && body.data.privileges || body.privileges || [];
+    if (!Array.isArray(privileges)) privileges = [];
+    if (!privileges.length && Array.isArray(raw) && raw.length && userCookie) {
+      // The discovery feed does not always embed privilege rows. Without them
+      // the random picker cannot tell a normal VIP track from an SVIP-only one,
+      // so members silently end up with free tracks only.
+      try {
+        const ids = raw.map(song => String(song && song.id || '')).filter(Boolean);
+        if (ids.length) {
+          const detail = await promiseWithTimeout(
+            song_detail({ ids: ids.join(','), cookie: userCookie }),
+            NETEASE_DISCOVER_PRIVILEGE_TIMEOUT_MS,
+            'DISCOVER_PRIVILEGE_TIMEOUT'
+          );
+          const detailBody = detail && detail.body || {};
+          if (Array.isArray(detailBody.privileges)) privileges = detailBody.privileges;
+        }
+      } catch (err) {
+        console.warn('[DiscoverHome] privilege lookup skipped:', err.code || err.message);
+      }
+    }
     dailySongs = mapDailyRecommendationSongs(raw, privileges);
   }
 
@@ -1808,6 +1835,7 @@ const QQ_HEADERS = {
   'User-Agent': UA,
 };
 const QQ_VIP_INFO_CACHE_TTL_MS = 2 * 60 * 1000;
+const QQ_RECOMMENDATIONS_BUDGET_MS = 11000;
 const qqVipInfoCache = new Map();
 
 function requestText(targetUrl, opts, body) {
@@ -5407,21 +5435,59 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const limit = Math.max(4, Math.min(12, parseInt(url.searchParams.get('limit') || '8', 10) || 8));
-      let data = await handleQQPlaylistTracks('liked', { limit, offset: 0 });
-      let songs = Array.isArray(data.tracks) ? data.tracks : [];
+      let songs = [];
       let source = 'QQ 音乐·我的喜欢';
+      let mode = 'liked';
+      let message = '';
+      // The client gives up after 14s. Keep the whole fallback chain inside a
+      // budget so a slow QQ account does not keep us hammering upstream long
+      // after the card already reported a failure.
+      const deadline = Date.now() + QQ_RECOMMENDATIONS_BUDGET_MS;
+      try {
+        const data = await promiseWithTimeout(
+          handleQQPlaylistTracks('liked', { limit, offset: 0 }),
+          QQ_RECOMMENDATIONS_BUDGET_MS,
+          'QQ_RECOMMENDATIONS_TIMEOUT'
+        );
+        songs = Array.isArray(data.tracks) ? data.tracks : [];
+        message = data.message || '';
+      } catch (err) {
+        // An incomplete playback authorization must not take the whole feed
+        // down while the user's own playlists can still provide songs.
+        message = err && err.message || '';
+        console.warn('[QQRecommendations] liked lookup failed:', message);
+      }
       if (!songs.length) {
-        const lists = await handleQQUserPlaylists();
+        const lists = await promiseWithTimeout(
+          handleQQUserPlaylists(),
+          Math.max(1200, deadline - Date.now()),
+          'QQ_RECOMMENDATIONS_PLAYLISTS_TIMEOUT'
+        ).catch((err) => {
+          console.warn('[QQRecommendations] playlist list failed:', err && err.code || err && err.message || err);
+          return { playlists: [] };
+        });
         const playlists = Array.isArray(lists.playlists) ? lists.playlists : [];
         let tried = 0;
         for (const playlist of playlists) {
           if (!playlist || !playlist.id || isQQLikedPlaylistId(playlist.id)) continue;
           if (tried >= 3) break;
+          if (Date.now() >= deadline) break;
           tried += 1;
-          const page = await handleQQPlaylistTracks(playlist.id, { limit, offset: 0 });
+          let page = null;
+          try {
+            page = await promiseWithTimeout(
+              handleQQPlaylistTracks(playlist.id, { limit, offset: 0 }),
+              Math.max(800, deadline - Date.now()),
+              'QQ_RECOMMENDATIONS_PLAYLIST_TIMEOUT'
+            );
+          } catch (err) {
+            console.warn('[QQRecommendations] playlist lookup stopped:', err && err.code || err && err.message || err);
+            break;
+          }
           if (page && Array.isArray(page.tracks) && page.tracks.length) {
             songs = page.tracks;
             source = playlist.name || 'QQ 音乐歌单';
+            mode = 'playlist';
             break;
           }
         }
@@ -5429,9 +5495,10 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, {
         provider: 'qq',
         loggedIn: true,
+        mode,
         source,
         songs,
-        message: songs.length ? '' : (data.message || 'QQ 音乐暂未返回“我的喜欢”歌曲。'),
+        message: songs.length ? '' : (message || 'QQ 音乐暂未返回“我的喜欢”歌曲。'),
       });
     } catch (err) {
       console.error('[QQRecommendations]', err);

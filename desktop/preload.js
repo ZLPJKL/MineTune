@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld('desktopWindow', {
     ipcRenderer.on('minetune-media-key', handler);
     return true;
   },
+  reportMediaSessionSupport: (supported) => ipcRenderer.invoke('minetune-media-session-support', supported === true),
   openUpdatePage: (url) => ipcRenderer.invoke('minetune-open-update-page', String(url || '')),
   restartApp: () => ipcRenderer.invoke('minetune-restart-app'),
   configureGlobalHotkeys: (bindings) => ipcRenderer.invoke('minetune-hotkeys-configure-global', bindings || []),

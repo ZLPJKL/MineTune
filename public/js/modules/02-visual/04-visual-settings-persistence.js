@@ -155,7 +155,22 @@ function readCurrentFxAutosaveStorageRaw() {
     localRaw = parseCurrentFxAutosaveText(rawText);
   } catch (e) { }
   var diskRaw = readDesktopCurrentFxAutosaveRaw();
-  return chooseCurrentFxAutosaveRaw(localRaw, diskRaw);
+  return migrateStoredDesktopLyricsLock(chooseCurrentFxAutosaveRaw(localRaw, diskRaw));
+}
+function migrateStoredDesktopLyricsLock(payload) {
+  payload = plainCurrentFxAutosavePayload(payload);
+  if (!payload) return payload;
+  if (payload.desktopLyricsLockMigration === DESKTOP_LYRICS_LOCK_MIGRATION) return payload;
+  if (payload.desktopLyricsSchema !== 'desktop-lyrics-v3') return payload;
+  // 1.3.3 turned "locked / click-through" into the shipped default without
+  // changing the lyrics schema id, so an archive saved by 1.3.2 keeps its old
+  // false. Normalise it at the single read choke point (not only when the
+  // settings object is built) so a later scoped save cannot merge the stale
+  // value back in and silently undo the migration.
+  return Object.assign({}, payload, {
+    desktopLyricsClickThrough: fxDefaults.desktopLyricsClickThrough,
+    desktopLyricsLockMigration: DESKTOP_LYRICS_LOCK_MIGRATION
+  });
 }
 function readCurrentFxAutosaveRaw() {
   var storedRaw = readCurrentFxAutosaveStorageRaw();
@@ -325,6 +340,7 @@ function readSavedLyricLayout() {
       desktopLyricsSize: clampRange(Number(raw.desktopLyricsSize) || fxDefaults.desktopLyricsSize, 0.72, 1.55),
       desktopLyricsOpacity: clampRange(raw.desktopLyricsOpacity == null ? fxDefaults.desktopLyricsOpacity : Number(raw.desktopLyricsOpacity), 0.28, 1),
       desktopLyricsY: clampRange(raw.desktopLyricsY == null ? fxDefaults.desktopLyricsY : Number(raw.desktopLyricsY), 0.08, 0.92),
+      // migrateStoredDesktopLyricsLock() has already normalised legacy archives.
       desktopLyricsClickThrough: desktopLyricsSchemaReady ? raw.desktopLyricsClickThrough === true : fxDefaults.desktopLyricsClickThrough,
       desktopLyricsCinema: desktopLyricsSchemaReady ? raw.desktopLyricsCinema !== false : fxDefaults.desktopLyricsCinema,
       desktopLyricsHighlight: desktopLyricsSchemaReady ? raw.desktopLyricsHighlight === true : fxDefaults.desktopLyricsHighlight,
@@ -593,7 +609,8 @@ function scopeCurrentFxAutosavePayload(payload, opts) {
     autosaveUser: true,
     autosaveReason: payload.autosaveReason || currentFxAutosaveSaveReason(opts, 'scoped'),
     visualPresetSchema: payload.visualPresetSchema || base.visualPresetSchema || VISUAL_PRESET_SCHEMA,
-    desktopLyricsSchema: payload.desktopLyricsSchema || base.desktopLyricsSchema || 'desktop-lyrics-v3'
+    desktopLyricsSchema: payload.desktopLyricsSchema || base.desktopLyricsSchema || 'desktop-lyrics-v3',
+    desktopLyricsLockMigration: payload.desktopLyricsLockMigration || base.desktopLyricsLockMigration || DESKTOP_LYRICS_LOCK_MIGRATION
   });
   keys.forEach(function (key) {
     if (Object.prototype.hasOwnProperty.call(payload, key)) scoped[key] = payload[key];
@@ -645,6 +662,7 @@ function saveCurrentFxAutosavePatch(patch, opts) {
   });
   if (!payload.visualPresetSchema) payload.visualPresetSchema = VISUAL_PRESET_SCHEMA;
   if (!payload.desktopLyricsSchema) payload.desktopLyricsSchema = 'desktop-lyrics-v3';
+  if (!payload.desktopLyricsLockMigration) payload.desktopLyricsLockMigration = DESKTOP_LYRICS_LOCK_MIGRATION;
   payload = scopeCurrentFxAutosavePayload(payload, opts);
   if (shouldSkipCurrentFxAutosaveWrite(payload, opts)) return false;
   return writeCurrentFxAutosavePayload(payload, opts);
@@ -723,6 +741,7 @@ function saveLyricLayout(opts) {
       autosaveReason: currentFxAutosaveSaveReason(opts, 'layout'),
       visualPresetSchema: VISUAL_PRESET_SCHEMA,
       desktopLyricsSchema: 'desktop-lyrics-v3',
+      desktopLyricsLockMigration: DESKTOP_LYRICS_LOCK_MIGRATION,
       preset: presetForSave,
       intensity: layoutNumber(fx.intensity, fxDefaults.intensity, 0.2, 1.6),
       cinemaShake: layoutNumber(fx.cinemaShake, fxDefaults.cinemaShake, 0, 1.8),

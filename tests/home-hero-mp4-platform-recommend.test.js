@@ -111,7 +111,9 @@ test('platform recommendation entry uses real feeds and does not synthesize radi
   assert.match(openRadio, /openHomePlatformRecommendations\s*\(/);
   assert.doesNotMatch(openRadio, /runHomeSearch|通勤|深夜|专注|私人电台/);
   const openCharts = namedFunctionSource(dashboardScript, 'openHomeDashboardCharts');
-  assert.match(openCharts, /openHomePlatformRecommendations\s*\(\s*['"]netease['"]\s*\)/);
+  // No hardcoded provider: the panel picks the first logged-in platform, so a
+  // QQ-only or Qishui-only account does not open an empty Netease tab.
+  assert.match(openCharts, /openHomePlatformRecommendations\s*\(\s*\)/);
   assert.doesNotMatch(openCharts, /runHomeSearch|今日热歌/);
   const neteaseLoader = namedFunctionSource(dashboardScript, 'loadHomePlatformNeteaseRecommendations');
   assert.match(neteaseLoader, /loadHomeDiscover\s*\(/);

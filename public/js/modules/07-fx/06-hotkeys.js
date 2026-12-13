@@ -120,20 +120,7 @@ function executeHotkeyAction(actionKey, source) {
     var api = getDesktopWindowApi && getDesktopWindowApi();
     if (!api || typeof api.getState !== 'function') return;
     return api.getState().then(function (state) {
-      if (state && state.isDesktopEmbedded) {
-        fx.wallpaperMode = false;
-        updateFxInputs();
-        return applyWallpaperModeState(true).then(function (result) {
-          if (result && result.ok === true) showToast('已退出完整桌面模式');
-          return result;
-        });
-      }
-      fx.wallpaperMode = true;
-      updateFxInputs();
-      return applyWallpaperModeState(true).then(function (result) {
-        if (result && result.ok === true) showToast('完整桌面模式已开启 · ' + desktopInteractionHotkeyHint());
-        return result;
-      });
+      return setWallpaperModeFromUi(!(state && state.isDesktopEmbedded));
     }).catch(function () { });
   }
   if (actionKey === 'toggleDesktopLyrics') return toggleFx('desktopLyrics');

@@ -35,10 +35,24 @@ function waitFor(check, timeoutMs, label) {
 
 async function main() {
   fs.writeFileSync(path.join(QA_DIR, '.cookie'), 'MUSIC_U=e2e-session; __csrf=e2e-csrf', 'utf8');
+  // Pretend the profile was last saved by 1.3.2: the desktop lyrics schema is
+  // v3, the window used to be interactive by default, and the old default
+  // position is 0.24. Only the lock flag may be migrated.
+  fs.writeFileSync(path.join(QA_DIR, 'current-fx-autosave.json'), JSON.stringify({
+    currentAutosaveSchema: 'current-fx-autosave-v2',
+    autosavedAt: Date.now() - 86400000,
+    desktopLyricsSchema: 'desktop-lyrics-v3',
+    desktopLyricsClickThrough: false,
+    desktopLyricsY: 0.24,
+    lyricGlowLinked: true,
+  }), 'utf8');
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   env.MINETUNE_STARTUP_QA_USER_DATA = QA_DIR;
   env.MINETUNE_STARTUP_QA_HIDDEN = '1';
+  // Its own Chromium sessionData: sharing the running profile locks browser
+  // services (and makes the smoke test depend on what the user has open).
+  env.MINETUNE_STARTUP_QA_CACHE_ROOT = path.join(QA_DIR, 'cache');
   delete env.MINETUNE_API_TOKEN;
 
   const child = spawn(ELECTRON, ['.', '--remote-debugging-port=' + DEBUG_PORT], {
@@ -127,6 +141,16 @@ async function main() {
     }
 
     assert.match(await evaluate('document.body.className'), /desktop-shell/);
+    assert.equal(
+      await evaluate('typeof fx === "object" ? fx.desktopLyricsClickThrough : "missing"'),
+      true,
+      'a 1.3.2 autosave must migrate to the locked-by-default desktop lyrics window',
+    );
+    assert.equal(
+      await evaluate('typeof fx === "object" ? Math.round(Number(fx.desktopLyricsY) * 100) : "missing"'),
+      24,
+      'the lock migration must not reset unrelated desktop lyrics settings',
+    );
     const encryptedCookie = await waitFor(() => {
       try {
         const raw = fs.readFileSync(path.join(QA_DIR, '.cookie'), 'utf8');
@@ -157,6 +181,50 @@ async function main() {
     await sleep(350);
     assert.equal(await evaluate('document.body.classList.contains("immersive-mode")'), false);
 
+    // The beat analyser runs MusicTempo in a worker created from a Blob URL and
+    // loads the vendored script through importScripts. Any CSP change that
+    // blocks that path silently downgrades every track to the energy heuristic,
+    // so prove the real round-trip instead of only checking the header.
+    const workerProbe = JSON.parse(await evaluate(`(async () => {
+      try {
+        const worker = new Worker(getMusicTempoWorkerUrl());
+        const sampleRate = 22050;
+        const mono = new Float32Array(sampleRate * 4);
+        for (let i = 0; i < mono.length; i += 1) {
+          const phase = (i / sampleRate) % (60 / 140);
+          mono[i] = phase < 0.02 ? Math.sin(2 * Math.PI * 1200 * i / sampleRate) * 0.8 : 0;
+        }
+        const result = await new Promise((resolve) => {
+          const timer = setTimeout(() => resolve({ ok: false, error: 'TIMEOUT' }), 20000);
+          worker.onmessage = (event) => { clearTimeout(timer); resolve(event.data || {}); };
+          worker.onerror = (event) => { clearTimeout(timer); resolve({ ok: false, error: String(event && event.message || 'WORKER_ERROR') }); };
+          worker.postMessage({ mono: mono.buffer, sampleRate, scriptUrl: location.origin + '/vendor/music-tempo.min.js' }, [mono.buffer]);
+        });
+        worker.terminate();
+        return JSON.stringify(result);
+      } catch (error) {
+        return JSON.stringify({ ok: false, error: String(error && error.message || error) });
+      }
+    })()`));
+    assert.equal(workerProbe.ok, true, 'beat analyser worker failed: ' + workerProbe.error);
+    assert.ok(Array.isArray(workerProbe.beats) && workerProbe.beats.length > 0, 'worker returned no beats: ' + JSON.stringify(workerProbe).slice(0, 200));
+    assert.ok(workerProbe.tempo > 100 && workerProbe.tempo < 180, 'worker tempo out of range: ' + workerProbe.tempo);
+
+    // Media keys must be handed over to the Windows media session; keeping the
+    // global shortcuts would keep stealing them from every other player.
+    const mediaSession = await evaluate(`(async () => {
+      const supported = typeof mediaSessionSupported === 'function' && mediaSessionSupported();
+      const handover = await window.desktopWindow.reportMediaSessionSupport(supported);
+      return {
+        supported,
+        ok: !!(handover && handover.ok),
+        registeredMediaKeys: handover && handover.registeredMediaKeys,
+      };
+    })()`);
+    assert.equal(mediaSession.supported, true, 'the page must expose a navigator.mediaSession bridge');
+    assert.equal(mediaSession.ok, true, 'the renderer could not report media session support');
+    assert.deepEqual(mediaSession.registeredMediaKeys, [], 'global media-key shortcuts are still registered');
+
     await click('#disclaimer-btn');
     await sleep(350);
     assert.equal(await evaluate('document.getElementById("disclaimer-modal").classList.contains("show")'), true);
@@ -167,7 +235,7 @@ async function main() {
 
     const unexpected = exceptions.filter((text) => text && !/Failed to construct 'URL'/.test(text));
     assert.deepEqual(unexpected, [], 'renderer exceptions: ' + unexpected.join('\n'));
-    console.log('[e2e] startup, API auth, login graph, H immersive, disclaimer: OK');
+    console.log('[e2e] startup, API auth, login graph, H immersive, beat worker, disclaimer: OK');
   } finally {
     try { if (ws) ws.close(); } catch (_) { }
     try { child.kill(); } catch (_) { }

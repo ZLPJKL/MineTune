@@ -30,6 +30,13 @@ applyStartupAutoplayUi();
 applyControlsAutoHidePreference();
 applyDesktopLyricsState(false);
 applyWallpaperModeState(false);
+// The overlay window can be created before the shell finishes starting and stay
+// hidden. Re-assert the enabled state once so the toggle and the screen agree;
+// the main process also repairs visibility on every later push.
+setTimeout(function () {
+  if (typeof fx === 'undefined' || !fx || fx.desktopLyrics !== true) return;
+  if (typeof applyDesktopLyricsState === 'function') applyDesktopLyricsState(false);
+}, 1600);
 setShelfMode(fx.shelf);
 if (fx.shelf === 'side') setShelfPinnedOpen(!!fx.shelfPinnedOpen, true, false);
 var restoredPlaybackAtStartup = restoreLastPlaybackSnapshot();

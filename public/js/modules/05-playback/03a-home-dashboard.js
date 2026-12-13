@@ -853,7 +853,9 @@ function openHomeDashboardLibrary() {
 }
 
 function openHomeDashboardCharts() {
-  openHomePlatformRecommendations('netease');
+  // Let the panel pick the first logged-in platform; hardcoding netease made
+  // QQ-only and Qishui-only accounts land on an empty "login required" tab.
+  openHomePlatformRecommendations();
 }
 
 function homePlatformRecommendationSourceLabel(source) {
@@ -1051,6 +1053,12 @@ function renderHomePlatformRecommendations() {
         sectionTitle = '你的音乐';
         cardLabel = '汽水喜欢 / 最近播放';
         readyText = '汽水推荐 Feed 暂不可用，当前显示你的喜欢与最近播放';
+      } else if (source === 'qq' && feedState.mode === 'playlist') {
+        // The server falls back to a user playlist when "我的喜欢" is empty or
+        // unreachable; labelling that as liked songs is a lie.
+        sectionTitle = '你的 QQ 音乐歌单';
+        cardLabel = 'QQ 音乐歌单';
+        readyText = '来自 ' + (feedState.source || 'QQ 音乐歌单');
       } else if (source === 'spotify' && feedState.mode === 'liked-affinity') {
         sectionTitle = '你的喜欢';
         cardLabel = 'Spotify 喜欢的歌曲';
@@ -1247,6 +1255,7 @@ function openHomeDashboardRadio() {
 }
 
 var homeRandomLoading = false;
+var homeRandomLastNote = '';
 
 function homeRandomProvider() {
   // This hint is rendered during startup, before the account module may
@@ -1307,21 +1316,45 @@ function homeRandomEligible(provider, song, vipLevel) {
 }
 
 async function homeRandomCandidates(provider) {
+  homeRandomLastNote = '';
   if (provider === 'netease') {
-    if (!homeDiscoverState.songs.length && typeof loadHomeDiscover === 'function') {
+    // loadHomeDiscover() returns immediately while another sync is in flight,
+    // which used to leave the caller with an empty list and a false "no songs"
+    // toast.  Wait for the in-flight request, then only fetch when we still
+    // have nothing to pick from.
+    if (homeDiscoverState.loading && typeof waitForHomeDiscoverIdle === 'function') {
+      await waitForHomeDiscoverIdle(6000);
+    }
+    if (!homeDiscoverState.songs.length && !homeDiscoverState.loading && typeof loadHomeDiscover === 'function') {
       await loadHomeDiscover(true);
+    }
+    if (homeDiscoverState.loading && typeof waitForHomeDiscoverIdle === 'function') {
+      await waitForHomeDiscoverIdle(6000);
+    }
+    // Still syncing after the wait: say so instead of claiming the account has
+    // no playable songs or nudging the user toward VIP.
+    if (!homeDiscoverState.songs.length && homeDiscoverState.loading) {
+      homeRandomLastNote = '首页推荐还在同步，请稍后再试';
     }
     return Array.isArray(homeDiscoverState.songs) ? homeDiscoverState.songs : [];
   }
   if (provider === 'qishui') {
     var data = await apiJson('/api/qishui/feed?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
     var raw = data && (data.songs || data.tracks || data.items || data.recommendations);
-    return (Array.isArray(raw) ? raw : []).map(cloneSong);
+    var songs = (Array.isArray(raw) ? raw : []).map(cloneSong);
+    if (!songs.length && data && data.error) throw new Error(String(data.error));
+    if (data && data.message) homeRandomLastNote = String(data.message);
+    return songs;
   }
   if (provider === 'qq') {
     var qqData = await apiJson('/api/qq/recommendations?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
     var qqRaw = qqData && (qqData.songs || qqData.tracks || qqData.items || qqData.recommendations);
-    return (Array.isArray(qqRaw) ? qqRaw : []).map(cloneSong);
+    var qqSongs = (Array.isArray(qqRaw) ? qqRaw : []).map(cloneSong);
+    // A 5xx body still parses as JSON.  Surface it instead of pretending the
+    // account simply has no music and nudging the user toward VIP.
+    if (!qqSongs.length && qqData && qqData.error) throw new Error(String(qqData.error));
+    if (qqData && qqData.message) homeRandomLastNote = String(qqData.message);
+    return qqSongs;
   }
   return [];
 }
@@ -1403,9 +1436,9 @@ async function playHomeRandomSong() {
     }
     if (!candidates.length) {
       if (typeof showToast === 'function') {
-        showToast(vipLevel !== 'none'
+        showToast(homeRandomLastNote || (vipLevel !== 'none'
           ? homeRandomProviderLabel(provider) + ' 暂时没有可播放的随机歌曲'
-          : homeRandomProviderLabel(provider) + ' 没有可免费播放的随机歌曲；开通 VIP 后范围更大');
+          : homeRandomProviderLabel(provider) + ' 没有可免费播放的随机歌曲；开通 VIP 后范围更大'));
       }
       return;
     }

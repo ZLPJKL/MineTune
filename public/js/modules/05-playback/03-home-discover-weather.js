@@ -167,7 +167,7 @@ async function loadHomeDiscover(force) {
   homeDiscoverState.error = '';
   renderHomeDiscover();
   try {
-    var data = await apiJson('/api/discover/home?t=' + Date.now());
+    var data = await apiJson('/api/discover/home?t=' + Date.now(), { timeoutMs: 15000 });
     if (token !== homeDiscoverToken) return;
     homeDiscoverState.loggedIn = !!(data && data.loggedIn) || hasAnyPlatformLogin();
     homeDiscoverState.mode = data && data.mode || (homeDiscoverState.loggedIn ? 'member' : 'starter');

@@ -18,6 +18,7 @@
 | `npm test` | 运行 `tests/*.test.js` 全部单元/静态回归测试 |
 | `npm run check` | 快速静态自检（不启动 Electron，约 10 秒） |
 | `npm run check:full` | 完整自检：静态检查 + 离屏 Electron 渲染冒烟 + 真实主进程启动恢复检查（约 1 分钟） |
+| `npm run check:lyrics-hit` | 桌面歌词命中区实测：真实 Electron 窗口里验证锁定态不下发 shape、解锁态下发文字/提示矩形、鼠标移动不刷 IPC |
 | `npm run build:win` | 生成 NSIS 安装包到 `dist/` |
 | `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/` |
 
@@ -29,8 +30,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.3**（Tag `v1.3.3`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.3 Release 资产：`MineTune-1.3.3-Setup.exe`、`MineTune-1.3.3-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.4**（Tag `v1.3.4`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.4 Release 资产：`MineTune-1.3.4-Setup.exe`、`MineTune-1.3.4-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -51,6 +52,15 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版只查询本仓库 Release，更新按钮只跳转浏览器。
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
+- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。
+- **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，且关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
+- **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
+- **完整桌面模式的退出入口**：Esc 由主进程负责——桌面模式激活时注册全局 `Escape`，并用焦点窗口的 `before-input-event` 兜底；退出后必须注销，否则会一直抢占系统的 Esc。桌面控制器里另有可见的"退出桌面模式"按钮，与热键、fx 面板共用 `setWallpaperModeFromUi(false)`；渲染层不要再重复接管 Esc。
+- **系统媒体会话（SMTC）**：媒体浮层和硬件媒体键走 Windows 的 System Media Transport Controls。渲染层 `05-playback/19-media-session.js` 通过 `navigator.mediaSession` 发布元数据与播放状态，并注册 play/pause/next/prev/stop/seek；主进程必须保留 `MediaSessionService` 与 `HardwareMediaKeyHandling` 两个 Chromium 特性，否则页面有 `mediaSession` 但 Windows 不会登记会话。渲染层报告可用后，主进程会注销 `globalShortcut` 的三个媒体键（在此之前它们会从所有播放器手里抢键）；只有在渲染层报告不可用时才继续用全局快捷键兜底。
+- **桌面歌词窗口可能"建了但没显示"**：透明无边框窗口在启动阶段不保证触发 `ready-to-show`，因此可见性不能只押在它上面。主进程在 `did-finish-load`、每次状态推送和 2.5s 看门狗里都会检查并补 `showInactive()`；渲染层启动 1.6s 后也会再同步一次。看到 `[DesktopLyrics] window was still hidden at …` 属于正常自愈日志。
+- **桌面歌词位置记忆**：用户拖动后的窗口位置存在用户目录 `desktop-lyrics-bounds.json`。只由真实拖动路径（`minetune-desktop-lyrics-move-by`）写入；启动定位和滑杆定位都是程序性移动，不能当作偏好保存（Windows 上无边框窗口的 `move` 事件对程序性定位也会触发，不能拿它当用户拖动依据）。每次创建时校验位置仍落在已连接显示器内；改动"桌面歌词高度"滑杆会清除这份记忆，让滑杆重新接管。
+- **桌面歌词高度滑杆的两端**：歌词窗口比文字高（上方要留提示药丸和入场动画的空间），文字在窗口内垂直居中。如果要求窗口整体留在屏幕内，"高度"滑杆在顶端/底端就会有一段拖了没反应的死区。因此 `constrainDesktopLyricsBounds()` 对桌面歌词开放 `verticalSlack`（允许窗口上下各探出半个窗口高），让文字中心真正能到达 0.08～0.92 的屏幕高度；拖动保存的位置同样按这个规则校验。
+- **QA 实例必须独占 Chromium sessionData**：两个 Electron 实例共用同一个 `sessionData`（默认 `D:\MineTuneCache\chromium\MineTune`）时 profile 会被锁住，浏览器级服务（媒体会话/SMTC）会静默失效，表现为"页内一切正常但 Windows 看不到会话"。用 `MINETUNE_STARTUP_QA_USER_DATA` + `MINETUNE_STARTUP_QA_VISIBLE` + `MINETUNE_STARTUP_QA_CACHE_ROOT` 起独立实例再验证。
 
 ## 本次整理记录
 
@@ -100,4 +110,3 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run build:win`，生成 `SHA256SUMS.txt` 并上传到同名 GitHub Release。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
 - 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。
-

@@ -552,6 +552,7 @@ function updateControlTrackInfo(song) {
     }
   }
   if (artist) artist.textContent = song.artist || '';
+  if (typeof syncMediaSessionMetadata === 'function') syncMediaSessionMetadata(song);
   updatePlaybackQualityUi();
   if (typeof updateLyricTimingOffsetUi === 'function') updateLyricTimingOffsetUi(song);
 }

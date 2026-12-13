@@ -12,7 +12,7 @@
 
 MineTune 是一款 Windows 桌面沉浸式音乐播放器：搜索播放、歌词舞台、粒子视觉、3D 歌单架与完整桌面模式组合成一个更接近现场感的私人音乐空间。本项目基于 **Mineradio 2.2.0** 源码，保留原有全部核心体验，并做了命名、稳定性与工程流程上的整理。
 
-**当前版本：1.3.3**（Tag `v1.3.3`） · **下载：** [Releases · MineTune v1.3.3](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.3)（`MineTune-1.3.3-Setup.exe` / `MineTune-1.3.3-Portable.exe` 与 SHA-256 校验文件）
+**当前版本：1.3.4**（Tag `v1.3.4`） · **下载：** [Releases · MineTune v1.3.4](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.4)（`MineTune-1.3.4-Setup.exe` / `MineTune-1.3.4-Portable.exe` 与 SHA-256 校验文件）
 
 > 软件内更新检查只查询本仓库 Releases，不会拉取原作者仓库；安装包仅在本仓库发布，未做代码签名，SmartScreen 可能提示；其他第三方“MineTune 下载站”均非本项目渠道。
 
@@ -24,7 +24,8 @@ MineTune 是一款 Windows 桌面沉浸式音乐播放器：搜索播放、歌�
 - 播放后切换到 Emily / 默认播放态视觉，歌词舞台与粒子舞台同步工作
 - 基于节奏的电影镜头视觉系统
 - 面向长播客和 DJ 曲目的专属视觉模式
-- 歌词舞台、自定义歌词、歌词位置与视觉控制
+- 歌词舞台、自定义歌词、歌词位置与视觉控制；桌面歌词会记住上次拖到的位置
+- Windows 系统媒体控制（SMTC）：媒体浮层显示曲目、歌手与封面，硬件播放/暂停、上一首、下一首经系统分发，不再独占媒体键
 - 自定义专辑封面上传与裁剪
 - 右键唤起 3D 歌单架，支持歌单队列浏览
 - 网易云音乐账号、搜索、歌单、播客等体验接入

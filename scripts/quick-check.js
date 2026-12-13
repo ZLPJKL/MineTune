@@ -858,6 +858,13 @@ function checkDesktopWallpaperModeGuard() {
   if (!/id="desktop-mode-control-dock"/.test(htmlText)
     || !/id="desktop-software-lock-toggle"/.test(htmlText)
     || !/id="desktop-icons-visible-toggle"/.test(htmlText)
+    || !/id="desktop-mode-exit-button"/.test(htmlText)
+    || !/\.desktop-mode-exit-glyph/.test(cssText)
+    || !/function setWallpaperModeFromUi\(/.test(bindingText)
+    || !/function exitWallpaperModeFromUi\(/.test(bindingText)
+    || !/exitButton\.addEventListener\('click'[\s\S]{0,240}exitWallpaperModeFromUi\(\)/.test(shellText)
+    || !/requestFullDesktopEscapeExit\('escape-key'\)/.test(mainText)
+    || !/escapeShortcutRegistered: fullDesktopEscapeRegistered === true/.test(mainText)
     || !/desktop-wallpaper-mode\.desktop-wallpaper-interactive #desktop-mode-control-dock/.test(cssText)
     || !/desktop-mode-control-peek #desktop-mode-control-dock/.test(cssText)
     || !/setDesktopSoftwareLocked/.test(preloadText + shellText)
@@ -903,6 +910,28 @@ function checkDesktopWallpaperModeGuard() {
     || !/globalShortcut\.register\('Escape'/.test(mainText)
     || !/requestFullDesktopEscapeExit\('escape-key'\)/.test(mainText)) {
     fail('full desktop mode must keep a recoverable software lock, click-outside closing, an auto-hidden desktop controller, and a direct Escape exit path');
+  }
+  const mediaSessionText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '19-media-session.js'), 'utf8');
+  const mediaSessionLoaderText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'index-loader.js'), 'utf8');
+  if (!/js\/modules\/05-playback\/19-media-session\.js/.test(mediaSessionLoaderText)
+    || !/function initMediaSessionBridge\(/.test(mediaSessionText)
+    || !/'play', 'pause', 'nexttrack', 'previoustrack', 'stop', 'seekto', 'seekbackward', 'seekforward'/.test(mediaSessionText)
+    || !/new MediaMetadata\(/.test(mediaSessionText)
+    || !/reportMediaSessionSupport\(true\)/.test(mediaSessionText)
+    || !/reportMediaSessionSupport:\s*\(supported\) => ipcRenderer\.invoke\('minetune-media-session-support'/.test(preloadText)
+    || !/minetune-media-session-support/.test(mainText)
+    || !/if \(supported === true\) unregisterMediaKeyShortcuts\(\)/.test(mainText)
+    || !/CHROMIUM_MEDIA_SESSION_FEATURES = \['MediaSessionService', 'HardwareMediaKeyHandling'\]/.test(mainText)
+    || !/MINETUNE_STARTUP_QA_CACHE_ROOT/.test(mainText)) {
+    fail('the system media session must publish SMTC metadata and transport actions, keep the Chromium media session service enabled, and only drop the global media-key fallback once the renderer reports support');
+  }
+  if (!/desktop-lyrics-bounds\.json/.test(mainText)
+    || !/function ensureDesktopLyricsWindowVisible\(/.test(mainText)
+    || !/ensureDesktopLyricsWindowVisible\('state-push'\)/.test(mainText)
+    || !/saveDesktopLyricsBounds\(desktopLyricsUserBounds\)/.test(mainText)
+    || !/desktopLyricsWindow\.on\('moved', rememberDesktopLyricsBounds\)/.test(mainText)
+    || !/clearSavedDesktopLyricsBounds\(\)/.test(mainText)) {
+    fail('the desktop lyrics overlay must repair a window that started hidden, remember its dragged spot, and release that spot when the height slider moves');
   }
   if (!/wallpaperFps:\s*60/.test(defaultsText)
     || !/var DEVELOPMENT_LOCKED_FX = \{\}/.test(layoutText)

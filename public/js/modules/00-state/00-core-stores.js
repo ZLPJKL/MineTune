@@ -100,6 +100,7 @@ var LYRIC_LAYOUT_STORE_KEY = 'minetune-lyric-layout-v1';
 var CURRENT_FX_AUTOSAVE_STORE_KEY = 'minetune-current-fx-autosave-v1';
 var CURRENT_FX_AUTOSAVE_SCHEMA = 'current-fx-autosave-v2';
 var VISUAL_PRESET_SCHEMA = 'skull-preset-v2';
+var DESKTOP_LYRICS_LOCK_MIGRATION = 'locked-by-default-v1';
 var MAX_VISUAL_PRESET_INDEX = 12;
 var SONIC_PRESET_INDEX = 7;
 var SONIC_WORKSHOP_PRESET_INDEX = 8;

@@ -672,6 +672,7 @@ function initDesktopModeControls(api) {
   var panel = document.getElementById('desktop-mode-control-panel');
   var softwareLockButton = document.getElementById('desktop-software-lock-toggle');
   var iconsButton = document.getElementById('desktop-icons-visible-toggle');
+  var exitButton = document.getElementById('desktop-mode-exit-button');
   if (!dock || !handle || !panel) return;
   setDesktopModeControlsOpen(false);
   handle.addEventListener('click', function (event) {
@@ -712,6 +713,11 @@ function initDesktopModeControls(api) {
   });
   if (softwareLockButton) softwareLockButton.addEventListener('click', toggleDesktopSoftwareInteractionLocked);
   if (iconsButton) iconsButton.addEventListener('click', toggleDesktopIconsVisibility);
+  if (exitButton) exitButton.addEventListener('click', function (event) {
+    consumeDesktopModeControlEvent(event);
+    setDesktopModeControlsOpen(false);
+    exitWallpaperModeFromUi();
+  });
   document.addEventListener('pointerdown', function (event) {
     if (event && event.isTrusted) requestDesktopKeyboardFocus('pointerdown');
     if (!desktopModeControlDockState.open || dock.contains(event.target)) return;

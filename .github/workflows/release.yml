@@ -60,8 +60,30 @@ jobs:
           $lines = $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name }
           $lines | Set-Content -Path dist\SHA256SUMS.txt -Encoding ascii
 
-      - name: Publish release assets
+      - name: Resolve curated release notes
         if: startsWith(github.ref, 'refs/tags/')
+        id: notes
+        shell: pwsh
+        run: |
+          $file = "docs/RELEASE_NOTES_${{ github.ref_name }}.md"
+          if (Test-Path $file) {
+            "body_path=$file" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+
+      # Release notes must stay user-visible only; the curated file is used when
+      # it exists, otherwise fall back to GitHub generated notes.
+      - name: Publish release assets with curated notes
+        if: startsWith(github.ref, 'refs/tags/') && steps.notes.outputs.body_path != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: ${{ steps.notes.outputs.body_path }}
+          files: |
+            dist/MineTune-*-Setup.exe
+            dist/MineTune-*-Portable.exe
+            dist/SHA256SUMS.txt
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/') && steps.notes.outputs.body_path == ''
         uses: softprops/action-gh-release@v2
         with:
           files: |

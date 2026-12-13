@@ -27,10 +27,33 @@ function readConfig(file) {
   try {
     if (!file || !fs.existsSync(file)) return defaultConfig();
     const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-    const text = raw.startsWith(secretStore.PREFIX) ? secretStore.decryptText(raw) : raw;
-    if (!text) return defaultConfig();
+    const encrypted = raw.startsWith(secretStore.PREFIX);
+    const text = encrypted ? secretStore.decryptText(raw) : raw;
+    if (!text) {
+      if (encrypted) {
+        // The ciphertext is still potentially recoverable (a rotated
+        // secret.key, another Windows account, or a transient DPAPI failure).
+        // Keep one copy before any later write can overwrite it with defaults;
+        // repeated launches must not pile up backups of the same file.
+        try {
+          const base = path.basename(file);
+          const alreadyBackedUp = fs.readdirSync(path.dirname(file))
+            .some((name) => name.startsWith(base + '.unreadable-'));
+          if (alreadyBackedUp) {
+            console.warn('[QishuiQrLogin] config could not be decrypted; an earlier backup is kept');
+          } else {
+            const backup = file + '.unreadable-' + Date.now() + '.enc';
+            fs.copyFileSync(file, backup);
+            console.warn('[QishuiQrLogin] config could not be decrypted; kept a copy at', backup);
+          }
+        } catch (error) {
+          console.warn('[QishuiQrLogin] config could not be decrypted:', error && error.message || error);
+        }
+      }
+      return defaultConfig();
+    }
     const parsed = JSON.parse(text);
-    if (!raw.startsWith(secretStore.PREFIX) && secretStore.encryptionAvailable()) {
+    if (!encrypted && secretStore.encryptionAvailable()) {
       try {
         fs.writeFileSync(file, secretStore.encryptText(text), 'utf8');
       } catch (_) { }
@@ -45,7 +68,11 @@ function readConfig(file) {
 function writeConfig(file, value) {
   if (!file) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, secretStore.encryptText(JSON.stringify(value, null, 2)), 'utf8');
+  // Write-then-rename so a crash or a full disk cannot leave a half-written
+  // config that reads back as "logged out".
+  const tempFile = file + '.tmp';
+  fs.writeFileSync(tempFile, secretStore.encryptText(JSON.stringify(value, null, 2)), 'utf8');
+  fs.renameSync(tempFile, file);
 }
 
 function hasLoginCookie(cookie) {

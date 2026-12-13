@@ -121,6 +121,7 @@ const FULLSCREEN_VISIBILITY_CHECK_MS = 5000;
 const WINDOWS_WM_SYSCOMMAND = 0x0112;
 const WINDOWS_SC_MINIMIZE = 0xF020;
 const CACHE_SETTINGS_FILE = 'cache-settings.json';
+const DESKTOP_LYRICS_BOUNDS_FILE = 'desktop-lyrics-bounds.json';
 const LYRIC_CACHE_VERSION = 1;
 const LYRIC_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 const LYRIC_CACHE_ENTRY_MAX_BYTES = 1024 * 1024;
@@ -136,7 +137,10 @@ const QQ_LOGIN_FALLBACK_URL = 'https://y.qq.com/';
 app.setName(APP_NAME);
 const STARTUP_QA_USER_DATA_PATH = (() => {
   const value = String(process.env.MINETUNE_STARTUP_QA_USER_DATA || '').trim();
-  if (process.env.MINETUNE_STARTUP_QA_HIDDEN !== '1' || !value || !path.isAbsolute(value)) return '';
+  // HIDDEN isolates and hides, VISIBLE isolates but keeps the window on screen
+  // so QA can exercise UI and system integrations without touching real data.
+  const isolated = process.env.MINETUNE_STARTUP_QA_HIDDEN === '1' || process.env.MINETUNE_STARTUP_QA_VISIBLE === '1';
+  if (!isolated || !value || !path.isAbsolute(value)) return '';
   return path.resolve(value);
 })();
 const STABLE_USER_DATA_PATH = STARTUP_QA_USER_DATA_PATH || path.join(app.getPath('appData'), APP_NAME);
@@ -307,6 +311,11 @@ function chromiumSessionDataPath(settings) {
 
 function readCacheSettings() {
   try {
+    // An isolated QA instance must not share the sessionData of the Chromium
+    // profile a real instance is already using: the lock breaks browser-level
+    // services such as media session / SMTC instead of failing loudly.
+    const qaRoot = String(process.env.MINETUNE_STARTUP_QA_CACHE_ROOT || '').trim();
+    if (qaRoot && path.isAbsolute(qaRoot)) return normalizeCacheSettings({ rootPath: qaRoot });
     const file = cacheSettingsConfigPath();
     const parsed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     return normalizeCacheSettings(parsed);
@@ -485,6 +494,25 @@ for (const [name, value] of CHROMIUM_SAFE_PERFORMANCE_SWITCHES) appendChromiumSw
 for (const [name, value, envName] of CHROMIUM_OPT_IN_PERFORMANCE_SWITCHES) {
   if (process.env[envName] === '1') appendChromiumSwitch(name, value);
 }
+// Windows only routes media keys and the volume flyout through the System
+// Media Transport Controls when the Chromium media session service is on.
+// Without these the page still has navigator.mediaSession, but nothing shows up
+// in Windows and the app keeps needing global media-key shortcuts.
+const CHROMIUM_MEDIA_SESSION_FEATURES = ['MediaSessionService', 'HardwareMediaKeyHandling'];
+(() => {
+  try {
+    const existing = String(app.commandLine.getSwitchValue('enable-features') || '').trim();
+    const merged = Array.from(new Set(
+      (existing ? existing.split(',') : [])
+        .concat(CHROMIUM_MEDIA_SESSION_FEATURES)
+        .map((feature) => String(feature || '').trim())
+        .filter(Boolean)
+    ));
+    app.commandLine.appendSwitch('enable-features', merged.join(','));
+  } catch (error) {
+    console.warn('[MediaSession] feature switch failed:', error && error.message || error);
+  }
+})();
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 const QQ_LOGIN_COOKIE_PRIORITY = [
@@ -1784,6 +1812,23 @@ function unregisterMediaKeyShortcuts() {
   }
   registeredMediaKeys.clear();
 }
+
+// Windows hands hardware media keys to the active System Media Transport
+// Controls session. Once the page publishes a real media session, keeping the
+// global shortcuts would keep stealing those keys from every other player.
+ipcMain.handle('minetune-media-session-support', async (_event, supported) => {
+  try {
+    if (supported === true) unregisterMediaKeyShortcuts();
+    else registerMediaKeyShortcuts();
+    return {
+      ok: true,
+      globalFallback: supported !== true,
+      registeredMediaKeys: Array.from(registeredMediaKeys),
+    };
+  } catch (error) {
+    return { ok: false, error: error && error.message || 'MEDIA_SESSION_SUPPORT_FAILED' };
+  }
+});
 
 function unregisterMineTuneGlobalHotkeys() {
   for (const accelerator of registeredGlobalHotkeys.keys()) {
@@ -3106,7 +3151,7 @@ function desktopLyricsDefaultBounds(payload = desktopLyricsState) {
   };
 }
 
-function constrainDesktopLyricsBounds(bounds) {
+function constrainDesktopLyricsBounds(bounds, options = {}) {
   const display = screen.getDisplayMatching(bounds);
   const area = display.bounds;
   const next = {
@@ -3116,14 +3161,20 @@ function constrainDesktopLyricsBounds(bounds) {
   };
   const maxX = area.x + Math.max(0, area.width - next.width);
   const maxY = area.y + Math.max(0, area.height - next.height);
+  // The lyric text sits in the middle of a window that is taller than the text
+  // (room for the hint pill and the entrance motion). Keeping the window fully
+  // on screen therefore leaves a dead zone at the top and bottom of the height
+  // slider. Letting the window overhang by half its height keeps the text
+  // itself on screen while the slider can reach the real top and bottom.
+  const verticalSlack = options.verticalSlack === true ? Math.round(next.height / 2) : 0;
   next.x = Math.round(clampNumber(next.x, area.x, maxX, area.x));
-  next.y = Math.round(clampNumber(next.y, area.y, maxY, area.y));
+  next.y = Math.round(clampNumber(next.y, area.y - verticalSlack, maxY + verticalSlack, area.y));
   return next;
 }
 
-function setDesktopLyricsBounds(bounds) {
+function setDesktopLyricsBounds(bounds, options = {}) {
   if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return;
-  const nextBounds = constrainDesktopLyricsBounds(bounds);
+  const nextBounds = constrainDesktopLyricsBounds(bounds, options);
   const currentBounds = desktopLyricsWindow.getBounds();
   if (
     currentBounds.x === nextBounds.x
@@ -3143,6 +3194,109 @@ function setDesktopLyricsBounds(bounds) {
 function rememberDesktopLyricsBounds() {
   if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed() || desktopLyricsProgrammaticMove) return;
   desktopLyricsUserBounds = desktopLyricsWindow.getBounds();
+  saveDesktopLyricsBounds(desktopLyricsUserBounds);
+}
+
+function desktopLyricsBoundsPath() {
+  return path.join(STABLE_USER_DATA_PATH, DESKTOP_LYRICS_BOUNDS_FILE);
+}
+
+function readSavedDesktopLyricsBounds() {
+  try {
+    const file = desktopLyricsBoundsPath();
+    if (!fs.existsSync(file)) return null;
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!raw || typeof raw !== 'object') return null;
+    const bounds = {
+      x: Math.round(Number(raw.x)),
+      y: Math.round(Number(raw.y)),
+      width: Math.round(Number(raw.width)),
+      height: Math.round(Number(raw.height)),
+    };
+    if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return null;
+    if (bounds.width < 200 || bounds.height < 100) return null;
+    // A remembered spot only survives while it still lands on a connected
+    // display; unplugging the monitor it was dragged to must fall back.
+    if (screen && typeof screen.getAllDisplays === 'function') {
+      const stillVisible = screen.getAllDisplays().some((display) => {
+        const area = display.bounds;
+        const overlapX = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x);
+        const overlapY = Math.min(bounds.y + bounds.height, area.y + area.height) - Math.max(bounds.y, area.y);
+        return overlapX > 120 && overlapY > 60;
+      });
+      if (!stillVisible) return null;
+    }
+    return bounds;
+  } catch (_) {
+    return null;
+  }
+}
+
+let desktopLyricsBoundsSaveTimer = 0;
+
+function saveDesktopLyricsBounds(bounds, options = {}) {
+  if (!bounds || typeof bounds !== 'object') return;
+  const write = () => {
+    desktopLyricsBoundsSaveTimer = 0;
+    try {
+      const file = desktopLyricsBoundsPath();
+      const payload = {
+        x: Math.round(Number(bounds.x) || 0),
+        y: Math.round(Number(bounds.y) || 0),
+        width: Math.round(Number(bounds.width) || 0),
+        height: Math.round(Number(bounds.height) || 0),
+        savedAt: Date.now(),
+      };
+      const tempFile = file + '.tmp';
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(tempFile, JSON.stringify(payload, null, 2), 'utf8');
+      fs.renameSync(tempFile, file);
+    } catch (error) {
+      console.warn('[DesktopLyrics] bounds save failed:', error && error.message || error);
+    }
+  };
+  if (desktopLyricsBoundsSaveTimer) {
+    clearTimeout(desktopLyricsBoundsSaveTimer);
+    desktopLyricsBoundsSaveTimer = 0;
+  }
+  if (options.immediate === true) write();
+  else desktopLyricsBoundsSaveTimer = setTimeout(write, 400);
+}
+
+function clearSavedDesktopLyricsBounds() {
+  if (desktopLyricsBoundsSaveTimer) {
+    clearTimeout(desktopLyricsBoundsSaveTimer);
+    desktopLyricsBoundsSaveTimer = 0;
+  }
+  try { fs.unlinkSync(desktopLyricsBoundsPath()); } catch (_) { }
+}
+
+function loadDesktopLyricsUserBounds() {
+  if (desktopLyricsUserBounds) return desktopLyricsUserBounds;
+  const saved = readSavedDesktopLyricsBounds();
+  if (saved) desktopLyricsUserBounds = saved;
+  return desktopLyricsUserBounds;
+}
+
+function ensureDesktopLyricsWindowVisible(reason) {
+  const win = desktopLyricsWindow;
+  if (!win || win.isDestroyed()) return false;
+  if (desktopLyricsState.enabled !== true) return false;
+  let visible = true;
+  try {
+    visible = typeof win.isVisible === 'function' ? win.isVisible() === true : false;
+  } catch (_) {
+    visible = false;
+  }
+  if (visible) return true;
+  try {
+    win.showInactive();
+    console.warn('[DesktopLyrics] window was still hidden at', reason || 'startup', '- shown again');
+  } catch (error) {
+    console.warn('[DesktopLyrics] re-show failed:', error && error.message || error);
+    return false;
+  }
+  return true;
 }
 
 function applyDesktopLyricsMouseBehavior() {
@@ -3316,7 +3470,10 @@ function broadcastDesktopLyricsEnabledState(enabled) {
 function positionDesktopLyricsWindow(payload = desktopLyricsState, options = {}) {
   if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return;
   const shouldUseManualBounds = desktopLyricsUserBounds && !options.force;
-  setDesktopLyricsBounds(shouldUseManualBounds ? desktopLyricsUserBounds : desktopLyricsDefaultBounds(payload));
+  setDesktopLyricsBounds(
+    shouldUseManualBounds ? desktopLyricsUserBounds : desktopLyricsDefaultBounds(payload),
+    { verticalSlack: true }
+  );
   if (typeof desktopLyricsWindow.setOpacity === 'function') {
     desktopLyricsWindow.setOpacity(clampNumber(payload.opacity, 0.28, 1, 0.92));
   }
@@ -3336,7 +3493,14 @@ function createDesktopLyricsWindow(payload = {}) {
   const yChanged = hasY && Number.isFinite(Number(previousY)) && Math.abs(nextY - clampNumber(previousY, 0.08, 0.92, 0.76)) > 0.001;
   const opacityChanged = Object.prototype.hasOwnProperty.call(payload || {}, 'opacity')
     && Math.abs(clampNumber(desktopLyricsState.opacity, 0.28, 1, 0.92) - clampNumber(previousOpacity, 0.28, 1, 0.92)) > 0.001;
-  if (yChanged) desktopLyricsUserBounds = null;
+  if (yChanged) {
+    // The height slider owns the position again; a remembered drag would
+    // otherwise keep overriding it forever.
+    desktopLyricsUserBounds = null;
+    clearSavedDesktopLyricsBounds();
+  } else {
+    loadDesktopLyricsUserBounds();
+  }
   if (desktopLyricsWindow && !desktopLyricsWindow.isDestroyed()) {
     if (yChanged) {
       positionDesktopLyricsWindow(desktopLyricsState, { force: yChanged });
@@ -3345,6 +3509,10 @@ function createDesktopLyricsWindow(payload = {}) {
     }
     applyDesktopLyricsMouseBehavior();
     startDesktopLyricsPointerMonitor();
+    // A window that was created while the app was still starting can stay
+    // hidden; every later state push repairs that instead of leaving the
+    // toggle on with nothing on screen.
+    ensureDesktopLyricsWindowVisible('state-push');
     sendDesktopLyricsState();
     return desktopLyricsWindow;
   }
@@ -3370,6 +3538,7 @@ function createDesktopLyricsWindow(payload = {}) {
       backgroundThrottling: false,
     },
   });
+  const lyricsWindow = desktopLyricsWindow;
   try {
     desktopLyricsWindow.setAlwaysOnTop(true, 'screen-saver');
     desktopLyricsWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -3381,16 +3550,33 @@ function createDesktopLyricsWindow(payload = {}) {
   applyDesktopLyricsMouseBehavior();
   positionDesktopLyricsWindow(desktopLyricsState, { force: yChanged || !desktopLyricsUserBounds });
   desktopLyricsWindow.once('ready-to-show', () => {
-    if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return;
-    desktopLyricsWindow.showInactive();
+    if (desktopLyricsWindow !== lyricsWindow || lyricsWindow.isDestroyed()) return;
+    lyricsWindow.showInactive();
+    ensureDesktopLyricsWindowVisible('ready-to-show');
     sendDesktopLyricsState();
   });
-  desktopLyricsWindow.webContents.once('did-finish-load', sendDesktopLyricsState);
+  desktopLyricsWindow.webContents.once('did-finish-load', () => {
+    ensureDesktopLyricsWindowVisible('did-finish-load');
+    sendDesktopLyricsState();
+  });
+  // Startup can finish before the overlay ever paints; one late check keeps the
+  // window from staying invisible until the user toggles it by hand.
+  const lyricsVisibilityWatchdog = setTimeout(() => {
+    if (desktopLyricsWindow !== lyricsWindow || lyricsWindow.isDestroyed()) return;
+    ensureDesktopLyricsWindowVisible('startup-watchdog');
+  }, 2500);
+  lyricsWindow.once('closed', () => clearTimeout(lyricsVisibilityWatchdog));
   desktopLyricsWindow.on('closed', () => {
+    // A quick off/on toggle can create a replacement window before this event
+    // arrives; clearing state unconditionally would orphan the new window.
+    if (desktopLyricsWindow !== lyricsWindow) return;
     stopDesktopLyricsPointerMonitor();
     desktopLyricsWindow = null;
     desktopLyricsMouseIgnored = null;
   });
+  // Dragging is persisted from the move-by IPC handler. Windows never reports
+  // 'moved' for this frameless overlay and the streaming 'move' event also
+  // fires for programmatic placement, so it cannot mean "user preference".
   desktopLyricsWindow.on('moved', rememberDesktopLyricsBounds);
   desktopLyricsWindow.loadURL(overlayUrl('desktop-lyrics.html')).catch((e) => console.warn('Desktop lyrics load failed:', e.message));
   return desktopLyricsWindow;
@@ -4539,8 +4725,12 @@ ipcMain.handle('minetune-desktop-lyrics-set-shape', async (_event, rects) => {
   try {
     if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return { ok: false, error: 'NO_WINDOW' };
     if (typeof desktopLyricsWindow.setShape !== 'function') return { ok: false, error: 'SHAPE_UNSUPPORTED' };
+    const locked = desktopLyricsState.clickThrough === true;
+    // setShape() also clips drawing, so the shape only earns its keep while the
+    // window is interactive. Locked windows ignore the mouse anyway, and an
+    // empty shape would mean "whole window", which is what we want there.
     if (!Array.isArray(rects) || !rects.length) {
-      desktopLyricsWindow.setShape([]);
+      if (locked) desktopLyricsWindow.setShape([]);
       return { ok: true, count: 0 };
     }
     const content = desktopLyricsWindow.getContentBounds();
@@ -4551,6 +4741,11 @@ ipcMain.handle('minetune-desktop-lyrics-set-shape', async (_event, rects) => {
       const bottom = Math.round(clampNumber((rect && rect.y || 0) + (rect && rect.height || 1), y + 1, content.height, y + 1));
       return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) };
     }).filter((rect) => rect.width > 1 && rect.height > 1);
+    if (!clean.length) {
+      // Never fall back to the whole window while it can still take clicks.
+      if (locked) desktopLyricsWindow.setShape([]);
+      return { ok: true, count: 0 };
+    }
     desktopLyricsWindow.setShape(clean);
     return { ok: true, count: clean.length };
   } catch (e) {
@@ -4580,8 +4775,13 @@ ipcMain.handle('minetune-desktop-lyrics-move-by', async (_event, dx, dy) => {
       x: Math.round(bounds.x + clampNumber(dx, -160, 160, 0)),
       y: Math.round(bounds.y + clampNumber(dy, -160, 160, 0)),
     };
-    desktopLyricsWindow.setBounds(next, false);
+    // Keep the drag reachable: the window may overhang by half its height (so
+    // the text can sit at the screen edge) but never vanish off-screen.
+    desktopLyricsWindow.setBounds(constrainDesktopLyricsBounds(next, { verticalSlack: true }), false);
     desktopLyricsUserBounds = desktopLyricsWindow.getBounds();
+    // Only the real drag path may remember a spot; startup and slider placement
+    // are programmatic and must not freeze the default position.
+    saveDesktopLyricsBounds(desktopLyricsUserBounds);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message || 'DESKTOP_LYRICS_MOVE_FAILED' };
@@ -4669,7 +4869,9 @@ function appOwnedMigrationFileValid(name, file) {
     if (!file || !fs.existsSync(file)) return false;
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size <= 0 || stat.size > 16 * 1024 * 1024) return false;
-    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie|qishui-token|qishui-oauth\.json)$/.test(name);
+    // The Qishui QR config is stored through secret-store since 1.3.3, so it has
+    // to be decoded before the JSON sniff below can accept it.
+    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie|qishui-token|qishui-oauth\.json|qishui-qr-login\.json)$/.test(name);
     const text = (encryptedCookie ? readSecretFile(file) : fs.readFileSync(file, 'utf8')).replace(/^\uFEFF/, '').trim();
     if (!text) return false;
     if (name === '.cookie') return neteaseCookieHasLogin(text);
@@ -5669,6 +5871,10 @@ if (!gotSingleInstanceLock) {
     unregisterFullDesktopEscapeShortcut();
     unregisterMediaKeyShortcuts();
     unregisterMineTuneGlobalHotkeys();
+    // A drag done moments before quitting must still be remembered.
+    if (desktopLyricsBoundsSaveTimer && desktopLyricsUserBounds) {
+      saveDesktopLyricsBounds(desktopLyricsUserBounds, { immediate: true });
+    }
     closeDesktopLyricsWindow();
     if (localServer && localServer.close) localServer.close();
     if (tray) {

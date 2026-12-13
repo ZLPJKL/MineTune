@@ -371,22 +371,28 @@ function bindFxPanel() {
   updateFxInputs();
   if (typeof initFxConsoleSearchAndHistory === 'function') initFxConsoleSearchAndHistory();
 }
-function toggleWallpaperModeFromUi() {
+function setWallpaperModeFromUi(desired) {
   if (typeof desktopWallpaperRuntimeState !== 'undefined' && desktopWallpaperRuntimeState.supported === false) {
     showToast('当前系统不支持桌面壁纸模式');
     return Promise.resolve({ ok: false, enabled: false, error: 'WALLPAPER_PLATFORM_UNSUPPORTED' });
   }
-  var desired = !fx.wallpaperMode;
+  desired = desired === true;
   fx.wallpaperMode = desired;
   updateFxInputs();
   return applyWallpaperModeState(true).then(function (result) {
     if (result && result.rendererStale) return result;
     var accepted = !!(result && result.ok === true && result.enabled === desired);
-    if (accepted) showToast(desired ? ('完整桌面模式已开启 · ' + desktopInteractionHotkeyHint()) : '完整桌面模式已关闭');
+    if (accepted) showToast(desired ? ('完整桌面模式已开启 · ' + desktopInteractionHotkeyHint()) : '已退出完整桌面模式');
     else if (desired) showToast('完整桌面模式启动失败：' + desktopWallpaperErrorLabel(result && result.error));
     else showToast('完整桌面模式关闭失败：' + desktopWallpaperErrorLabel(result && result.error));
     return result;
   });
+}
+function toggleWallpaperModeFromUi() {
+  return setWallpaperModeFromUi(!fx.wallpaperMode);
+}
+function exitWallpaperModeFromUi() {
+  return setWallpaperModeFromUi(false);
 }
 function syncDesktopLyricsQuickToggle() {
   var button = document.getElementById('desktop-lyrics-toggle-btn');

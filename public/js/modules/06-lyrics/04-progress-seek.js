@@ -163,6 +163,7 @@ function updatePlaybackProgressUi() {
   setProgressVisual(durationSec > 0 ? (currentSec / durationSec * 100) : 0);
   var timeDisplay = document.getElementById('time-display');
   if (timeDisplay) timeDisplay.textContent = formatProgramTime(currentSec) + ' / ' + (durationSec > 0 ? formatProgramTime(durationSec) : '0:00');
+  if (typeof syncMediaSessionPosition === 'function') syncMediaSessionPosition();
 }
 
 function playbackTransitionHasAudibleNextDeck() {

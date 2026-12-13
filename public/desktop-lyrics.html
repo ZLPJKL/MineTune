@@ -235,6 +235,8 @@
     var hoverInside = false;
     var hintVisible = false;
     var hintTimer = 0;
+    var hintSettleTimer = 0;
+    var lyricsShapeCleared = false;
     var hoverHitRect = null;
     var pointerReleaseTimer = 0;
     var lastPointerEvent = null;
@@ -761,6 +763,16 @@
     }
     function sendLyricsShape() {
       if (!window.desktopOverlay || !window.desktopOverlay.setLyricsShape) return;
+      if (isLocked()) {
+        // Locked means fully click-through; setShape() would then only clip the
+        // drawing (hint pill, beat-vibrated line ends). Clear it once instead.
+        if (!lyricsShapeCleared) {
+          lyricsShapeCleared = true;
+          window.desktopOverlay.setLyricsShape([]).catch(function(){});
+        }
+        return;
+      }
+      lyricsShapeCleared = false;
       var rect = line.getBoundingClientRect();
       if (!rect || rect.width < 2 || rect.height < 2) return;
       var margin = 16;
@@ -780,16 +792,19 @@
             height: Math.ceil(hintRect.height + 16)
           });
         }
-      }
-      if (!isLocked() && closeLyricsBtn) {
-        var closeRect = closeLyricsBtn.getBoundingClientRect();
-        if (closeRect && closeRect.width > 1 && closeRect.height > 1) {
-          rects.push({
-            x: Math.floor(closeRect.left - 6),
-            y: Math.floor(closeRect.top - 6),
-            width: Math.ceil(closeRect.width + 12),
-            height: Math.ceil(closeRect.height + 12)
-          });
+        // The close button lives inside the hint pill, which is
+        // pointer-events:none while hidden. Adding its rect unconditionally
+        // leaves an invisible click-eating hole.
+        if (closeLyricsBtn) {
+          var closeRect = closeLyricsBtn.getBoundingClientRect();
+          if (closeRect && closeRect.width > 1 && closeRect.height > 1) {
+            rects.push({
+              x: Math.floor(closeRect.left - 6),
+              y: Math.floor(closeRect.top - 6),
+              width: Math.ceil(closeRect.width + 12),
+              height: Math.ceil(closeRect.height + 12)
+            });
+          }
         }
       }
       window.desktopOverlay.setLyricsShape(rects).catch(function(){});
@@ -1185,11 +1200,29 @@
       return pointInRect(evt, hintRect, 10, 10);
     }
     function setHintVisible(visible) {
-      hintVisible = !!visible;
+      var next = !!visible;
+      // Pointer moves outside the lyrics re-hide the hint on every event; only
+      // an actual change may reach IPC, or the hit region gets reset dozens of
+      // times per second.
+      if (next === hintVisible) return;
+      hintVisible = next;
       stage.classList.toggle('hint-visible', hintVisible);
       sendHotBounds();
       sendLyricsShape();
       setPointerCapture(!isLocked() && (hintVisible || dragging) && hoverInside);
+      if (hintSettleTimer) {
+        clearTimeout(hintSettleTimer);
+        hintSettleTimer = 0;
+      }
+      if (hintVisible) {
+        // The pill animates in, so the rect captured above is still the start
+        // frame; refresh the hit region once the transition settles.
+        hintSettleTimer = setTimeout(function(){
+          hintSettleTimer = 0;
+          sendHotBounds();
+          sendLyricsShape();
+        }, 200);
+      }
     }
     function hideInteractionHint() {
       hoverInside = false;

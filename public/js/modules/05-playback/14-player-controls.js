@@ -588,6 +588,7 @@ async function togglePlay() {
   }
 }
 function setPlayIcon(p) {
+  if (typeof syncMediaSessionPlaybackState === 'function') syncMediaSessionPlaybackState(!!p);
   document.getElementById('play-icon').innerHTML = p
     ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>'
     : '<path d="M8 5v14l11-7z"/>';
