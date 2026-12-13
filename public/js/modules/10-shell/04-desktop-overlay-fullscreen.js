@@ -1033,6 +1033,13 @@ function desktopLyricsPushInterval() {
   if (!fps) return 8;
   return Math.max(8, Math.min(42, 1000 / fps));
 }
+function desktopLyricsFollowScreenFps() {
+  // "Follow screen" keeps the overlay at display rate only while the player is
+  // focused; when the user moved to another app, 60fps is indistinguishable on
+  // a text overlay and keeps the background cost bounded.
+  if (typeof desktopRuntimeState !== 'undefined' && desktopRuntimeState && desktopRuntimeState.focused === false) return 60;
+  return 0;
+}
 function desktopLyricsCurrentCustomFontId() {
   var font = customLyricFontRecordForKey(fx && fx.lyricFont);
   return font ? font.id : '';
@@ -1067,7 +1074,7 @@ function desktopLyricsPayload(forceBeatMap, includeCustomFontData) {
     lyricGlowParticles: !!fx.lyricGlowParticles,
     cinema: fx.desktopLyricsCinema !== false,
     highlightFollow: fx.desktopLyricsHighlight === true,
-    frameRate: normalizeDesktopLyricsFps(fx.desktopLyricsFps),
+    frameRate: normalizeDesktopLyricsFps(fx.desktopLyricsFps) || desktopLyricsFollowScreenFps(),
     fontFamily: lyricFontStackForKey(fx.lyricFont),
     customFont: desktopLyricsCustomFontPayload(includeCustomFontData),
     fontWeight: lyricFontWeightValue(),
@@ -1624,6 +1631,13 @@ function toggleFullscreen() {
   initDesktopModeControls(api);
   initDesktopIconShieldReporter(api);
   initDesktopWallpaperRuntimeBridge(api);
+  if (typeof api.onDesktopLyricsReady === 'function') {
+    api.onDesktopLyricsReady(function () {
+      // The overlay page was (re)created, so its beat cursor is empty; force a
+      // full payload to carry the beat map for the track already playing.
+      if (fx && fx.desktopLyrics) applyDesktopLyricsState(true);
+    });
+  }
   api.onStateChange(applyState);
   if (typeof api.getState === 'function') {
     api.getState().then(applyState).catch(function () { applyState({}); });

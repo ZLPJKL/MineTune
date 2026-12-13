@@ -208,7 +208,13 @@ function normalizeForegroundFpsMode(value) {
 }
 function foregroundFixedFpsForMode(mode) {
   mode = normalizeForegroundFpsMode(mode);
-  if (mode === 'vsync') return 0;
+  if (mode === 'vsync') {
+    // Screen-rate smoothness only matters while the player is in front. When
+    // another app has focus, an uncapped visualiser keeps the GPU busy for
+    // nothing; 60fps is visually identical for a background window.
+    if (typeof desktopRuntimeState !== 'undefined' && desktopRuntimeState && desktopRuntimeState.focused === false) return 60;
+    return 0;
+  }
   if (mode === 'adaptive') return null;
   return Math.max(1, Number(mode) || 60);
 }

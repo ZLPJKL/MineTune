@@ -69,7 +69,10 @@ function syncMediaSessionMetadata(song) {
   var artist = song ? String(song.artist || '').trim() : '';
   var album = song ? String(song.album || '').trim() : '';
   var trackId = song ? String(song.id || song.providerSongId || song.songId || '').trim() : '';
-  var key = [name, artist, album, trackId].join('|');
+  // Covers often arrive a moment after the track metadata (async decode / CDN
+  // redirect), so the artwork URL has to be part of the change detection.
+  var cover = song ? String(song.cover || '').trim().slice(0, 512) : '';
+  var key = [name, artist, album, trackId, cover].join('|');
   if (key === mediaSessionRuntime.lastTrackKey) return true;
   mediaSessionRuntime.lastTrackKey = key;
   if (!name) {

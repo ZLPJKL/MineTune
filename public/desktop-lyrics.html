@@ -237,6 +237,7 @@
     var hintTimer = 0;
     var hintSettleTimer = 0;
     var lyricsShapeCleared = false;
+    var lyricsActivityUntil = 0;
     var hoverHitRect = null;
     var pointerReleaseTimer = 0;
     var lastPointerEvent = null;
@@ -894,6 +895,9 @@
       }
       if (text !== lastText) {
         lastText = text;
+        // A line change (including a seek while paused) animates the scroll and
+        // the entrance; keep full frame rate briefly so it never looks steppy.
+        lyricsActivityUntil = performance.now() + 1200;
         hoverHitRect = null;
         progressText = text;
         displayedProgress = state.progress;
@@ -1156,6 +1160,12 @@
     function scheduleNextDraw() {
       if (!state.enabled) {
         setTimeout(function(){ requestAnimationFrame(draw); }, 250);
+        return;
+      }
+      if (!state.playing && performance.now() >= lyricsActivityUntil) {
+        // Paused lyrics only drift through a very slow glow; full frame rate
+        // here just keeps the GPU pinned while the window sits in the background.
+        setTimeout(function(){ requestAnimationFrame(draw); }, 90);
         return;
       }
       requestAnimationFrame(draw);

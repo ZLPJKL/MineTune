@@ -30,8 +30,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.5**（Tag `v1.3.5`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.5 Release 资产：`MineTune-1.3.5-Setup.exe`、`MineTune-1.3.5-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.6**（Tag `v1.3.6`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.6 Release 资产：`MineTune-1.3.6-Setup.exe`、`MineTune-1.3.6-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）

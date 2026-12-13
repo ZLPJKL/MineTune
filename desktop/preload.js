@@ -145,6 +145,12 @@ contextBridge.exposeInMainWorld('desktopWindow', {
     ipcRenderer.on('desktop-window-state', listener);
     return () => ipcRenderer.removeListener('desktop-window-state', listener);
   },
+  onDesktopLyricsReady: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = () => callback();
+    ipcRenderer.on('minetune-desktop-lyrics-ready', listener);
+    return () => ipcRenderer.removeListener('minetune-desktop-lyrics-ready', listener);
+  },
 });
 
 window.addEventListener('DOMContentLoaded', () => {

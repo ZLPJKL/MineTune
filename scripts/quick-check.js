@@ -933,6 +933,20 @@ function checkDesktopWallpaperModeGuard() {
     || !/clearSavedDesktopLyricsBounds\(\)/.test(mainText)) {
     fail('the desktop lyrics overlay must repair a window that started hidden, remember its dragged spot, and release that spot when the height slider moves');
   }
+  const lyricsHtmlText = fs.readFileSync(path.join(appRoot, 'public', 'desktop-lyrics.html'), 'utf8');
+  const memoryControlsText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '11-system-memory-controls.js'), 'utf8');
+  if (!/notifyDesktopLyricsRendererReady\(\)/.test(mainText)
+    || !/minetune-desktop-lyrics-ready/.test(preloadText + mainText)
+    || !/onDesktopLyricsReady/.test(preloadText + shellText)
+    || !/onDesktopLyricsReady\(function \(\) \{[\s\S]{0,220}applyDesktopLyricsState\(true\)/.test(shellText)
+    || !/if \(!state\.playing && performance\.now\(\) >= lyricsActivityUntil\) \{[\s\S]{0,220}setTimeout\(function\(\)\{ requestAnimationFrame\(draw\); \}, 90\);/.test(lyricsHtmlText)
+    || !/lyricsActivityUntil = performance\.now\(\) \+ 1200/.test(lyricsHtmlText)
+    || !/function desktopLyricsFollowScreenFps\(\)/.test(shellText)
+    || !/desktopRuntimeState\.focused === false\) return 60/.test(shellText)
+    || !/MEMORY_SAFE_REVISION = 4/.test(memoryControlsText)
+    || !/memoryAutoSystemTrim == null \? fxDefaults\.memoryAutoSystemTrim !== false/.test(memoryControlsText)) {
+    fail('a reloaded desktop lyrics page must be re-synced with the current beat map, idle lyrics must not render at full frame rate, and the automatic memory-optimisation switch must keep its documented default');
+  }
   if (!/wallpaperFps:\s*60/.test(defaultsText)
     || !/var DEVELOPMENT_LOCKED_FX = \{\}/.test(layoutText)
     || !/normalizeWallpaperFps/.test(persistenceText + panelText + bindingText + shellText)
@@ -5348,7 +5362,8 @@ function checkFxConsoleWorkspaceGuard() {
   const qualityCommitBody = rowLayers.slice(rowLayers.indexOf('function commitLyricRowQuality'), rowLayers.indexOf('function beginLyricQualitySelectionFrame'));
   if (!/frameCommits:\s*\[\]/.test(rowLayers) || !/function commitDeferredLyricQualityRows/.test(rowLayers) || !/lyricQualityState\.deferFinalize \|\| row\.qualityWanted !== true/.test(qualityCommitBody) || /discardLyricRowPendingQuality/.test(qualityCommitBody) || !/commitDeferredLyricQualityRows\(\)/.test(rowLayers) || !/function disposeLyricQualityOwner/.test(rowLayers) || !/__minetuneLyricQualityDisposed/.test(rowLayers) || !/disposeLyricQualityOwner\(lyricData\)/.test(starRiver) || !/qualityProjectedPoolBytes/.test(rowLayers) || !/function lyricQualityHasPendingTexture/.test(rowLayers)) fail('lyric quality deferred commit, disposed-owner cancellation, or bounded atomic tier replacement guard is incomplete');
   const fpsModesReady = ['vsync', '45', '60', '75', '90', '120'].every(value => html.includes(`data-foreground-fps="${value}"`));
-  if (!fpsModesReady || !/function setForegroundFpsMode/.test(panel) || !/foregroundFpsMode/.test(persistence) || !/foreground-fps-seg/.test(workspace + css) || !/foregroundFpsMode:\s*'vsync'/.test(defaults) || !packagedDefaultsUseRuntimeDefaults) fail('default VSync and optional foreground FPS controls are incomplete');
+  if (!fpsModesReady || !/function setForegroundFpsMode/.test(panel) || !/foregroundFpsMode/.test(persistence) || !/foreground-fps-seg/.test(workspace + css) || !/foregroundFpsMode:\s*'vsync'/.test(defaults) || !packagedDefaultsUseRuntimeDefaults
+    || !/desktopRuntimeState\.focused === false\) return 60/.test(defaults)) fail('default VSync, optional foreground FPS controls, and the unfocused 60fps settle behaviour are incomplete');
   console.log('[OK] Six task tabs, explicit grouping, scoped history, safe DOM cleanup, search, and responsive styles are wired.');
 }
 

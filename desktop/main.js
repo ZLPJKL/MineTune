@@ -3484,6 +3484,16 @@ function sendDesktopLyricsState() {
   desktopLyricsWindow.webContents.send('minetune-desktop-lyrics-state', desktopLyricsState);
 }
 
+function notifyDesktopLyricsRendererReady() {
+  // A freshly loaded lyrics page has no beat map: the map is only attached to
+  // the push that first announces a new key. Ask the player renderer to force
+  // a full payload so the beat-driven glow works immediately.
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send('minetune-desktop-lyrics-ready');
+  } catch (e) { }
+}
+
 function createDesktopLyricsWindow(payload = {}) {
   const previousY = desktopLyricsState.y;
   const previousOpacity = desktopLyricsState.opacity;
@@ -3554,10 +3564,12 @@ function createDesktopLyricsWindow(payload = {}) {
     lyricsWindow.showInactive();
     ensureDesktopLyricsWindowVisible('ready-to-show');
     sendDesktopLyricsState();
+    notifyDesktopLyricsRendererReady();
   });
   desktopLyricsWindow.webContents.once('did-finish-load', () => {
     ensureDesktopLyricsWindowVisible('did-finish-load');
     sendDesktopLyricsState();
+    notifyDesktopLyricsRendererReady();
   });
   // Startup can finish before the overlay ever paints; one late check keeps the
   // window from staying invisible until the user toggles it by hand.
