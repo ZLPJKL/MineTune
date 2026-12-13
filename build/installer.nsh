@@ -49,6 +49,9 @@
 !ifndef MINETUNE_MARKER_APP_ID
   !define MINETUNE_MARKER_APP_ID "com.minetune.desktop"
 !endif
+!ifndef MINETUNE_STABLE_REGISTRY_KEY
+  !define MINETUNE_STABLE_REGISTRY_KEY "Software\MineTune"
+!endif
 !ifndef MINETUNE_INSTALL_BRAND
   !define MINETUNE_INSTALL_BRAND "MINETUNE"
 !endif
@@ -112,6 +115,8 @@
     ${OrIf} $INSTDIR == $0
     ${OrIf} $INSTDIR == "$PROGRAMFILES64\${MINETUNE_INSTALL_DIR_NAME}"
     ${OrIf} $INSTDIR == "$PROGRAMFILES\${MINETUNE_INSTALL_DIR_NAME}"
+    ${OrIf} $INSTDIR == "C:\Program Files\${MINETUNE_INSTALL_DIR_NAME}"
+    ${OrIf} $INSTDIR == "C:\Program Files (x86)\${MINETUNE_INSTALL_DIR_NAME}"
       Call MineTuneUsePreferredInstallDir
     ${Else}
       StrCpy $MineTuneExplicitInstallDir "1"
@@ -143,15 +148,19 @@
 !macro customInstall
   WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr SHELL_CONTEXT "${MINETUNE_STABLE_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr SHELL_CONTEXT "${MINETUNE_STABLE_REGISTRY_KEY}" "UninstallString" '"$INSTDIR\Uninstall MineTune.exe" /currentuser'
   FileOpen $0 "$INSTDIR\${MINETUNE_INSTALL_MARKER}" w
   ${IfNot} ${Errors}
     FileWrite $0 "MineTune install root$\r$\n"
     FileWrite $0 "appId=${MINETUNE_MARKER_APP_ID}$\r$\n"
+    FileWrite $0 "installPath=$INSTDIR$\r$\n"
     FileClose $0
   ${EndIf}
 !macroend
 
 !macro customRemoveFiles
+  DeleteRegKey HKCU "${MINETUNE_STABLE_REGISTRY_KEY}"
   Call un.MineTuneRemoveInstalledFiles
   ${If} $MineTuneDeleteAppData == "1"
     DetailPrint "正在删除个人配置与登录数据..."
@@ -536,6 +545,18 @@ Function MineTuneExistingInstallPathCanBeAdopted
 FunctionEnd
 
 Function MineTuneUseRegisteredInstallDir
+  ReadRegStr $0 HKCU "${MINETUNE_STABLE_REGISTRY_KEY}" InstallLocation
+  Push "$0"
+  Call MineTuneExistingInstallPathCanBeAdopted
+  Pop $1
+  ${If} $1 == "1"
+    Push "$0"
+    Call MineTuneNormalizeInstallDir
+    Pop $INSTDIR
+    Push "1"
+    Return
+  ${EndIf}
+
   ReadRegStr $0 HKCU "Software\${APP_GUID}" InstallLocation
   Push "$0"
   Call MineTuneExistingInstallPathCanBeAdopted
@@ -1183,6 +1204,48 @@ Function un.MineTuneValidateUninstallDir
   Push "$INSTDIR"
   Call un.MineTuneInstallDirLooksOwned
   Pop $0
+
+  ${If} $0 != "1"
+    ReadRegStr $2 HKCU "${MINETUNE_STABLE_REGISTRY_KEY}" InstallLocation
+    Push "$2"
+    Call un.MineTuneInstallDirLooksOwned
+    Pop $1
+    ${If} $1 == "1"
+      StrCpy $INSTDIR "$2"
+      StrCpy $0 "1"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $0 != "1"
+    ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" InstallLocation
+    Push "$2"
+    Call un.MineTuneInstallDirLooksOwned
+    Pop $1
+    ${If} $1 == "1"
+      StrCpy $INSTDIR "$2"
+      StrCpy $0 "1"
+    ${EndIf}
+  ${EndIf}
+
+  ${If} $0 != "1"
+    ${If} ${FileExists} "D:\${MINETUNE_INSTALL_DIR_NAME}\${MINETUNE_INSTALL_MARKER}"
+      StrCpy $INSTDIR "D:\${MINETUNE_INSTALL_DIR_NAME}"
+      StrCpy $0 "1"
+    ${ElseIf} ${FileExists} "C:\${MINETUNE_INSTALL_DIR_NAME}\${MINETUNE_INSTALL_MARKER}"
+      StrCpy $INSTDIR "C:\${MINETUNE_INSTALL_DIR_NAME}"
+      StrCpy $0 "1"
+    ${ElseIf} ${FileExists} "$LOCALAPPDATA\Programs\${MINETUNE_INSTALL_DIR_NAME}\${MINETUNE_INSTALL_MARKER}"
+      StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${MINETUNE_INSTALL_DIR_NAME}"
+      StrCpy $0 "1"
+    ${ElseIf} ${FileExists} "$PROGRAMFILES64\${MINETUNE_INSTALL_DIR_NAME}\${MINETUNE_INSTALL_MARKER}"
+      StrCpy $INSTDIR "$PROGRAMFILES64\${MINETUNE_INSTALL_DIR_NAME}"
+      StrCpy $0 "1"
+    ${ElseIf} ${FileExists} "$PROGRAMFILES\${MINETUNE_INSTALL_DIR_NAME}\${MINETUNE_INSTALL_MARKER}"
+      StrCpy $INSTDIR "$PROGRAMFILES\${MINETUNE_INSTALL_DIR_NAME}"
+      StrCpy $0 "1"
+    ${EndIf}
+  ${EndIf}
+
   ${If} $0 != "1"
     Push "$EXEDIR"
     Call un.MineTuneInstallDirLooksOwned

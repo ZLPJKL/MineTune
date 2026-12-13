@@ -97,6 +97,10 @@ const APP_METADATA = APP_PACKAGE_INFO.minetune || {};
 const APP_NAME = process.env.MINETUNE_RUNTIME_NAME || APP_METADATA.runtimeName || APP_PACKAGE_INFO.productName || 'MineTune';
 const APP_USER_MODEL_ID = process.env.MINETUNE_APP_USER_MODEL_ID || APP_METADATA.appUserModelId || (APP_PACKAGE_INFO.build && APP_PACKAGE_INFO.build.appId) || 'com.minetune.desktop';
 const APP_ICON_ICO = path.join(__dirname, '..', 'build', 'icon.ico');
+// Must stay in sync with build/installer.nsh and package.json build.appId.
+const MINETUNE_UNINSTALL_GUID = '264e9b1a-882b-599a-a562-478eabe3394e';
+const MINETUNE_STABLE_REGISTRY_KEY = 'HKCU\\Software\\MineTune';
+const MINETUNE_UNINSTALL_REGISTRY_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + MINETUNE_UNINSTALL_GUID;
 const CURRENT_FX_AUTOSAVE_FILE = 'current-fx-autosave.json';
 const CURRENT_FX_AUTOSAVE_MAX_BYTES = 12 * 1024 * 1024;
 const STARTUP_ERROR_LOG_FILE = 'startup-error.log';
@@ -4778,6 +4782,59 @@ async function ensureLocalServerStarted() {
   return localServerStartPromise;
 }
 
+function registryAddValue(key, name, type, value) {
+  return new Promise((resolve) => {
+    try {
+      execFile('reg.exe', [
+        'add', key, '/v', name, '/t', type, '/d', String(value), '/f', '/reg:64',
+      ], { windowsHide: true, timeout: 5000 }, () => resolve());
+    } catch (_) {
+      resolve();
+    }
+  });
+}
+
+// Repairs the uninstall entry after a user moves the installed folder. The
+// installer writes these keys on a normal install; this makes a moved install
+// self-heal the next time the app starts, so Windows/HiBit and the bundled
+// uninstaller find the real directory again.
+async function ensureInstallRegistryEntry() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  if (process.env.MINETUNE_DISABLE_INSTALL_REGISTRY_SELF_HEAL === '1') return;
+  const installDir = path.dirname(process.execPath);
+  const markerFile = path.join(installDir, '.minetune-install-root');
+  let marker = '';
+  try {
+    marker = fs.readFileSync(markerFile, 'utf8');
+  } catch (_) {
+    return;
+  }
+  if (!marker.includes('appId=com.minetune.desktop')) return;
+  const exeFile = path.join(installDir, 'MineTune.exe');
+  const uninstallerFile = path.join(installDir, 'Uninstall MineTune.exe');
+  if (!fs.existsSync(exeFile) || !fs.existsSync(uninstallerFile)) return;
+
+  const version = app.getVersion();
+  const uninstallString = '"' + uninstallerFile + '" /currentuser';
+  const quietUninstallString = '"' + uninstallerFile + '" /S /currentuser';
+  const now = new Date();
+  const installDate = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+
+  await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'InstallLocation', 'REG_SZ', installDir);
+  await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'UninstallString', 'REG_SZ', uninstallString);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayName', 'REG_SZ', 'MineTune ' + version);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayVersion', 'REG_SZ', version);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'Publisher', 'REG_SZ', 'MineTune');
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'InstallLocation', 'REG_SZ', installDir);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayIcon', 'REG_SZ', exeFile);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'UninstallString', 'REG_SZ', uninstallString);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'QuietUninstallString', 'REG_SZ', quietUninstallString);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'InstallDate', 'REG_SZ', installDate);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'URLInfoAbout', 'REG_SZ', 'https://github.com/ZLPJKL/MineTune');
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'NoModify', 'REG_DWORD', '1');
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'NoRepair', 'REG_DWORD', '1');
+}
+
 function showMainWindowSafely(win, reason) {
   if (!win || win.isDestroyed()) return false;
   // A renderer may be reloaded while the user intentionally keeps MineTune
@@ -5489,6 +5546,9 @@ if (!gotSingleInstanceLock) {
     powerMonitor.on('resume', () => restoreUnexpectedMainWindowVisibility(mainWindow, 'system-resume'));
     powerMonitor.on('unlock-screen', () => restoreUnexpectedMainWindowVisibility(mainWindow, 'screen-unlock'));
     await createWindow();
+    ensureInstallRegistryEntry().catch((error) => {
+      console.warn('[InstallRegistry] self-heal skipped:', error && error.message || error);
+    });
     registerMediaKeyShortcuts();
   }).catch((e) => reportWindowCreationFailure('Main', e));
 
