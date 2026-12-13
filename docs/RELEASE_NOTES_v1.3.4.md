@@ -21,15 +21,4 @@ MineTune v1.3.4
 - 桌面模式控制面板新增“退出桌面模式”按钮，也可以按 Esc 退出。
 - 系统媒体控制：媒体浮层显示曲目、歌手、封面与进度，硬件媒体键由系统分发。
 
-## 下载与校验
-
-| 文件 | 说明 |
-| --- | --- |
-| `MineTune-1.3.4-Setup.exe` | Windows 10/11 x64 安装包（未签名） |
-| `MineTune-1.3.4-Portable.exe` | 免安装便携版（未签名） |
-| `SHA256SUMS.txt` | 上面两个文件的 SHA-256 校验值 |
-| Source code (zip / tar.gz) | 完整源码（GitHub 自动生成） |
-
-安装包未做代码签名，Windows SmartScreen 可能提示“已保护你的电脑”：点“更多信息”→“仍要运行”。请先核对 `SHA256SUMS.txt` 中的校验值。
-
 完整变更记录见 [CHANGELOG.md](https://github.com/ZLPJKL/MineTune/blob/main/CHANGELOG.md)。
