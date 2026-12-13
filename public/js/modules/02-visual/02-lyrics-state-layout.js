@@ -32,6 +32,8 @@ var stageLyrics = {
   transitionLineStep: 0,
   currentDisplayKey: '',
   currentPayload: null,
+  pendingLineKey: '',
+  pendingLineSince: 0,
 };
 var lyricSunColor = new THREE.Color(0xffe6a4);
 var lyricSunHotColor = new THREE.Color(0xfff4cc);

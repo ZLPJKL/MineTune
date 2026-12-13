@@ -19,6 +19,8 @@
       --lyric-feather:5.5%;
       --lyric-fit-x:1;
       --lyric-scroll-x:0px;
+      --lyric-glow-opacity:0;
+      --lyric-glow-blur:18px;
       --lyric-edge-width:92px;
       --lyric-mask-edge-width:92px;
       --lyric-vertical-feather:46px;
@@ -66,7 +68,7 @@
       isolation:isolate;
       -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 var(--lyric-mask-edge-width),#000 calc(100% - var(--lyric-mask-edge-width)),transparent 100%);
       mask-image:linear-gradient(90deg,transparent 0,#000 var(--lyric-mask-edge-width),#000 calc(100% - var(--lyric-mask-edge-width)),transparent 100%);
-      filter:drop-shadow(0 1px 2.4px rgba(4,6,12,.58)) drop-shadow(0 0 4.8px rgba(4,6,12,.30));
+      filter:drop-shadow(0 0 1px rgba(4,6,12,.06));
       transform:translateZ(0);
       will-change:transform,filter;
     }
@@ -99,15 +101,30 @@
       -webkit-background-clip:text;
       background-clip:text;
       -webkit-text-fill-color:transparent;
-      -webkit-text-stroke:.18px rgba(255,255,255,.72);
+      -webkit-text-stroke:.12px rgba(255,255,255,.22);
       paint-order:stroke fill;
-      text-shadow:0 0 1px rgba(255,255,255,.34),0 0 calc(6px + var(--lyric-css-beat-glow)) var(--lyric-shadow-soft),0 0 calc(14px + var(--lyric-css-beat-glow)) var(--lyric-shadow-glow);
+      text-shadow:0 0 1px rgba(255,255,255,.10);
       filter:none;
       opacity:0;
       transform:translate3d(0,0,0);
       transform-origin:center;
       backface-visibility:hidden;
       will-change:opacity,filter,transform,background;
+    }
+    .line::before{
+      content:attr(data-text);
+      position:absolute;
+      inset:0;
+      z-index:-1;
+      color:var(--lyric-glow);
+      text-align:center;
+      white-space:nowrap;
+      pointer-events:none;
+      opacity:var(--lyric-glow-opacity);
+      filter:blur(var(--lyric-glow-blur));
+      -webkit-text-fill-color:currentColor;
+      text-shadow:0 0 12px var(--lyric-glow);
+      transform:translateZ(0);
     }
     body.highlight .line{
       background:linear-gradient(90deg,
@@ -702,9 +719,10 @@
     }
     function sendHotBounds() {
       if (!window.desktopOverlay || !window.desktopOverlay.setLyricsHotBounds) return;
-      var rect = lyricViewport.getBoundingClientRect();
-      var padX = Math.max(26, Math.min(72, innerWidth * .038));
-      var padY = Math.max(24, Math.min(56, innerHeight * .052));
+      var rect = line.getBoundingClientRect();
+      if (!rect || rect.width < 2 || rect.height < 2) rect = lyricViewport.getBoundingClientRect();
+      var padX = Math.max(10, Math.min(18, innerWidth * .012));
+      var padY = Math.max(8, Math.min(14, innerHeight * .012));
       window.desktopOverlay.setLyricsHotBounds({
         left:rect.left - padX,
         top:rect.top - padY,
@@ -895,6 +913,16 @@
       stage.style.transform = 'translate3d(' + bobX.toFixed(2) + 'px,' + bobY.toFixed(2) + 'px,0) rotateX(' + rotX.toFixed(3) + 'deg) rotateY(' + rotY.toFixed(3) + 'deg) scale(' + live.scale.toFixed(4) + ')';
       stage.style.filter = 'brightness(' + (1.04 + motionBeat * .12 + motionSolar * .05).toFixed(3) + ') saturate(' + (1.08 + motionBeat * .10).toFixed(3) + ')';
       setRootVar('--lyric-css-beat-glow', (state.lyricGlow ? clamp(motionBeat * 8 + motionSolar * 3, 0, 12, 0) : 0).toFixed(2) + 'px');
+      // Desktop lyrics keep a soft base glow even when the main stage's
+      // stronger glow switch is off, so the desktop layer still reads as
+      // illuminated. The stage value adds intensity on top of this base.
+      var glowStrength = clamp(state.lyricGlowStrength, 0, .85, .35);
+      var glowOpacity = clamp(
+        .30 + glowStrength * (.40 + live.solar * .10 + live.beat * .14),
+        .30, .62, .40
+      );
+      setRootVar('--lyric-glow-opacity', glowOpacity.toFixed(3));
+      setRootVar('--lyric-glow-blur', (9 + live.beat * 3 + glowStrength * 4).toFixed(1) + 'px');
     }
     function drawAura(rect, motion) {
       if (!state.lyricGlow || motion.glowStrength <= 0) return;
@@ -1062,8 +1090,10 @@
       if (!state.enabled || !evt) return false;
       if (dragging) return true;
       if (!isLocked()) {
-        var stageRect = stage.getBoundingClientRect();
-        return pointInRect(evt, stageRect, 0, 0);
+        var unlockedLineRect = line.getBoundingClientRect();
+        if (unlockedLineRect && pointInRect(evt, unlockedLineRect, 12, 10)) return true;
+        if (hintVisible && pointInRect(evt, lockHint.getBoundingClientRect(), 8, 8)) return true;
+        return false;
       }
       var padX = Math.max(24, Math.min(68, innerWidth * .034));
       var padY = Math.max(22, Math.min(46, innerHeight * .045));

@@ -388,6 +388,15 @@ function toggleWallpaperModeFromUi() {
     return result;
   });
 }
+function syncDesktopLyricsQuickToggle() {
+  var button = document.getElementById('desktop-lyrics-toggle-btn');
+  if (!button) return;
+  var enabled = !!fx.desktopLyrics;
+  button.classList.toggle('is-active', enabled);
+  button.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+  button.title = enabled ? '关闭桌面歌词' : '打开桌面歌词';
+}
+
 function toggleFx(key) {
   if (isDevelopmentLockedFx(key)) {
     normalizeDevelopmentLockedFxState();
@@ -403,6 +412,7 @@ function toggleFx(key) {
     return;
   }
   fx[key] = !fx[key];
+  if (key === 'desktopLyrics') syncDesktopLyricsQuickToggle();
   var toggleId = 't-' + (key === 'floatLayer' ? 'float' : key === 'aiDepth' ? 'aidepth' : key);
   var toggle = document.getElementById(toggleId);
   if (toggle) toggle.classList.toggle('on', fx[key]);

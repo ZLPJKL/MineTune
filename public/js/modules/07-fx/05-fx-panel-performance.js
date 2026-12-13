@@ -222,6 +222,7 @@ function setForegroundFpsMode(mode, silent) {
 }
 function updateFxInputs() {
   normalizeDevelopmentLockedFxState();
+  if (typeof syncDesktopLyricsQuickToggle === 'function') syncDesktopLyricsQuickToggle();
   applyShelfCameraDefaultAngle(false);
   setRange('fx-intensity', fx.intensity);
   setRange('fx-cineshake', fx.cinemaShake);

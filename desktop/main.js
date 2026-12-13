@@ -3085,7 +3085,7 @@ function desktopLyricsDefaultBounds(payload = desktopLyricsState) {
     ? screen.getDisplayMatching(desktopLyricsUserBounds)
     : screen.getPrimaryDisplay();
   const bounds = display.bounds;
-  const yRatio = clampNumber(payload.y, 0.08, 0.92, 0.76);
+  const yRatio = clampNumber(payload.y, 0.08, 0.92, 0.24);
   const width = Math.round(Math.min(Math.max(880, bounds.width * 0.72), bounds.width - 96));
   const height = Math.round(Math.min(Math.max(340, bounds.height * 0.38), 560, bounds.height - 96));
   return {

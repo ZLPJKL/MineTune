@@ -80,7 +80,7 @@ var fxDefaults = {
   desktopLyrics: false,
   desktopLyricsSize: 1.0,
   desktopLyricsOpacity: 0.92,
-  desktopLyricsY: 0.76,
+  desktopLyricsY: 0.24,
   desktopLyricsClickThrough: false,
   desktopLyricsCinema: false,
   desktopLyricsHighlight: false,

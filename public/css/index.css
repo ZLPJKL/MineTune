@@ -5704,6 +5704,11 @@ body.home-controls-locked #bottom-bar {
   box-shadow: inset 0 0 2px 1px rgba(255, 255, 255, .32), inset 0 0 12px rgba(255, 220, 128, .18), 0 0 18px rgba(255, 220, 128, .12)
 }
 
+.desktop-lyrics-toggle-btn.is-active {
+  color: #fff6c8;
+  box-shadow: inset 0 0 2px 1px rgba(255, 255, 255, .32), inset 0 0 12px rgba(255, 220, 128, .18), 0 0 18px rgba(255, 220, 128, .12)
+}
+
 .volume-popover {
   position: absolute;
   left: 50%;

@@ -2022,6 +2022,8 @@ function clearStageLyrics() {
   stageLyrics.currentText = '';
   stageLyrics.currentDisplayKey = '';
   stageLyrics.currentPayload = null;
+  stageLyrics.pendingLineKey = '';
+  stageLyrics.pendingLineSince = 0;
   stageLyrics.renderSignature = '';
   stageLyrics.transitionLineStep = 0;
   while (stageLyrics.outgoing.length) disposeLyricMesh(stageLyrics.outgoing.pop());
@@ -3169,13 +3171,30 @@ function tickLyricsParticles() {
       }
     }
     if (!displayed) {
-      requestStageLyricDemandPrewarm(displayPayload);
-      return;
+      var pendingNow = stageLyricNowMs();
+      if (stageLyrics.pendingLineKey !== displayPayload.key) {
+        stageLyrics.pendingLineKey = displayPayload.key;
+        stageLyrics.pendingLineSince = pendingNow;
+      }
+      // Keep the previous line during a short grace period so normal
+      // crossfades stay seamless. If the new line genuinely cannot be
+      // prepared, drop the stale line rather than showing it indefinitely.
+      if (!previewingSeek && pendingNow - (Number(stageLyrics.pendingLineSince) || 0) >= 90) {
+        if (stageLyrics.current) retireCurrentStageLyricForIdle();
+        displayed = showStageLine(displayPayload, false, { noSyncBuild: true });
+        if (!displayed) stageLyrics.pendingLineSince = pendingNow;
+      }
+      if (!displayed) {
+        requestStageLyricDemandPrewarm(displayPayload);
+        return;
+      }
     }
     if (displayPayload.trackLightweight && typeof scheduleStageLyricFullTrackWarmup === 'function') {
       scheduleStageLyricFullTrackWarmup('lightweight-upgrade', 96);
     }
     stageLyrics.currentIdx = newIdx;
+    stageLyrics.pendingLineKey = '';
+    stageLyrics.pendingLineSince = 0;
     displayedNewLine = true;
   }
   if (stageLyrics.current) {

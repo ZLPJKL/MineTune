@@ -395,11 +395,13 @@ function finalizeLyricLineDurations(lines) {
 }
 function parseLyricText(text) {
   var lines = [], reg = /\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/g;
+  var offsetMatch = String(text || '').match(/\[offset:\s*([+-]?\d+)\s*\]/i);
+  var offsetSeconds = offsetMatch ? (parseInt(offsetMatch[1], 10) || 0) / 1000 : 0;
   text.split(/\r?\n/).forEach(function (line) {
     var tags = [], times = [], m;
     reg.lastIndex = 0;
     while ((m = reg.exec(line))) {
-      var t = lyricTagTimeToSeconds(m[1], m[2], m[3]);
+      var t = Math.max(0, lyricTagTimeToSeconds(m[1], m[2], m[3]) + offsetSeconds);
       times.push(t);
       tags.push({ t: t, index: m.index, end: reg.lastIndex });
     }
