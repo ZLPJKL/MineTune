@@ -38,6 +38,7 @@ function rgbCss(c, a) {
   return 'rgba(' + c.r + ',' + c.g + ',' + c.b + ',' + a + ')';
 }
 function clampRange(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
 function normalizeCoverResolution(v) {
   return clampRange(Number(v) || 1, 0.75, 1.55);
 }

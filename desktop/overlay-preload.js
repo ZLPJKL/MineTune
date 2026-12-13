@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('desktopOverlay', {
   setLyricsDrag: (dragging) => ipcRenderer.invoke('minetune-desktop-lyrics-set-dragging', !!dragging),
   setLyricsPointerCapture: (active) => ipcRenderer.invoke('minetune-desktop-lyrics-set-pointer-capture', !!active),
   setLyricsHotBounds: (bounds) => ipcRenderer.invoke('minetune-desktop-lyrics-set-hot-bounds', bounds || {}),
+  setLyricsShape: (rects) => ipcRenderer.invoke('minetune-desktop-lyrics-set-shape', Array.isArray(rects) ? rects : []),
   setLyricsLockState: (locked) => ipcRenderer.invoke('minetune-desktop-lyrics-set-lock-state', !!locked),
   moveLyricsBy: (dx, dy) => ipcRenderer.invoke('minetune-desktop-lyrics-move-by', Number(dx) || 0, Number(dy) || 0),
   closeLyrics: () => ipcRenderer.invoke('minetune-desktop-lyrics-set-enabled', false, {}),

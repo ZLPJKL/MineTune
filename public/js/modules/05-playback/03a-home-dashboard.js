@@ -28,6 +28,7 @@ var homePlatformRecommendationState = {
   neteaseLoading: false,
   feeds: {
     qishui: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
+    qq: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
     kugou: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
   },
 };
@@ -872,6 +873,13 @@ function homePlatformRecommendationFeedConfig(source) {
       readyText: '来自汽水推荐 Feed',
       playlistName: '汽水推荐 Feed',
     },
+    qq: {
+      endpoint: '/api/qq/recommendations?limit=12',
+      sectionTitle: 'QQ 音乐·我的喜欢',
+      cardLabel: 'QQ 音乐喜欢',
+      readyText: '来自 QQ 音乐“我的喜欢”',
+      playlistName: 'QQ 音乐·我的喜欢',
+    },
   }[source] || null;
 }
 
@@ -1199,7 +1207,7 @@ function bindHomePlatformRecommendationControls() {
     closeHomePlatformRecommendations();
     if (kind === 'netease-playlist' && typeof openHomePlaylist === 'function') openHomePlaylist(index);
     else if (kind === 'netease-song' && typeof playHomeSong === 'function') playHomeSong(index);
-    else if (/^(qishui|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
+    else if (/^(qishui|qq|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
   });
   if (list) list.addEventListener('scroll', scheduleHomePlatformDailyWindowRender, { passive: true });
   window.addEventListener('resize', scheduleHomePlatformDailyWindowRender, { passive: true });
@@ -1224,11 +1232,8 @@ function openHomePlatformRecommendations(preferredSource) {
   homePlatformRecommendationState.open = true;
   mask.classList.add('show');
   mask.setAttribute('aria-hidden', 'false');
-  var defaultSource = loginStatus && loginStatus.loggedIn
-    ? 'netease'
-    : (qishuiLoginStatus && (qishuiLoginStatus.loggedIn || qishuiLoginStatus.configured)
-      ? 'qishui'
-      : 'netease');
+  var defaultSource = typeof firstLoggedProvider === 'function' ? firstLoggedProvider() : 'netease';
+  if (typeof hasPlatformLogin !== 'function' || !hasPlatformLogin(defaultSource)) defaultSource = 'netease';
   var source = /^(netease|qishui|qq)$/.test(String(preferredSource || '')) ? preferredSource : defaultSource;
   loadHomePlatformRecommendations(source, false);
   setTimeout(function () {
@@ -1239,6 +1244,186 @@ function openHomePlatformRecommendations(preferredSource) {
 
 function openHomeDashboardRadio() {
   openHomePlatformRecommendations();
+}
+
+var homeRandomLoading = false;
+
+function homeRandomProvider() {
+  // This hint is rendered during startup, before the account module may
+  // have initialized its provider tables in the bundled script.
+  if (typeof firstLoggedProvider !== 'function' || typeof ACCOUNT_PROVIDER_KEYS === 'undefined') return '';
+  var provider = typeof firstLoggedProvider === 'function' ? firstLoggedProvider() : '';
+  if (!provider || (typeof hasPlatformLogin === 'function' && !hasPlatformLogin(provider))) return '';
+  return provider;
+}
+
+function homeRandomProviderLabel(provider) {
+  return {
+    netease: '网易云',
+    qishui: '汽水',
+    qq: 'QQ 音乐',
+    kugou: '酷狗',
+    spotify: 'Spotify',
+  }[provider] || '当前平台';
+}
+
+function homeRandomAllowsVip(provider) {
+  return homeRandomVipLevel(provider) !== 'none';
+}
+
+function homeRandomVipLevel(provider) {
+  var status = typeof platformStatus === 'function' ? platformStatus(provider) : null;
+  if (!status) return 'none';
+  if (status.vipSyncState === 'unknown') return 'none';
+  var level = typeof providerVipLevel === 'function' ? providerVipLevel(provider, status) : 'none';
+  return level === 'vip' || level === 'svip' ? level : 'none';
+}
+
+function homeRandomSongId(song) {
+  return song && (song.id || song.songId || song.trackId || song.rid || '') || '';
+}
+
+function homeRandomEligible(provider, song, vipLevel) {
+  if (!song || !homeRandomSongId(song)) return false;
+  var fee = Number(song.fee);
+  var privilege = song.privilege && typeof song.privilege === 'object' ? song.privilege : null;
+  var plLevel = String(privilege && privilege.plLevel || '').trim().toLowerCase();
+  var pl = Number(privilege && privilege.pl || 0) || 0;
+  // Netease fee=4 is a paid album; a normal VIP membership does not unlock it.
+  if (provider === 'netease' && fee === 4) return false;
+  if (vipLevel === 'svip') return true;
+  if (vipLevel === 'vip') {
+    // A VIP can play normal VIP tracks, but not SVIP-only privileges.
+    // The privileges block is the only reliable way to distinguish them.
+    if (provider === 'netease') {
+      if (!privilege) return fee === 0 || fee === 8;
+      if (plLevel === 'none' && pl <= 0) return false;
+    }
+    return true;
+  }
+  if (fee === 1 || fee === 4) return false;
+  if (typeof songRequiresVip === 'function' && songRequiresVip(song)) return false;
+  return true;
+}
+
+async function homeRandomCandidates(provider) {
+  if (provider === 'netease') {
+    if (!homeDiscoverState.songs.length && typeof loadHomeDiscover === 'function') {
+      await loadHomeDiscover(true);
+    }
+    return Array.isArray(homeDiscoverState.songs) ? homeDiscoverState.songs : [];
+  }
+  if (provider === 'qishui') {
+    var data = await apiJson('/api/qishui/feed?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
+    var raw = data && (data.songs || data.tracks || data.items || data.recommendations);
+    return (Array.isArray(raw) ? raw : []).map(cloneSong);
+  }
+  if (provider === 'qq') {
+    var qqData = await apiJson('/api/qq/recommendations?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
+    var qqRaw = qqData && (qqData.songs || qqData.tracks || qqData.items || qqData.recommendations);
+    return (Array.isArray(qqRaw) ? qqRaw : []).map(cloneSong);
+  }
+  return [];
+}
+
+function setHomeRandomLoading(loading) {
+  homeRandomLoading = !!loading;
+  var card = document.getElementById('home-random-entry');
+  if (!card) return;
+  card.classList.toggle('is-loading', homeRandomLoading);
+  card.setAttribute('aria-busy', homeRandomLoading ? 'true' : 'false');
+}
+
+function updateHomeRandomEntryHint() {
+  var hint = document.querySelector('#home-random-entry .home-ranking-entry-sub');
+  if (!hint) return;
+  var provider = homeRandomProvider();
+  if (!provider) {
+    hint.textContent = '登录平台后，从当前账号随机播放';
+    return;
+  }
+  var allowVip = homeRandomAllowsVip(provider);
+  hint.textContent = '从' + homeRandomProviderLabel(provider) + '随机一首 · ' + (allowVip ? '含 VIP 歌曲' : '仅免费歌曲');
+}
+
+function playHomeRandomSongNow(song, candidates) {
+  var queue = (Array.isArray(candidates) && candidates.length ? candidates : [song]).map(cloneSong);
+  var pickedId = String(homeRandomSongId(song));
+  var pickedIndex = queue.findIndex(function (item) {
+    return String(homeRandomSongId(item)) === pickedId;
+  });
+  playQueue = queue;
+  currentIdx = pickedIndex >= 0 ? pickedIndex : 0;
+  // A one-track queue or repeat-one mode would loop the first pick forever.
+  // The random card is a listening mode, so make sure the queue can advance.
+  if (typeof playMode !== 'undefined' && playMode === 'single') {
+    playMode = 'shuffle';
+    if (typeof syncActiveAudioRepeatMode === 'function') syncActiveAudioRepeatMode(audio);
+    if (typeof updatePlayModeButton === 'function') updatePlayModeButton(true);
+  }
+  homeForcedOpen = false;
+  homeSuppressed = false;
+  if (typeof setHomeControlsLocked === 'function') setHomeControlsLocked(false);
+  if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('home-random', { scrollCurrent: true });
+  if (typeof safeShelfRebuild === 'function') safeShelfRebuild('home-random', true);
+  if (typeof forcePlaybackControlsInteractive === 'function') forcePlaybackControlsInteractive();
+  return Promise.resolve(playQueueAt(currentIdx, {
+    manual: true,
+    context: { type: 'home-random', playlistName: '随机播放' },
+  }));
+}
+
+async function playHomeRandomSong() {
+  if (homeRandomLoading) return;
+  var provider = homeRandomProvider();
+  if (!provider) {
+    if (typeof showToast === 'function') showToast('先登录一个音乐平台，再随机播放');
+    return;
+  }
+  if (provider === 'kugou' || provider === 'spotify') {
+    if (typeof showToast === 'function') {
+      showToast(homeRandomProviderLabel(provider) + ' 暂无随机推荐接口，暂不能随机播放');
+    }
+    return;
+  }
+  setHomeRandomLoading(true);
+  try {
+    var vipLevel = homeRandomVipLevel(provider);
+    var songs = await homeRandomCandidates(provider);
+    var current = playQueue && playQueue[currentIdx];
+    var currentId = homeRandomSongId(current);
+    var candidates = (songs || []).filter(function (song) {
+      return homeRandomEligible(provider, song, vipLevel);
+    });
+    if (candidates.length > 1 && currentId) {
+      var withoutCurrent = candidates.filter(function (song) {
+        return String(homeRandomSongId(song)) !== String(currentId);
+      });
+      if (withoutCurrent.length) candidates = withoutCurrent;
+    }
+    if (!candidates.length) {
+      if (typeof showToast === 'function') {
+        showToast(vipLevel !== 'none'
+          ? homeRandomProviderLabel(provider) + ' 暂时没有可播放的随机歌曲'
+          : homeRandomProviderLabel(provider) + ' 没有可免费播放的随机歌曲；开通 VIP 后范围更大');
+      }
+      return;
+    }
+    // Shuffle the eligible pool and start at the first item.  Keeping the
+    // rest in the queue lets playback continue naturally after this song.
+    for (var i = candidates.length - 1; i > 0; i -= 1) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var swap = candidates[i];
+      candidates[i] = candidates[j];
+      candidates[j] = swap;
+    }
+    await playHomeRandomSongNow(candidates[0], candidates);
+  } catch (error) {
+    console.warn('[HomeRandomSong]', error);
+    if (typeof showToast === 'function') showToast('随机歌曲获取失败，请稍后再试');
+  } finally {
+    setHomeRandomLoading(false);
+  }
 }
 
 function scheduleHomeDashboardRefresh() {
@@ -1260,6 +1445,8 @@ function renderHomeDashboard() {
   renderHomeDashboardHero();
   renderHomeDashboardQuickCards();
   renderHomeInsightDock();
+  updateHomeRandomEntryHint();
+  setTimeout(updateHomeRandomEntryHint, 0);
   scheduleHomeDashboardRefresh();
 }
 

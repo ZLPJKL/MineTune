@@ -7,6 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const secretStore = require('./security/secret-store');
 const qishuiAuthV6 = require('./qishui-auth-v6');
 
 const DEFAULT_CONFIG_FILE = path.join(__dirname, '.qishui-qr-login.json');
@@ -25,7 +26,15 @@ function defaultConfig() {
 function readConfig(file) {
   try {
     if (!file || !fs.existsSync(file)) return defaultConfig();
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    const text = raw.startsWith(secretStore.PREFIX) ? secretStore.decryptText(raw) : raw;
+    if (!text) return defaultConfig();
+    const parsed = JSON.parse(text);
+    if (!raw.startsWith(secretStore.PREFIX) && secretStore.encryptionAvailable()) {
+      try {
+        fs.writeFileSync(file, secretStore.encryptText(text), 'utf8');
+      } catch (_) { }
+    }
     return { ...defaultConfig(), ...(parsed && typeof parsed === 'object' ? parsed : {}) };
   } catch (error) {
     console.warn('[QishuiQrLogin] ignored invalid config:', error && error.message || error);
@@ -36,7 +45,7 @@ function readConfig(file) {
 function writeConfig(file, value) {
   if (!file) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8');
+  fs.writeFileSync(file, secretStore.encryptText(JSON.stringify(value, null, 2)), 'utf8');
 }
 
 function hasLoginCookie(cookie) {

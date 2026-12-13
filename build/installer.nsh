@@ -372,7 +372,10 @@ Function MineTuneUseFirstAvailableInstallDir
   IfFileExists "X:\*.*" driveX 0
   IfFileExists "Y:\*.*" driveY 0
   IfFileExists "Z:\*.*" driveZ 0
-  StrCpy $INSTDIR "C:\${MINETUNE_INSTALL_DIR_NAME}"
+  ; No non-system drive is available.  Keep the per-user install in
+  ; LocalAppData instead of C:\MineTune: the per-user installer cannot
+  ; reliably create a directory at the root of the system drive.
+  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${MINETUNE_INSTALL_DIR_NAME}"
   Return
 
   driveD:

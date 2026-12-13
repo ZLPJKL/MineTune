@@ -36,6 +36,8 @@ let desktopLyricsMousePoller = null;
 let desktopLyricsMousePollerBuffer = '';
 let desktopLyricsHotBounds = null;
 let desktopLyricsLastMiddleAt = 0;
+let desktopLyricsPointerMonitor = null;
+let desktopLyricsDragging = false;
 let htmlFullscreenActive = false;
 let windowFullscreenActive = false;
 let windowFullscreenDisplayId = null;
@@ -723,6 +725,14 @@ function isTrustedMainDocumentUrl(value) {
     if (!isLocalAppUrl(u.href)) return false;
     const pathname = path.posix.normalize(u.pathname || '/');
     return pathname === '/' || pathname === '/index.html';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isSafeExternalHttpsUrl(value) {
+  try {
+    return new URL(String(value || '')).protocol === 'https:';
   } catch (_) {
     return false;
   }
@@ -3085,7 +3095,7 @@ function desktopLyricsDefaultBounds(payload = desktopLyricsState) {
     ? screen.getDisplayMatching(desktopLyricsUserBounds)
     : screen.getPrimaryDisplay();
   const bounds = display.bounds;
-  const yRatio = clampNumber(payload.y, 0.08, 0.92, 0.24);
+  const yRatio = clampNumber(payload.y, 0.08, 0.92, 0.08);
   const width = Math.round(Math.min(Math.max(880, bounds.width * 0.72), bounds.width - 96));
   const height = Math.round(Math.min(Math.max(340, bounds.height * 0.38), 560, bounds.height - 96));
   return {
@@ -3137,7 +3147,7 @@ function rememberDesktopLyricsBounds() {
 
 function applyDesktopLyricsMouseBehavior() {
   if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return;
-  const locked = desktopLyricsState.clickThrough !== false;
+  const locked = desktopLyricsState.clickThrough === true;
   const shouldIgnore = locked || !desktopLyricsPointerCapture;
   if (desktopLyricsMouseIgnored === shouldIgnore) return;
   desktopLyricsMouseIgnored = shouldIgnore;
@@ -3238,6 +3248,57 @@ function stopDesktopLyricsMousePoller() {
   desktopLyricsMousePollerBuffer = '';
 }
 
+function desktopLyricsPointerBoundsOnScreen() {
+  if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return null;
+  const rel = desktopLyricsHotBounds;
+  if (!rel) return null;
+  const winBounds = desktopLyricsWindow.getBounds();
+  return {
+    x: winBounds.x + rel.left,
+    y: winBounds.y + rel.top,
+    width: Math.max(1, rel.right - rel.left),
+    height: Math.max(1, rel.bottom - rel.top),
+  };
+}
+
+function applyDesktopLyricsHostPointerCapture(active) {
+  active = !!active;
+  if (active === desktopLyricsPointerCapture) return;
+  desktopLyricsPointerCapture = active;
+  applyDesktopLyricsMouseBehavior();
+}
+
+function tickDesktopLyricsPointerMonitor() {
+  if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) {
+    stopDesktopLyricsPointerMonitor();
+    return;
+  }
+  if (!desktopLyricsState.enabled) {
+    applyDesktopLyricsHostPointerCapture(false);
+    return;
+  }
+  // Normal playback is fully click-through.  Unlocking with the middle mouse
+  // button deliberately enters an edit mode where the whole shaped lyric
+  // window is interactive until it is locked again.
+  if (desktopLyricsState.clickThrough === false) {
+    applyDesktopLyricsHostPointerCapture(true);
+    return;
+  }
+  applyDesktopLyricsHostPointerCapture(false);
+}
+
+function startDesktopLyricsPointerMonitor() {
+  if (process.platform !== 'win32' || desktopLyricsPointerMonitor) return;
+  desktopLyricsPointerMonitor = setInterval(tickDesktopLyricsPointerMonitor, 40);
+}
+
+function stopDesktopLyricsPointerMonitor() {
+  if (!desktopLyricsPointerMonitor) return;
+  clearInterval(desktopLyricsPointerMonitor);
+  desktopLyricsPointerMonitor = null;
+  desktopLyricsDragging = false;
+}
+
 function broadcastDesktopLyricsLockState() {
   const locked = desktopLyricsState.clickThrough !== false;
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -3283,6 +3344,7 @@ function createDesktopLyricsWindow(payload = {}) {
       desktopLyricsWindow.setOpacity(clampNumber(desktopLyricsState.opacity, 0.28, 1, 0.92));
     }
     applyDesktopLyricsMouseBehavior();
+    startDesktopLyricsPointerMonitor();
     sendDesktopLyricsState();
     return desktopLyricsWindow;
   }
@@ -3315,6 +3377,7 @@ function createDesktopLyricsWindow(payload = {}) {
     console.warn('Desktop lyrics topmost setup skipped:', e.message);
   }
   startDesktopLyricsMousePoller();
+  startDesktopLyricsPointerMonitor();
   applyDesktopLyricsMouseBehavior();
   positionDesktopLyricsWindow(desktopLyricsState, { force: yChanged || !desktopLyricsUserBounds });
   desktopLyricsWindow.once('ready-to-show', () => {
@@ -3324,6 +3387,7 @@ function createDesktopLyricsWindow(payload = {}) {
   });
   desktopLyricsWindow.webContents.once('did-finish-load', sendDesktopLyricsState);
   desktopLyricsWindow.on('closed', () => {
+    stopDesktopLyricsPointerMonitor();
     desktopLyricsWindow = null;
     desktopLyricsMouseIgnored = null;
   });
@@ -3338,6 +3402,7 @@ function closeDesktopLyricsWindow() {
   desktopLyricsMouseIgnored = null;
   desktopLyricsHotBounds = null;
   stopDesktopLyricsMousePoller();
+  stopDesktopLyricsPointerMonitor();
   if (desktopLyricsWindow && !desktopLyricsWindow.isDestroyed()) {
     sendDesktopLyricsState();
     desktopLyricsWindow.close();
@@ -4436,12 +4501,19 @@ ipcMain.handle('minetune-desktop-lyrics-update', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-dragging', async () => {
+ipcMain.handle('minetune-desktop-lyrics-set-dragging', async (_event, dragging) => {
+  desktopLyricsDragging = !!dragging;
+  if (desktopLyricsDragging) applyDesktopLyricsHostPointerCapture(true);
+  else if (desktopLyricsPointerMonitor) tickDesktopLyricsPointerMonitor();
   return { ok: true };
 });
 
 ipcMain.handle('minetune-desktop-lyrics-set-pointer-capture', async (_event, active) => {
   try {
+    // Once the main-process cursor monitor is active it owns the native
+    // hit-test.  Renderer hover events must not toggle the whole window and
+    // create a feedback loop at the edge of the lyrics.
+    if (desktopLyricsPointerMonitor) return { ok: true, managed: true };
     desktopLyricsPointerCapture = !!active;
     applyDesktopLyricsMouseBehavior();
     return { ok: true };
@@ -4460,6 +4532,29 @@ ipcMain.handle('minetune-desktop-lyrics-set-hot-bounds', async (_event, bounds) 
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message || 'DESKTOP_LYRICS_HOT_BOUNDS_FAILED' };
+  }
+});
+
+ipcMain.handle('minetune-desktop-lyrics-set-shape', async (_event, rects) => {
+  try {
+    if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return { ok: false, error: 'NO_WINDOW' };
+    if (typeof desktopLyricsWindow.setShape !== 'function') return { ok: false, error: 'SHAPE_UNSUPPORTED' };
+    if (!Array.isArray(rects) || !rects.length) {
+      desktopLyricsWindow.setShape([]);
+      return { ok: true, count: 0 };
+    }
+    const content = desktopLyricsWindow.getContentBounds();
+    const clean = rects.slice(0, 8).map((rect) => {
+      const x = Math.round(clampNumber(rect && rect.x, 0, Math.max(0, content.width - 1), 0));
+      const y = Math.round(clampNumber(rect && rect.y, 0, Math.max(0, content.height - 1), 0));
+      const right = Math.round(clampNumber((rect && rect.x || 0) + (rect && rect.width || 1), x + 1, content.width, x + 1));
+      const bottom = Math.round(clampNumber((rect && rect.y || 0) + (rect && rect.height || 1), y + 1, content.height, y + 1));
+      return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) };
+    }).filter((rect) => rect.width > 1 && rect.height > 1);
+    desktopLyricsWindow.setShape(clean);
+    return { ok: true, count: clean.length };
+  } catch (e) {
+    return { ok: false, error: e.message || 'DESKTOP_LYRICS_SHAPE_FAILED' };
   }
 });
 
@@ -5198,13 +5293,13 @@ async function createWindowOnce() {
   }, STARTUP_SHOW_WATCHDOG_MS);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (isSafeExternalHttpsUrl(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (event, url) => {
     if (isTrustedMainDocumentUrl(url)) return;
     event.preventDefault();
-    if (/^https?:\/\//i.test(String(url || ''))) shell.openExternal(url).catch(() => {});
+    if (isSafeExternalHttpsUrl(url)) shell.openExternal(url).catch(() => {});
   });
   win.webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
     if (!isMainFrame || isInPlace || !isTrustedMainDocumentUrl(url)) return;

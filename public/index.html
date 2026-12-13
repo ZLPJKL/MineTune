@@ -265,14 +265,24 @@
               <span class="home-next-arrow" aria-hidden="true">›</span>
             </button>
 
-            <button class="home-insight-card home-ranking-entry home-radio-entry" type="button"
-              onclick="openHomeDashboardRadio()" aria-label="打开平台推荐">
+            <button id="home-random-entry" class="home-insight-card home-ranking-entry home-random-entry" type="button"
+              onclick="playHomeRandomSong()" aria-label="从当前登录平台随机播放一首歌">
               <span class="home-ranking-entry-copy">
-                <span class="home-insight-kicker">PLATFORM PICKS · 平台推荐</span>
-                <span class="home-ranking-entry-title">推荐电台 / 歌单</span>
-                <span class="home-ranking-entry-sub">读取每日歌曲、推荐歌单与推荐 Feed，不用关键词搜索</span>
+                <span class="home-insight-kicker">SHUFFLE · 随机播放</span>
+                <span class="home-ranking-entry-title">随便听听</span>
+                <span class="home-ranking-entry-sub">从当前登录平台随机一首；会员会包含 VIP 歌曲</span>
               </span>
-              <span class="home-radio-entry-art" aria-hidden="true"><i></i><i></i></span>
+              <span class="home-random-entry-art" aria-hidden="true">
+                <span class="home-random-shuffle">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M4 7h2.7c3.2 0 5.4 10 8.7 10H20" />
+                    <path d="M4 17h2.7c3.2 0 5.4-10 8.7-10H20" />
+                    <path d="m17.2 4 3 3-3 3" />
+                    <path d="m17.2 14 3 3-3 3" />
+                  </svg>
+                </span>
+                <i></i><i></i>
+              </span>
               <span class="home-next-arrow" aria-hidden="true">›</span>
             </button>
           </div>
@@ -309,6 +319,25 @@
         <div class="home-platform-recommend-actions">
           <button id="home-platform-recommend-refresh" type="button">刷新当前平台</button>
           <button id="home-platform-recommend-done" type="button">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="home-insight-mask" class="modal-mask" role="dialog" aria-modal="true" aria-hidden="true"
+      aria-labelledby="home-insight-title">
+      <div class="modal home-insight-modal">
+        <div class="home-insight-modal-head">
+          <div>
+            <span class="home-insight-kicker">LISTENING PROFILE · 听歌偏好</span>
+            <h2 id="home-insight-title">你的听歌偏好</h2>
+            <p>根据本机播放记录生成，不上传账号数据。</p>
+          </div>
+          <button class="home-platform-recommend-close" type="button" onclick="closeHomeInsight()"
+            aria-label="关闭听歌偏好">×</button>
+        </div>
+        <div id="home-insight-body" class="home-insight-body"></div>
+        <div class="home-insight-actions">
+          <button type="button" onclick="closeHomeInsight()">完成</button>
         </div>
       </div>
     </div>

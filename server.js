@@ -111,7 +111,11 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
 const DEFAULT_QISHUI_COOKIE_FILE = path.join(__dirname, '.qishui-cookie');
-const BEATMAP_CACHE_DIR = process.env.MINETUNE_BEAT_CACHE_DIR || 'D:\\MineTuneCache\\beatmaps';
+const BEATMAP_CACHE_DIR = process.env.MINETUNE_BEAT_CACHE_DIR || (
+  process.env.APPDATA
+    ? path.join(process.env.APPDATA, 'MineTune', 'cache', 'beatmaps')
+    : path.join(__dirname, '.cache', 'beatmaps')
+);
 const CUEFIELD_FEEDBACK_FILE = process.env.CUEFIELD_FEEDBACK_FILE || path.join(__dirname, 'data', 'cuefield-feedback.jsonl');
 const LISTEN_SYNC_JOURNAL_FILE = process.env.MINETUNE_LISTEN_SYNC_FILE || path.join(__dirname, 'data', 'listen-sync-journal.json');
 const LISTEN_SYNC_JOURNAL_LIMIT = 600;
@@ -394,7 +398,7 @@ function securityHeaders() {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'SAMEORIGIN',
-    'Content-Security-Policy': "object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    'Content-Security-Policy': "script-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   };
 }
 function serveStatic(res, filePath, extraHeaders) {
@@ -726,7 +730,10 @@ function beatCacheRootInfo() {
   const dir = path.resolve(BEATMAP_CACHE_DIR);
   const root = path.parse(dir).root;
   const drive = root ? root.replace(/[\\\/]+$/, '').toUpperCase() : '';
-  const allowed = !!root && !/^C:$/i.test(drive);
+  // The cache path is chosen by the app (or an explicit environment
+  // override).  Do not reject C: here: on single-drive machines the app
+  // deliberately falls back to the per-user cache directory.
+  const allowed = !!root;
   const available = allowed && fs.existsSync(root);
   return { dir, root, drive, allowed, available };
 }
@@ -1275,10 +1282,24 @@ function mapArtists(raw) {
     .map(a => ({ id: a && a.id, name: (a && a.name) || '' }))
     .filter(a => a.name);
 }
-function mapSongRecord(s) {
+function mapSongRecord(s, privilege) {
   s = s || {};
   const artists = mapArtists(s.ar || s.artists);
   const album = s.al || s.album || {};
+  const privilegeSource = privilege || s.privilege || s.priv || null;
+  const mappedPrivilege = privilegeSource && typeof privilegeSource === 'object' ? {
+    fee: privilegeSource.fee,
+    payed: privilegeSource.payed,
+    pl: privilegeSource.pl,
+    dl: privilegeSource.dl,
+    st: privilegeSource.st,
+    subp: privilegeSource.subp,
+    plLevel: privilegeSource.plLevel,
+    dlLevel: privilegeSource.dlLevel,
+    playMaxBrLevel: privilegeSource.playMaxBrLevel,
+    downloadMaxBrLevel: privilegeSource.downloadMaxBrLevel,
+    freeTrialPrivilege: privilegeSource.freeTrialPrivilege || null,
+  } : null;
   return {
     provider: 'netease',
     source: 'netease',
@@ -1295,6 +1316,7 @@ function mapSongRecord(s) {
     popularity: Number(s.pop || s.popularity || s.score || s.hotScore || 0) || 0,
     searchRank: s.rank === null || s.rank === undefined || s.rank === '' ? null : Number(s.rank),
     fee: s.fee,
+    privilege: mappedPrivilege,
   };
 }
 function mapDiscoverPlaylist(pl, tag) {
@@ -1710,9 +1732,13 @@ async function handleNeteaseAlbumDetail(id, limit) {
   };
 }
 
-function mapDailyRecommendationSongs(raw) {
+function mapDailyRecommendationSongs(raw, privileges) {
+  const privilegeById = new Map(
+    (Array.isArray(privileges) ? privileges : [])
+      .map(privilege => [String(privilege && privilege.id || ''), privilege])
+  );
   return (Array.isArray(raw) ? raw : [])
-    .map(mapSongRecord)
+    .map(song => mapSongRecord(song, privilegeById.get(String(song && song.id || ''))))
     .filter(song => song && song.id && song.name);
 }
 
@@ -1759,7 +1785,8 @@ async function handleDiscoverHome() {
   if (result[2].status === 'fulfilled' && result[2].value) {
     const body = result[2].value.body || {};
     const raw = body.data && (body.data.dailySongs || body.data.recommend) || body.recommend || [];
-    dailySongs = mapDailyRecommendationSongs(raw);
+    const privileges = body.data && body.data.privileges || body.privileges || [];
+    dailySongs = mapDailyRecommendationSongs(raw, privileges);
   }
 
   return {
@@ -5363,6 +5390,52 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       console.error('[QQUserPlaylists]', err);
       sendJSON(res, { provider: 'qq', loggedIn: false, error: err.message, playlists: [] }, 500);
+    }
+    return;
+  }
+
+  if (pn === '/api/qq/recommendations') {
+    try {
+      const info = await getQQLoginInfo();
+      if (!info.loggedIn) {
+        sendJSON(res, {
+          provider: 'qq',
+          loggedIn: false,
+          songs: [],
+          message: '登录 QQ 音乐后可读取“我的喜欢”推荐。',
+        });
+        return;
+      }
+      const limit = Math.max(4, Math.min(12, parseInt(url.searchParams.get('limit') || '8', 10) || 8));
+      let data = await handleQQPlaylistTracks('liked', { limit, offset: 0 });
+      let songs = Array.isArray(data.tracks) ? data.tracks : [];
+      let source = 'QQ 音乐·我的喜欢';
+      if (!songs.length) {
+        const lists = await handleQQUserPlaylists();
+        const playlists = Array.isArray(lists.playlists) ? lists.playlists : [];
+        let tried = 0;
+        for (const playlist of playlists) {
+          if (!playlist || !playlist.id || isQQLikedPlaylistId(playlist.id)) continue;
+          if (tried >= 3) break;
+          tried += 1;
+          const page = await handleQQPlaylistTracks(playlist.id, { limit, offset: 0 });
+          if (page && Array.isArray(page.tracks) && page.tracks.length) {
+            songs = page.tracks;
+            source = playlist.name || 'QQ 音乐歌单';
+            break;
+          }
+        }
+      }
+      sendJSON(res, {
+        provider: 'qq',
+        loggedIn: true,
+        source,
+        songs,
+        message: songs.length ? '' : (data.message || 'QQ 音乐暂未返回“我的喜欢”歌曲。'),
+      });
+    } catch (err) {
+      console.error('[QQRecommendations]', err);
+      sendJSON(res, { provider: 'qq', songs: [], error: err.message, message: 'QQ 音乐推荐读取失败。' }, 500);
     }
     return;
   }

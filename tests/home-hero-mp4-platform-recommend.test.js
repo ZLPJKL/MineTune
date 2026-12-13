@@ -12,6 +12,10 @@ const dashboardScript = fs.readFileSync(
   path.join(appRoot, 'public', 'js', 'modules', '05-playback', '03a-home-dashboard.js'),
   'utf8',
 );
+const homeActionsScript = fs.readFileSync(
+  path.join(appRoot, 'public', 'js', 'modules', '05-playback', '05-home-actions.js'),
+  'utf8',
+);
 const indexCss = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
 
 function namedFunctionSource(source, name) {
@@ -114,9 +118,12 @@ test('platform recommendation entry uses real feeds and does not synthesize radi
   assert.match(neteaseLoader, /\/api\/podcast\/hot/);
   const feedConfig = namedFunctionSource(dashboardScript, 'homePlatformRecommendationFeedConfig');
   assert.match(feedConfig, /\/api\/qishui\/feed/);
+  assert.match(feedConfig, /\/api\/qq\/recommendations/);
+  assert.match(dashboardScript, /qq:\s*\{\s*loading:\s*false/);
   assert.doesNotMatch(feedConfig, /\/api\/kugou\//);
   assert.doesNotMatch(feedConfig, /\/api\/spotify\//);
-  assert.doesNotMatch(feedConfig, /\/api\/qq\/|search/);
+  assert.match(feedConfig, /\/api\/qq\/recommendations/);
+  assert.doesNotMatch(feedConfig, /search/);
   assert.match(namedFunctionSource(dashboardScript, 'loadHomePlatformFeedRecommendations'), /apiJson\s*\(\s*config\.endpoint/);
   assert.match(namedFunctionSource(dashboardScript, 'loadHomePlatformFeedRecommendations'), /feedState\.fallback/);
   assert.match(namedFunctionSource(dashboardScript, 'loadHomePlatformFeedRecommendations'), /feedState\.mode/);
@@ -125,5 +132,28 @@ test('platform recommendation entry uses real feeds and does not synthesize radi
   assert.match(dashboardScript, /当前版本没有可验证的平台推荐接口，未使用关键词搜索替代/);
   const discoverySongs = namedFunctionSource(dashboardScript, 'homeDashboardDiscoverySongs');
   assert.doesNotMatch(discoverySongs, /homeWeatherRadioState/);
-  assert.doesNotMatch(indexHtml.match(/<button class="home-insight-card home-ranking-entry home-radio-entry"[\s\S]*?<\/button>/)[0], /天气|通勤|深夜|专注/);
+  const randomEntry = indexHtml.match(/<button id="home-random-entry"[\s\S]*?<\/button>/)[0];
+  assert.match(randomEntry, /playHomeRandomSong\s*\(/);
+  assert.match(randomEntry, /SHUFFLE · 随机播放/);
+  assert.doesNotMatch(randomEntry, /openHomeDashboardRadio\s*\(/);
+  const randomPlay = namedFunctionSource(dashboardScript, 'playHomeRandomSong');
+  assert.match(randomPlay, /homeRandomProvider\s*\(/);
+  assert.match(randomPlay, /homeRandomVipLevel\s*\(/);
+  assert.match(randomPlay, /homeRandomCandidates\s*\(/);
+  assert.match(namedFunctionSource(dashboardScript, 'homeRandomEligible'), /songRequiresVip/);
+  assert.match(namedFunctionSource(dashboardScript, 'homeRandomEligible'), /plLevel/);
+  assert.match(namedFunctionSource(dashboardScript, 'homeRandomCandidates'), /homeDiscoverState\.songs/);
+  assert.match(namedFunctionSource(dashboardScript, 'homeRandomCandidates'), /\/api\/qishui\/feed/);
+  assert.match(namedFunctionSource(dashboardScript, 'homeRandomCandidates'), /\/api\/qq\/recommendations/);
+  assert.match(namedFunctionSource(dashboardScript, 'playHomeRandomSongNow'), /playQueueAt\s*\(\s*currentIdx/);
+});
+
+test('view preferences opens the listening profile instead of searching an artist', () => {
+  assert.match(indexHtml, /id="home-insight-mask"/);
+  const openInsight = namedFunctionSource(homeActionsScript, 'openHomeInsight');
+  assert.ok(openInsight, 'expected openHomeInsight()');
+  assert.match(openInsight, /renderHomeInsight\s*\(/);
+  assert.doesNotMatch(openInsight, /runHomeSearch/);
+  assert.match(homeActionsScript, /homeInsightTopArtists/);
+  assert.match(homeActionsScript, /homeInsightTopSongs/);
 });

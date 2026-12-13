@@ -143,8 +143,8 @@ async function main() {
     await sleep(600);
     assert.equal(await evaluate('document.getElementById("login-modal").classList.contains("show")'), true);
     assert.deepEqual(
-      await evaluate('[...document.querySelectorAll("#login-modal button[data-login-provider]")].map((node) => node.id).filter(Boolean)'),
-      ['login-provider-netease', 'login-provider-qq', 'login-provider-qishui']
+      (await evaluate('[...document.querySelectorAll("#login-modal button[data-login-provider]")].map((node) => node.id).filter(Boolean)')).sort(),
+      ['login-provider-netease', 'login-provider-qq', 'login-provider-qishui'].sort()
     );
     await click('#login-modal .login-panel-close');
     await sleep(250);
