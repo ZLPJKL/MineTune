@@ -65,6 +65,8 @@
 !ifndef BUILD_UNINSTALLER
   Var MineTuneExplicitInstallDir
   Var MineTuneUserPickedDir
+  Var MineTuneDirCheckOnly
+  Var MineTuneDirCheckResult
 !else
   Var MineTuneDeleteAppData
 !endif
@@ -823,6 +825,7 @@ Function MineTuneDeleteLegacyUninstallerFileIfMissingMarker
 FunctionEnd
 
 Function MineTuneValidateInstallDir
+  StrCpy $MineTuneDirCheckResult ""
   Push "$INSTDIR"
   Call MineTuneNormalizeInstallDir
   Pop $INSTDIR
@@ -842,6 +845,10 @@ Function MineTuneValidateInstallDir
   ${If} $0 < $2
   ${OrIf} $1 != "\${MINETUNE_INSTALL_DIR_NAME}"
   ${AndIf} $1 != "\${MINETUNE_INSTALL_DIR_NAME_LOWER}"
+    ${If} $MineTuneDirCheckOnly == "1"
+      StrCpy $MineTuneDirCheckResult "1"
+      Return
+    ${EndIf}
     ${If} ${Silent}
       SetErrorLevel 2
       Quit
@@ -874,6 +881,10 @@ Function MineTuneValidateInstallDir
     Goto valid
   ${EndIf}
 
+  ${If} $MineTuneDirCheckOnly == "1"
+    StrCpy $MineTuneDirCheckResult "2"
+    Return
+  ${EndIf}
   ${If} ${Silent}
     SetErrorLevel 2
     Quit
@@ -882,7 +893,44 @@ Function MineTuneValidateInstallDir
   Abort
 
   valid:
+    StrCpy $MineTuneDirCheckResult "0"
 FunctionEnd
+
+; The native directory page appends the app folder name later in electron-builder's
+; instFilesPre function. Validate the selected target here, but skip this page
+; entirely when the result is usable so normal installs stay on the standard pages.
+!macro customPageAfterChangeDir
+  !ifdef allowToChangeInstallationDirectory
+    Page custom MineTuneInstallDirConfirmPage
+    Function MineTuneInstallDirConfirmPage
+      StrCpy $MineTuneDirCheckOnly "1"
+      Call MineTuneValidateInstallDir
+      StrCpy $MineTuneDirCheckOnly "0"
+      ${If} $MineTuneDirCheckResult == "0"
+        Abort
+      ${EndIf}
+      ${If} ${Silent}
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+      !insertmacro MUI_HEADER_TEXT "安装位置不可用" "请返回上一步重新选择安装位置。"
+      nsDialogs::Create 1018
+      Pop $0
+      ${If} $0 == error
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+      GetDlgItem $0 $HWNDPARENT 1
+      EnableWindow $0 0
+      ${If} $MineTuneDirCheckResult == "1"
+        MessageBox MB_ICONSTOP|MB_OK "安装目录必须是独立的 MineTune 文件夹。请返回上一步重新选择安装位置。"
+      ${Else}
+        MessageBox MB_ICONSTOP|MB_OK "为避免卸载时误删其它文件，MineTune 不能安装到已有文件的非专属目录。请返回上一步，选择一个空的或已安装 MineTune 的 MineTune 文件夹。$\r$\n$\r$\n当前路径：$INSTDIR"
+      ${EndIf}
+      nsDialogs::Show
+    FunctionEnd
+  !endif
+!macroend
 !if 0
 ; Kept for reference; the page area is too short for a designed layout.
 Function MineTuneWelcomeShow
@@ -1216,18 +1264,27 @@ Function un.MineTuneValidateUninstallDir
   Call un.MineTuneTrimInstallDir
   Pop $0
   Push "$0"
-  Call un.MineTuneNormalizeInstallDir
-  Pop $1
-  ${If} $0 != $1
-    ${If} ${Silent}
+  Call un.MineTuneInstallDirLooksOwned
+  Pop $2
+  ${If} $2 != "1"
+    Push "$0"
+    Call un.MineTuneNormalizeInstallDir
+    Pop $1
+    ${If} $0 != $1
+      ${If} ${Silent}
+        SetErrorLevel 2
+        Quit
+      ${EndIf}
+      MessageBox MB_OK|MB_ICONSTOP "当前卸载路径不是 MineTune 专属目录，已阻止卸载以避免误删其它文件。$\r$\n$\r$\n当前路径：$INSTDIR$\r$\n安全路径应为：$1"
       SetErrorLevel 2
       Quit
     ${EndIf}
-    MessageBox MB_OK|MB_ICONSTOP "当前卸载路径不是 MineTune 专属目录，已阻止卸载以避免误删其它文件。$\r$\n$\r$\n当前路径：$INSTDIR$\r$\n安全路径应为：$0"
-    SetErrorLevel 2
-    Quit
+    StrCpy $INSTDIR "$1"
+  ${Else}
+    ; A moved/renamed install still carries the ownership marker. Allow the
+    ; folder name to differ from MineTune so relocation does not strand it.
+    StrCpy $INSTDIR "$0"
   ${EndIf}
-  StrCpy $INSTDIR "$0"
 
   Push "$INSTDIR"
   Call un.MineTuneInstallDirLooksOwned

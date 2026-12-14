@@ -1,18 +1,33 @@
 # MineTune 安装器基线
 
-> 当前状态（2026-12）：使用 electron-builder 自带的标准 NSIS 页面，不自绘欢迎页、目录页或卸载页。
+> 当前状态（2026-12）：安装器使用 electron-builder 标准 NSIS 页面；“选择安装位置”使用标准 MUI 目录页，不再使用会被高 DPI 裁切的自绘控件页。
 
 ## 当前安装流程
 
-- 首次安装直接进入标准进度页和完成页；不提供安装目录选择页面。
-- 安装目录由 `build/installer.nsh` 决定：命令行 `/D=` 参数优先；否则沿用已注册且通过校验的安装目录；否则按 D–Z 顺序使用第一个存在的盘下的 `MineTune` 文件夹（例如 `D:\MineTune`）；这些盘都不存在时回退到 `%LOCALAPPDATA%\Programs\MineTune`。
-- `package.json` 中 `build.nsis.allowToChangeInstallationDirectory` 保持 `false`，避免原生目录页读取旧注册表后回填到 `AppData\Local\Programs\MineTune`。
-- 覆盖安装和卸载前都会先检测并关闭运行中的 MineTune（按安装目录匹配）；静默安装同样执行这一步。
+- 目录选择页由 `nsis.allowToChangeInstallationDirectory: true` 启用；可以选择盘符和父目录。
+- 程序始终安装到独立的 `MineTune` 文件夹。选中位置后，`MineTuneInstallDirConfirmPage` 会归一化路径（必要时补 `\MineTune`）并校验：
+  - 不存在、为空或已经是 MineTune 安装的目录：通过；
+  - 非空且没有 MineTune 标记的目录：提示返回上一步重新选择。
+  - 校验通过时该页自动跳过；失败时停留在错误页，下一步按钮禁用。
+- 默认目录：已有有效安装目录优先，否则按 D–Z 顺序取第一个存在的盘，没有可用盘时回退到 `%LOCALAPPDATA%\Programs\MineTune`。
+- 静默安装继续在 `customInit` 中校验同一规则，`/D=` 可指定目录；失败以非零错误码退出。
+- 安装器和卸载器都会先按安装目录关闭运行中的 MineTune；静默安装同样执行。
 - 品牌资源保持为 `build/installerHeader.bmp`、`build/installerSidebar.bmp`、`build/uninstallerSidebar.bmp` 与 `build/icon.ico`。
 
 ### 为什么不再自绘页面
 
-当前 NSIS 模板的 `nsDialogs::Create 1018` 页面实际可用高度极小（高 DPI 下内容会被裁切），按 300×150 对话框单位排版的欢迎页、目录页和卸载勾选页都会出现文字重叠或控件不可见。除非更换安装器技术栈，否则不要恢复自绘控件页面。
+当前 NSIS 模板的 `nsDialogs::Create 1018` 页面实际可用高度极小（高 DPI 下内容会被裁切），按 300×150 对话框单位排版的欢迎页、目录页和卸载勾选页都会出现文字重叠或控件不可见。除非更换安装器技术栈，否则不要恢复自绘欢迎/目录/卸载页。
+
+## 移动安装目录
+
+1. 先完全退出 MineTune（包括托盘和桌面歌词），再移动整个安装文件夹；运行中的 exe/dll 会被锁定。
+2. 把整个 `MineTune` 文件夹移动到新位置，从新位置运行一次 `MineTune.exe`。
+3. 应用启动时 `ensureInstallRegistryEntry()` 会用当前路径修复：
+   - `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}` 的安装位置、卸载命令、图标等；
+   - `HKCU\Software\{GUID}` 与 `HKCU\Software\MineTune` 的安装位置；
+   - 已存在的桌面、开始菜单和任务栏固定快捷方式（`MineTune.lnk`）。
+
+移动后、启动新位置之前，旧快捷方式仍可能指向旧路径（Windows `.lnk` 保存绝对路径）；这是当前已接受的限制。卸载器按 `.minetune-install-root` 标记确认目录归属，因此移动或改名后的独立 MineTune 文件夹仍可卸载；用安装器升级时仍建议保留 `MineTune` 文件夹名。
 
 ## 卸载与安全边界
 
@@ -25,4 +40,5 @@
 ## 发布前验证
 
 - 改安装器或卸载器后运行 `npm run build:win` 与 `npm run check:installer`（全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查）。
-- 交互界面发版前手动打开一次安装包，确认系统标准页面显示正常；不要为了增加自定义文案/图标恢复自绘页面。
+- 交互界面发版前手动打开一次安装包，确认标准目录页正常显示；不要为了增加自定义文案/图标恢复自绘页面。
+- 移动目录后从新位置启动一次，检查快捷方式、卸载项和安装登记是否都指向新路径。

@@ -5168,10 +5168,59 @@ function registryAddValue(key, name, type, value) {
   });
 }
 
-// Repairs the uninstall entry after a user moves the installed folder. The
-// installer writes these keys on a normal install; this makes a moved install
-// self-heal the next time the app starts, so Windows/HiBit and the bundled
-// uninstaller find the real directory again.
+function repairExistingAppShortcut(shortcutPath, exeFile, installDir) {
+  try {
+    if (!fs.existsSync(shortcutPath) || !shell || !shell.readShortcutLink || !shell.writeShortcutLink) return false;
+    let existing = null;
+    try {
+      existing = shell.readShortcutLink(shortcutPath);
+    } catch (_) {}
+    if (existing && existing.target) {
+      const oldTarget = path.resolve(existing.target);
+      const newTarget = path.resolve(exeFile);
+      if (process.platform === 'win32' ? oldTarget.toLowerCase() === newTarget.toLowerCase() : oldTarget === newTarget) {
+        return false;
+      }
+    }
+    const shortcut = {
+      target: exeFile,
+      args: existing && typeof existing.args === 'string' ? existing.args : '',
+      cwd: installDir,
+      description: existing && existing.description ? existing.description : `${APP_NAME} desktop music player`,
+      icon: fs.existsSync(APP_ICON_ICO) ? APP_ICON_ICO : exeFile,
+      iconIndex: 0,
+      appUserModelId: APP_USER_MODEL_ID,
+    };
+    if (existing && existing.toastActivatorClsid) shortcut.toastActivatorClsid = existing.toastActivatorClsid;
+    shell.writeShortcutLink(shortcutPath, 'replace', shortcut);
+    return true;
+  } catch (error) {
+    console.warn('[InstallRegistry] shortcut repair skipped:', error && error.message || error);
+    return false;
+  }
+}
+
+function repairManagedAppShortcuts(installDir, exeFile) {
+  if (process.platform !== 'win32' || !installDir || !exeFile) return [];
+  const appData = process.env.APPDATA || app.getPath('appData');
+  const programData = process.env.ProgramData || process.env.PROGRAMDATA || 'C:\\ProgramData';
+  const startMenuRoots = [
+    path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+  ];
+  const candidates = [path.join(app.getPath('desktop'), `${APP_NAME}.lnk`)];
+  startMenuRoots.forEach((root) => {
+    candidates.push(path.join(root, `${APP_NAME}.lnk`));
+    candidates.push(path.join(root, APP_NAME, `${APP_NAME}.lnk`));
+  });
+  candidates.push(path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', `${APP_NAME}.lnk`));
+  return candidates.filter((shortcutPath) => repairExistingAppShortcut(shortcutPath, exeFile, installDir));
+}
+
+// Repairs the install/uninstall registration and existing shortcuts after a
+// user moves the installed folder. The installer writes these keys on a normal
+// install; on launch from a new location the moved install updates them so
+// Windows/HiBit and the shortcuts find the new directory again.
 async function ensureInstallRegistryEntry() {
   if (process.platform !== 'win32' || !app.isPackaged) return;
   if (process.env.MINETUNE_DISABLE_INSTALL_REGISTRY_SELF_HEAL === '1') return;
@@ -5194,6 +5243,7 @@ async function ensureInstallRegistryEntry() {
   const now = new Date();
   const installDate = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
 
+  await registryAddValue('HKCU\\Software\\' + MINETUNE_UNINSTALL_GUID, 'InstallLocation', 'REG_SZ', installDir);
   await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'InstallLocation', 'REG_SZ', installDir);
   await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'UninstallString', 'REG_SZ', uninstallString);
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayName', 'REG_SZ', 'MineTune ' + version);
@@ -5207,6 +5257,7 @@ async function ensureInstallRegistryEntry() {
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'URLInfoAbout', 'REG_SZ', 'https://github.com/ZLPJKL/MineTune');
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'NoModify', 'REG_DWORD', '1');
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'NoRepair', 'REG_DWORD', '1');
+  repairManagedAppShortcuts(installDir, exeFile);
 }
 
 function showMainWindowSafely(win, reason) {

@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.8**（Tag `v1.3.8`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.8 Release 资产：`MineTune-1.3.8-Setup.exe`、`MineTune-1.3.8-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.9**（Tag `v1.3.9`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.9 Release 资产：`MineTune-1.3.9-Setup.exe`、`MineTune-1.3.9-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -79,7 +79,14 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
 - **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA` 和独立用户目录，结束后恢复真实安装的注册表、快捷方式与缓存。
-- **安装界面只使用系统标准页面**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），任何按对话框单位排版的布局都会被裁掉。现在安装器直接进入标准进度页/完成页，卸载器使用标准欢迎页；安装目录不再提供界面改写，默认按 D–Z 顺序选第一个存在的盘，没有则回退到 `%LOCALAPPDATA%\Programs\MineTune`，不再自绘控件坐标。
+- **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → D–Z 第一个可用盘 → `%LOCALAPPDATA%\Programs\MineTune`。
+
+## 移动安装目录
+
+- 先完全退出 MineTune（包括托盘和桌面歌词），再移动整个安装文件夹；运行中的 exe/dll 会被锁定。
+- 从新位置运行一次 `MineTune.exe` 后，`ensureInstallRegistryEntry()` 会按当前可执行文件路径更新：`HKCU\Software\{GUID}`、`HKCU\Software\MineTune` 与卸载项（`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{GUID}`）的安装位置/卸载命令，以及已存在的桌面、开始菜单和任务栏固定快捷方式。
+- 移动后、启动新位置之前，旧快捷方式仍可能指向旧路径；Windows `.lnk` 是绝对路径。
+- 卸载器按 `.minetune-install-root` 标记确认目录归属，因此移动或改名后的独立 MineTune 文件夹仍可卸载；用安装器升级时仍建议保留 `MineTune` 文件夹名。
 
 ## 本次整理记录
 
