@@ -2,7 +2,7 @@
 
 本仓库是 **Mineradio** 的非官方二创版本，上游已停更、作者公开源码供二创。以下是接手开发时需要知道的运行方式、设计决策与本次整理记录。原作者与项目地址见 [DISCLAIMER.md](../DISCLAIMER.md)。
 
-> 源码文件夹在桌面的 `ZZZ\MineTune`；已安装的运行目录在 `%LOCALAPPDATA%\Programs\MineTune`，桌面与开始菜单的快捷方式都指向后者。
+> 源码文件夹在桌面的 `ZZZ\MineTune`；实际运行目录由安装器记录在注册表与 `.minetune-install-root` 标记中（默认优先 D–Z 盘，均不可用时回退 `%LOCALAPPDATA%\Programs\MineTune`）。桌面与开始菜单快捷方式指向该实际目录。
 
 ## 桌面歌词冻结约定（用户明确要求）
 
@@ -36,7 +36,7 @@
 | `npm run build:win:portable` | 生成便携版到 `dist/` |
 | `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/` |
 
-注意：如果当前终端设置了 `ELECTRON_RUN_AS_NODE=1`，Electron 会退化成纯 Node，`npm run check:full` 与打包后的冒烟会失败。运行前先清除该变量：
+注意：如果当前终端设置了 `ELECTRON_RUN_AS_NODE=1`，Electron 会退化成纯 Node。`npm run check:full` 与 `npm run test:e2e` 会为子进程清除该变量，但直接运行 `check:lyrics-hit`、打包后的手工冒烟或其它需要真实 Electron 主进程的命令前，仍应先清除：
 
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = $null
@@ -66,7 +66,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版只查询本仓库 Release，更新按钮只跳转浏览器。
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
-- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。
+- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。为可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）功能，`script-src` 额外允许锁定版本的 jsDelivr 并允许 `'wasm-unsafe-eval'`；不要进一步扩大到任意来源或 `'unsafe-eval'`。
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
 - **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
 - **完整桌面模式的退出入口**：Esc 由主进程负责——桌面模式激活时注册全局 `Escape`，并用焦点窗口的 `before-input-event` 兜底；退出后必须注销，否则会一直抢占系统的 Esc。桌面控制器里另有可见的"退出桌面模式"按钮，与热键、fx 面板共用 `setWallpaperModeFromUi(false)`；渲染层不要再重复接管 Esc。
@@ -76,7 +76,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **桌面歌词高度滑杆的两端**：歌词窗口比文字高（上方要留提示药丸和入场动画的空间），文字在窗口内垂直居中。如果要求窗口整体留在屏幕内，"高度"滑杆在顶端/底端就会有一段拖了没反应的死区。因此 `constrainDesktopLyricsBounds()` 对桌面歌词开放 `verticalSlack`（允许窗口上下各探出半个窗口高），让文字中心真正能到达 0.08～0.92 的屏幕高度；拖动保存的位置同样按这个规则校验。
 - **后台内存压缩跳过正在显示的部分**：自动压缩（后台每 5 秒的 keepalive、进入后台时的自动触发）会跳过当前可见窗口的渲染进程（桌面歌词、壁纸等）和音频服务，避免它们被清出工作集后又立刻重载；GPU 进程、主进程、最小化的主窗口渲染进程以及网络/视频采集等其余 Utility 服务仍参与自动压缩，以控制总内存。手动"压缩内存"仍然处理全部进程。
 - **QA 实例必须独占 Chromium sessionData**：两个 Electron 实例共用同一个 `sessionData`（默认 `D:\MineTuneCache\chromium\MineTune`）时 profile 会被锁住，浏览器级服务（媒体会话/SMTC）会静默失效，表现为"页内一切正常但 Windows 看不到会话"。用 `MINETUNE_STARTUP_QA_USER_DATA` + `MINETUNE_STARTUP_QA_VISIBLE` + `MINETUNE_STARTUP_QA_CACHE_ROOT` 起独立实例再验证。
-- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时最多重试 6 次，仍失败时把入口文件放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。`un.MineTuneHasLeftovers` 的结果直接写在 `$0`，调用方不要再 `Pop $0`，否则会误判删除成功。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
+- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时最多重试 6 次，仍失败时把入口文件放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。`un.MineTuneHasLeftovers` 的结果直接写在 `$0`，调用方不要再 `Pop $0`，否则会误判删除成功。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。用户自定义缓存根目录时，应用会在根目录写入带 `appId=<当前应用 ID>` 的 `.minetune-cache-root`，并且只对本次由应用新建的 `lyrics`、`chromium`、`beatmaps`、`native-helper-temp` 写入 `.minetune-cache-dir` 目录所有权标记。卸载器会读取配置、校验根标记的 appId，并只删除带目录标记的缓存目录；用户选择根目录时已经存在的同名文件夹，以及旧版本升级前留下的无标记缓存目录，都不会被递归删除。内测版的 AppData 目录和标记应用 ID 与正式版互相独立。
+- **正式包启用 asar**：`app.asar` 减少安装文件数，主进程通过 Node/Electron 的 fs 读取源码与静态资源。应用的 PowerShell 原生 helper 本来就写入临时目录或以 `-Command` 运行，不依赖从 asar 路径直接 `exec` 可执行文件；新增随包原生可执行文件或脚本时，必须改为临时目录执行或配置 `asarUnpack`。
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
 - **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中同路径覆盖 → 运行中换目录覆盖并清理旧目录 → 移动/改名后自愈并重装清理 → 不带 `/D` 复用已有安装目录 → 运行中卸载 → 目录/快捷方式/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA`、独立用户目录和缓存备份，结束后恢复真实安装的注册表、快捷方式与缓存。验证旧版本升级可用 `-PreviousSetup <旧版 Setup>`。
 - **NSIS 路径检测的寄存器陷阱**：安装器的路径辅助函数（Trim/Normalize/Adopted）会改写 `$1`–`$4`。`MineTuneOldInstallPathNeedsQuarantine` 和 `MineTuneExistingInstallPathCanBeAdopted` 必须把中间值放进专用 `Var` 或栈里，不能直接依赖调用方的临时寄存器；否则旧安装会被统统判成“不安全”，导致旧卸载器被跳过、旧目录残留，默认目录也无法复用已有安装。
@@ -135,6 +136,6 @@ $env:ELECTRON_RUN_AS_NODE = $null
 ## CI 与发布自动化
 
 
-- `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。
+- `.github/workflows/release.yml`：推送 `v*` tag 时校验 tag 与 `package.json` 版本一致，在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`，然后构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。`check:lyrics-hit` 与安装生命周期 QA 仍在发版前本地执行。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
-- 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。
+- 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。设置 `MINETUNE_E2E_EXECUTABLE=dist\win-unpacked\MineTune.exe` 后，同一套断言会针对打包后的可执行文件再跑一遍，用于验证 asar 内的资源读取与模块加载。

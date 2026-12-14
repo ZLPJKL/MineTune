@@ -313,6 +313,19 @@ async function startLocalBeatAnalysis(mode) {
     closeGsapModal(document.getElementById('local-beat-modal'));
     return;
   }
+  var knownDuration = audio && isFinite(audio.duration) && audio.duration > 0
+    ? audio.duration
+    : (Number(song.duration) || 0);
+  if (knownDuration > 0) {
+    if (mode === 'mr' && knownDuration > BEAT_ANALYSIS_MR_MAX_DURATION_SEC) {
+      setLocalBeatStatus('当前音频超过 MR 分析上限（10 分钟），请改用 DJ 模式', 'warn');
+      return;
+    }
+    if (mode === 'dj' && knownDuration > BEAT_ANALYSIS_DJ_MAX_DURATION_SEC) {
+      setLocalBeatStatus('当前音频超过本地 DJ 分析上限（20 分钟）', 'warn');
+      return;
+    }
+  }
   localBeatAnalysis.active = true;
   localBeatAnalysis.mode = mode;
   localBeatAnalysis.token++;
@@ -361,4 +374,3 @@ async function startLocalBeatAnalysis(mode) {
     showToast('本地节奏分析失败');
   }
 }
-

@@ -448,7 +448,7 @@ function songSourceTagHtml(song, opts) {
   }
   return '<span class="tag-source ' + key + '">' + label + '</span>';
 }
-var controlSourceSwitcherState = { open: false, loading: false, requestId: 0, anchor: null };
+var controlSourceSwitcherState = { open: false, loading: false, requestId: 0, switchAttempt: 0, anchor: null };
 function controlSourceProviders() {
   return [
     { key: 'netease', label: 'NE', title: '网易云' },
@@ -628,6 +628,8 @@ async function switchCurrentSongSource(provider) {
     return;
   }
   var requestId = ++controlSourceSwitcherState.requestId;
+  var switchAttempt = ++controlSourceSwitcherState.switchAttempt;
+  var targetIndex = currentIdx;
   controlSourceSwitcherState.loading = true;
   renderControlSourceSwitcher(controlSourceSwitcherState.matches || {});
   try {
@@ -640,7 +642,9 @@ async function switchCurrentSongSource(provider) {
       issue = lookup && lookup.issue ? lookup.issue : issue;
       if (controlSourceSwitcherState.matches) controlSourceSwitcherState.matches[provider] = lookup || { song: null, issue: issue || 'no_source' };
     }
-    if (requestId !== controlSourceSwitcherState.requestId) return;
+    if (requestId !== controlSourceSwitcherState.requestId
+        || currentIdx !== targetIndex
+        || playQueue[targetIndex] !== song) return;
     if (!match) {
       showSourceFallbackNotice('未找到可切换音源', controlSourceProviderTitle(provider) + ' 暂时没有匹配到同名同歌手版本。');
       showSourceFallbackNotice('该平台无正版音源', controlSourceProviderTitle(provider) + ': ' + controlSourceIssueLabel(issue));
@@ -650,28 +654,35 @@ async function switchCurrentSongSource(provider) {
     }
     match.manualSourceSwitchFrom = currentProvider;
     match.manualSourceSwitchAt = Date.now();
-    playQueue[currentIdx] = hydrateCustomCover(match);
+    playQueue[targetIndex] = hydrateCustomCover(match);
     closeControlSourceSwitcher();
     safeRenderQueuePanel('manual-source-switch', { scrollCurrent: miniQueueOpen });
-    updateControlTrackInfo(playQueue[currentIdx]);
+    updateControlTrackInfo(playQueue[targetIndex]);
     showSourceFallbackNotice('正在切换音源', (song.name || '当前歌曲') + ' -> ' + controlSourceProviderTitle(provider));
-    await playQueueAt(currentIdx, {
+    var switched = await playQueueAt(targetIndex, {
       manual: true,
       resumeAt: currentResumeSeconds(0),
       preserveHomeState: true,
-      sourceSwitch: true
+      sourceSwitch: true,
+      suppressPlayFailureNotice: true
     });
+    if (switched === false) throw new Error('SOURCE_SWITCH_PLAYBACK_FAILED');
   } catch (err) {
     console.warn('[SourceSwitch]', provider, err);
-    if (currentIdx >= 0 && currentIdx < playQueue.length) {
-      playQueue[currentIdx] = hydrateCustomCover(previousSong);
+    if (switchAttempt === controlSourceSwitcherState.switchAttempt
+        && match
+        && currentIdx === targetIndex
+        && playQueue[targetIndex] === match) {
+      playQueue[targetIndex] = hydrateCustomCover(previousSong);
       safeRenderQueuePanel('manual-source-switch-restore', { scrollCurrent: miniQueueOpen });
-      updateControlTrackInfo(playQueue[currentIdx]);
+      updateControlTrackInfo(playQueue[targetIndex]);
+      showSourceFallbackNotice('音源切换失败', '已保留当前播放队列，请稍后再试。');
     }
-    showSourceFallbackNotice('音源切换失败', '已保留当前播放队列，请稍后再试。');
   } finally {
-    controlSourceSwitcherState.loading = false;
-    forcePlaybackControlsInteractive();
+    if (requestId === controlSourceSwitcherState.requestId) {
+      controlSourceSwitcherState.loading = false;
+      forcePlaybackControlsInteractive();
+    }
   }
 }
 document.addEventListener('click', function (e) {

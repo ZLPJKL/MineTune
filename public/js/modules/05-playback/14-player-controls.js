@@ -663,14 +663,69 @@ function shuffleQueue() {
   reorderQueueForShufflePlaybackOrder(currentIdx, { reason: 'shuffle-queue' });
   showToast('队列已随机');
 }
+function resetPlaybackForEmptyQueue(reason) {
+  if (typeof trackSwitchToken !== 'undefined') trackSwitchToken += 1;
+  if (typeof beatMapToken !== 'undefined') beatMapToken += 1;
+  if (typeof djBeatMapToken !== 'undefined') djBeatMapToken += 1;
+  if (typeof cancelBeatAnalysisTimer === 'function') cancelBeatAnalysisTimer();
+  if (typeof cancelBeatPrefetchTimer === 'function') cancelBeatPrefetchTimer();
+  if (typeof cancelDjBeatAnalysisTimer === 'function') cancelDjBeatAnalysisTimer();
+  if (
+    typeof localBeatAnalysis !== 'undefined'
+    && localBeatAnalysis
+    && localBeatAnalysis.active
+    && typeof cancelLocalBeatAnalysis === 'function'
+  ) {
+    cancelLocalBeatAnalysis();
+  }
+  if (typeof resetCuefieldAutoMix === 'function') {
+    try { resetCuefieldAutoMix(reason || 'queue-clear'); } catch (_) { }
+  }
+  if (typeof clearProgressPreviewHold === 'function') clearProgressPreviewHold();
+  if (typeof pauseCurrentAudioForTrackSwitch === 'function') pauseCurrentAudioForTrackSwitch();
+  if (audio) {
+    try { audio.pause(); } catch (_) { }
+    try { audio.removeAttribute('src'); } catch (_) { }
+    try { audio.load(); } catch (_) { }
+    try { delete audio.__minetuneQueueItemKey; } catch (_) { }
+    try { delete audio.__minetuneTrackSwitchToken; } catch (_) { }
+  }
+  if (typeof currentBeatMap !== 'undefined') currentBeatMap = null;
+  if (typeof beatMapNextIdx !== 'undefined') beatMapNextIdx = 0;
+  if (typeof resetDjBeatMapState === 'function') resetDjBeatMapState();
+  if (typeof setDjModeActive === 'function') setDjModeActive(false);
+  if (typeof resetBeatCameraSync === 'function') resetBeatCameraSync(0);
+  if (typeof resetAudioVisualState === 'function') resetAudioVisualState();
+  if (typeof resetLyricsForTrackSwitch === 'function') resetLyricsForTrackSwitch();
+  playing = false;
+  if (typeof setPlayIcon === 'function') setPlayIcon(false);
+  if (typeof hideLoading === 'function') hideLoading();
+  if (typeof updateControlTrackInfo === 'function') updateControlTrackInfo(null);
+  var titleEl = document.getElementById('thumb-title');
+  var artistEl = document.getElementById('thumb-artist');
+  if (titleEl) titleEl.textContent = '';
+  if (artistEl) artistEl.textContent = '';
+  var thumbWrap = document.getElementById('thumb-wrap');
+  if (thumbWrap) thumbWrap.classList.remove('visible');
+  if (typeof setProgressVisual === 'function') setProgressVisual(0);
+  var timeDisplay = document.getElementById('time-display');
+  if (timeDisplay) timeDisplay.textContent = '0:00 / 0:00';
+  if (typeof syncMediaSessionMetadata === 'function') syncMediaSessionMetadata(null);
+  if (typeof syncMediaSessionPlaybackState === 'function') syncMediaSessionPlaybackState(false);
+  if (typeof updateCustomCoverButton === 'function') updateCustomCoverButton();
+  if (typeof updateCustomLyricControls === 'function') updateCustomLyricControls();
+  if (typeof forcePlaybackControlsInteractive === 'function') forcePlaybackControlsInteractive();
+}
 function clearQueue() {
   if (typeof cancelPlaylistQueueHydration === 'function') cancelPlaylistQueueHydration('clear-queue');
+  if (typeof invalidatePlaylistQueueLoadRequests === 'function') invalidatePlaylistQueueLoadRequests('clear-queue');
   playQueue = []; currentIdx = -1;
   currentLocalSong = null;
   startupRestoreHomePending = false;
   pendingPlaybackResumeAt = 0;
   restoredLastPlaybackSnapshot = null;
   try { localStorage.removeItem(LAST_PLAYBACK_STORE_KEY); } catch (e) { }
+  resetPlaybackForEmptyQueue('clear-queue');
   safeRenderQueuePanel('clear-queue');
   safeShelfRebuild('clear-queue');
   updateCustomCoverButton();
@@ -678,8 +733,23 @@ function clearQueue() {
   updateEmptyHomeVisibility({ forceLoad: false });
 }
 function removeFromQueue(idx) {
-  if (idx < 0 || idx >= playQueue.length) return;
+  idx = Math.round(Number(idx));
+  if (!isFinite(idx) || idx < 0 || idx >= playQueue.length) return;
+  var wasCurrent = idx === currentIdx;
   playQueue.splice(idx, 1);
+  if (typeof pruneSessionLocalAudioObjectUrls === 'function') pruneSessionLocalAudioObjectUrls();
+  if (!playQueue.length) {
+    clearQueue();
+    return;
+  }
+  if (wasCurrent) {
+    currentIdx = Math.min(idx, playQueue.length - 1);
+    var advanceOpts = { manual: true, suppressPlayFailureNotice: true };
+    if (playMode === 'shuffle') advanceOpts.skipShuffleOrder = true;
+    Promise.resolve(playQueueAt(currentIdx, advanceOpts)).finally(forcePlaybackControlsInteractive);
+    return;
+  }
+  if (idx < currentIdx) currentIdx -= 1;
   if (currentIdx >= playQueue.length) currentIdx = playQueue.length - 1;
   safeRenderQueuePanel('remove-queue-item');
   safeShelfRebuild('remove-queue-item');

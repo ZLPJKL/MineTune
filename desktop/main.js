@@ -338,12 +338,48 @@ function writeCacheSettings(settings) {
 
 function ensureCacheDirectories(settings) {
   const normalized = normalizeCacheSettings(settings);
+  const rootMarkerPath = (rootPath) => path.join(rootPath, '.minetune-cache-root');
+  const cacheDirMarkerPath = (dirPath) => path.join(dirPath, '.minetune-cache-dir');
+  const prepareCacheRoot = (rootPath) => {
+    fs.mkdirSync(rootPath, { recursive: true });
+    const markerPath = rootMarkerPath(rootPath);
+    let existing = '';
+    try {
+      existing = fs.readFileSync(markerPath, 'utf8');
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') {
+        console.warn('[CacheSettings] cache root marker read failed:', error.message);
+        return false;
+      }
+    }
+    if (existing.trim()) return existing.trim() === 'appId=' + APP_USER_MODEL_ID;
+    try {
+      fs.writeFileSync(markerPath, 'appId=' + APP_USER_MODEL_ID + '\n', 'utf8');
+      return true;
+    } catch (error) {
+      console.warn('[CacheSettings] cache root marker write failed:', error.message);
+      return false;
+    }
+  };
+  const ensureCacheDir = (dirPath, rootOwned) => {
+    const existed = fs.existsSync(dirPath);
+    fs.mkdirSync(dirPath, { recursive: true });
+    // Never claim a pre-existing directory. Older versions only stamped the
+    // root, so their cache directories stay unowned and are left on uninstall.
+    if (!rootOwned || existed) return;
+    try {
+      fs.writeFileSync(cacheDirMarkerPath(dirPath), 'appId=' + APP_USER_MODEL_ID + '\n', 'utf8');
+    } catch (error) {
+      console.warn('[CacheSettings] cache directory marker write failed:', error.message);
+    }
+  };
   try {
-    fs.mkdirSync(normalized.lyricsPath, { recursive: true });
-    fs.mkdirSync(normalized.chromiumPath, { recursive: true });
+    const rootOwned = prepareCacheRoot(normalized.rootPath);
+    ensureCacheDir(normalized.lyricsPath, rootOwned);
+    ensureCacheDir(normalized.chromiumPath, rootOwned);
     fs.mkdirSync(chromiumSessionDataPath(normalized), { recursive: true });
-    fs.mkdirSync(normalized.beatmapsPath, { recursive: true });
-    fs.mkdirSync(normalized.nativePath, { recursive: true });
+    ensureCacheDir(normalized.beatmapsPath, rootOwned);
+    ensureCacheDir(normalized.nativePath, rootOwned);
     return normalized;
   } catch (error) {
     // A removed, sleeping, or temporarily inaccessible custom drive must not
@@ -351,11 +387,12 @@ function ensureCacheDirectories(settings) {
     // saved preference intact and use a stable per-run fallback under userData.
     const fallback = normalizeCacheSettings({ rootPath: path.join(STABLE_USER_DATA_PATH, 'cache-fallback') });
     console.warn('[CacheSettings] cache root unavailable, using startup fallback:', error.message);
-    fs.mkdirSync(fallback.lyricsPath, { recursive: true });
-    fs.mkdirSync(fallback.chromiumPath, { recursive: true });
+    const rootOwned = prepareCacheRoot(fallback.rootPath);
+    ensureCacheDir(fallback.lyricsPath, rootOwned);
+    ensureCacheDir(fallback.chromiumPath, rootOwned);
     fs.mkdirSync(chromiumSessionDataPath(fallback), { recursive: true });
-    fs.mkdirSync(fallback.beatmapsPath, { recursive: true });
-    fs.mkdirSync(fallback.nativePath, { recursive: true });
+    ensureCacheDir(fallback.beatmapsPath, rootOwned);
+    ensureCacheDir(fallback.nativePath, rootOwned);
     return fallback;
   }
 }
@@ -777,6 +814,24 @@ function isTrustedMainWindowIpc(event) {
   } catch (_) {
     return false;
   }
+}
+
+function isTrustedDesktopLyricsIpc(event) {
+  try {
+    if (!event || !event.sender || !desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return false;
+    if (event.sender !== desktopLyricsWindow.webContents || event.sender.isDestroyed()) return false;
+    if (event.senderFrame && event.senderFrame.parent) return false;
+    const sourceUrl = event.senderFrame && event.senderFrame.url || event.sender.getURL();
+    if (!isLocalAppUrl(sourceUrl)) return false;
+    const pathname = path.posix.normalize(new URL(sourceUrl).pathname || '/');
+    return pathname === '/desktop-lyrics.html';
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTrustedDesktopLyricsOrMainWindowIpc(event) {
+  return isTrustedMainWindowIpc(event) || isTrustedDesktopLyricsIpc(event);
 }
 
 function clearGestureCameraPermissionGrant() {
@@ -1663,6 +1718,34 @@ function scheduleWallpaperEngineHostBoundsRestart(win, reason = 'bounds-changed'
   }, 260);
 }
 
+function configureLoginPartitionPermissions(ses) {
+  if (!ses || ses._minetuneLoginPermissionsConfigured) return;
+  ses._minetuneLoginPermissionsConfigured = true;
+  ses.setPermissionCheckHandler(() => false);
+  ses.setPermissionRequestHandler((_webContents, _permission, callback) => {
+    callback(false);
+  });
+  if (typeof ses.setDisplayMediaRequestHandler === 'function') {
+    ses.setDisplayMediaRequestHandler((_request, callback) => {
+      callback({});
+    });
+  }
+}
+
+function isTrustedNeteaseLoginUrl(targetUrl) {
+  try {
+    const parsed = new URL(String(targetUrl || ''));
+    if (parsed.protocol !== 'https:') return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return hostname === '163.com'
+      || hostname.endsWith('.163.com')
+      || hostname === 'netease.com'
+      || hostname.endsWith('.netease.com');
+  } catch (_) {
+    return false;
+  }
+}
+
 function configureLocalAppPermissions() {
   const ses = session.defaultSession;
   if (!ses || ses._minetunePermissionsConfigured) return;
@@ -1817,7 +1900,8 @@ function unregisterMediaKeyShortcuts() {
 // Windows hands hardware media keys to the active System Media Transport
 // Controls session. Once the page publishes a real media session, keeping the
 // global shortcuts would keep stealing those keys from every other player.
-ipcMain.handle('minetune-media-session-support', async (_event, supported) => {
+ipcMain.handle('minetune-media-session-support', async (event, supported) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     if (supported === true) unregisterMediaKeyShortcuts();
     else registerMediaKeyShortcuts();
@@ -2636,6 +2720,7 @@ async function readNeteaseLoginCookieHeader(cookieSession) {
 
 async function openNeteaseMusicLoginWindow(owner) {
   const cookieSession = session.fromPartition(NETEASE_LOGIN_PARTITION);
+  configureLoginPartitionPermissions(cookieSession);
   const initialCookie = await readNeteaseLoginCookieHeader(cookieSession);
   if (neteaseCookieHasLogin(initialCookie)) return { ok: true, cookie: initialCookie, reused: true };
 
@@ -2685,7 +2770,7 @@ async function openNeteaseMusicLoginWindow(owner) {
     };
 
     loginWindow.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:\/\/([^/]+\.)?(163|music\.163|netease)\.com/i.test(url)) {
+      if (isTrustedNeteaseLoginUrl(url)) {
         loginWindow.loadURL(url).catch((e) => console.warn('Netease login popup navigation failed:', e.message));
       } else if (/^https?:\/\//i.test(url)) {
         shell.openExternal(url).catch(() => {});
@@ -2738,6 +2823,7 @@ async function openNeteaseMusicLoginWindow(owner) {
 async function openQQMusicLoginWindow(owner, options) {
   options = options || {};
   const cookieSession = session.fromPartition(QQ_LOGIN_PARTITION);
+  configureLoginPartitionPermissions(cookieSession);
   const initialCookie = await readQQLoginCookieHeader(cookieSession);
   if (qqCookieHasPlaybackLogin(initialCookie)) {
     return { ok: true, cookie: initialCookie, reused: true, recovered: !!options.forceReauth };
@@ -2978,7 +3064,14 @@ async function clearNeteaseMusicLoginSession() {
 
 async function clearQishuiMusicLoginSession() {
   const qishuiQrLogin = require('../qishui-qr-login');
-  await qishuiQrLogin.clear();
+  let qrWarning = '';
+  try {
+    await qishuiQrLogin.clear();
+  } catch (error) {
+    qrWarning = error && (error.code || error.message) || 'QISHUI_QR_SESSION_CLEAR_FAILED';
+    console.warn('[QishuiQrLogin] session clear failed:', qrWarning);
+  }
+  let fileError = '';
   for (const filePath of [process.env.QISHUI_COOKIE_FILE, process.env.QISHUI_TOKEN_FILE]) {
     if (!filePath) continue;
     try {
@@ -2986,10 +3079,22 @@ async function clearQishuiMusicLoginSession() {
       fs.writeFileSync(filePath, '', 'utf8');
     } catch (error) {
       console.warn('[QishuiQrLogin] credential file clear failed:', error && error.message || error);
-      throw error;
+      if (!fileError) fileError = error && (error.code || error.message) || 'QISHUI_CREDENTIAL_CLEAR_FAILED';
     }
   }
-  return { ok: true };
+  if (fileError) {
+    return {
+      ok: false,
+      error: fileError,
+      qrSessionCleared: !qrWarning,
+      ...(qrWarning ? { warning: qrWarning } : {}),
+    };
+  }
+  return {
+    ok: true,
+    qrSessionCleared: !qrWarning,
+    ...(qrWarning ? { warning: qrWarning } : {}),
+  };
 }
 
 function base64Url(buffer) {
@@ -3676,7 +3781,10 @@ function closeDesktopLyricsWindow() {
 
 function nativeWindowHandleDecimal(win) {
   const handle = win.getNativeWindowHandle();
-  if (process.arch === 'x64') return handle.readBigUInt64LE(0).toString();
+  if (!Buffer.isBuffer(handle) || handle.length < 4) throw new Error('NATIVE_WINDOW_HANDLE_INVALID');
+  if (handle.length >= 8 && (process.arch === 'x64' || process.arch === 'arm64')) {
+    return handle.readBigUInt64LE(0).toString();
+  }
   return String(handle.readUInt32LE(0));
 }
 
@@ -3799,6 +3907,7 @@ function closeOverlayWindows(reason = 'overlay-close') {
 }
 
 ipcMain.handle('desktop-window-minimize', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (win === mainWindow && fullDesktopModeRuntime.getStatus('window-minimize').enabled === true) {
     return setFullDesktopModeInteractive(false, 'window-minimize');
@@ -3809,6 +3918,7 @@ ipcMain.handle('desktop-window-minimize', async (event) => {
 });
 
 ipcMain.handle('desktop-window-restore', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (!win || win.isDestroyed()) return null;
   if (win === mainWindow) clearMainWindowMinimizeIntent(win);
@@ -3825,6 +3935,7 @@ ipcMain.handle('desktop-window-restore', async (event) => {
 });
 
 ipcMain.handle('desktop-window-toggle-maximize', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (win === mainWindow && fullDesktopModeRuntime.getStatus('window-toggle-maximize').enabled === true) {
     return getWindowState(win);
@@ -3834,6 +3945,7 @@ ipcMain.handle('desktop-window-toggle-maximize', (event) => {
 });
 
 ipcMain.handle('desktop-window-toggle-fullscreen', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (win === mainWindow && fullDesktopModeRuntime.getStatus('window-toggle-fullscreen').enabled === true) {
     return getWindowState(win);
@@ -3843,6 +3955,7 @@ ipcMain.handle('desktop-window-toggle-fullscreen', (event) => {
 });
 
 ipcMain.handle('desktop-window-exit-fullscreen-windowed', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (win === mainWindow && fullDesktopModeRuntime.getStatus('window-exit-fullscreen').enabled === true) {
     return getWindowState(win);
@@ -3852,6 +3965,7 @@ ipcMain.handle('desktop-window-exit-fullscreen-windowed', (event) => {
 });
 
 ipcMain.handle('desktop-window-get-state', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return getWindowState(getSenderWindow(event));
 });
 
@@ -3930,11 +4044,13 @@ ipcMain.on('minetune-full-desktop-pointer-route', (event, payload = {}) => {
   }, 'renderer-pointer-route');
 });
 
-ipcMain.handle('minetune-get-gpu-diagnostics', () => {
+ipcMain.handle('minetune-get-gpu-diagnostics', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return getGpuDiagnostics();
 });
 
-ipcMain.handle('minetune-memory-get-snapshot', async () => {
+ipcMain.handle('minetune-memory-get-snapshot', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     return {
       ok: true,
@@ -3952,7 +4068,8 @@ ipcMain.handle('minetune-memory-get-snapshot', async () => {
   }
 });
 
-ipcMain.handle('minetune-memory-configure-auto', async (_event, payload = {}) => {
+ipcMain.handle('minetune-memory-configure-auto', async (event, payload = {}) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   memoryAutoState = normalizeMemoryAutoState(payload);
   syncMemoryAutoTimer();
   if (memoryAutoState.enabled && payload.runNow === true && !isMainWindowForegroundVisible()) {
@@ -3966,11 +4083,13 @@ ipcMain.handle('minetune-memory-configure-auto', async (_event, payload = {}) =>
   };
 });
 
-ipcMain.handle('minetune-memory-trim-app', async (_event, payload = {}) => {
+ipcMain.handle('minetune-memory-trim-app', async (event, payload = {}) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return trimAppMemoryNow(payload.reason || 'renderer');
 });
 
-ipcMain.handle('minetune-memory-purge-system', async (_event, payload = {}) => {
+ipcMain.handle('minetune-memory-purge-system', async (event, payload = {}) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const mask = systemMemory.normalizeMask(payload && payload.mask);
   const autoElevate = payload && payload.autoElevate === true;
   try {
@@ -4006,7 +4125,8 @@ ipcMain.handle('minetune-memory-purge-system', async (_event, payload = {}) => {
   }
 });
 
-ipcMain.handle('minetune-cache-get-settings', async () => {
+ipcMain.handle('minetune-cache-get-settings', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     return await cacheSettingsSnapshot();
   } catch (error) {
@@ -4014,7 +4134,8 @@ ipcMain.handle('minetune-cache-get-settings', async () => {
   }
 });
 
-ipcMain.handle('minetune-cache-choose-directory', async () => {
+ipcMain.handle('minetune-cache-choose-directory', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const result = await dialog.showOpenDialog({
     title: '选择 MineTune 缓存目录',
     defaultPath: cacheSettings.rootPath,
@@ -4024,7 +4145,8 @@ ipcMain.handle('minetune-cache-choose-directory', async () => {
   return { ok: true, canceled: false, rootPath: normalizeCacheRootPath(result.filePaths[0]) };
 });
 
-ipcMain.handle('minetune-cache-set-settings', async (_event, payload = {}) => {
+ipcMain.handle('minetune-cache-set-settings', async (event, payload = {}) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     const nextRoot = normalizeCacheRootPath(payload.rootPath);
     fs.mkdirSync(nextRoot, { recursive: true });
@@ -4557,7 +4679,8 @@ ipcMain.handle('minetune-local-library-import', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('minetune-cache-read-lyric', async (_event, key) => {
+ipcMain.handle('minetune-cache-read-lyric', async (event, key) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, hit: false, error: 'UNTRUSTED_SENDER' };
   try {
     const file = lyricCacheFilePath(key);
     if (!fs.existsSync(file)) return { ok: true, hit: false };
@@ -4572,7 +4695,8 @@ ipcMain.handle('minetune-cache-read-lyric', async (_event, key) => {
   }
 });
 
-ipcMain.handle('minetune-cache-write-lyric', async (_event, key, payload) => {
+ipcMain.handle('minetune-cache-write-lyric', async (event, key, payload) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     if (!key || !payload || typeof payload !== 'object' || Array.isArray(payload)) return { ok: false, error: 'INVALID_LYRIC_CACHE_PAYLOAD' };
     const record = { version: LYRIC_CACHE_VERSION, cachedAt: Date.now(), payload };
@@ -4591,16 +4715,19 @@ ipcMain.handle('minetune-cache-write-lyric', async (_event, key, payload) => {
 });
 
 ipcMain.handle('desktop-window-close', (event, behavior) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   const win = getSenderWindow(event);
   if (behavior) closeBehavior = normalizeCloseBehavior(behavior);
   win?.close();
 });
 
-ipcMain.handle('desktop-window-get-close-behavior', () => {
+ipcMain.handle('desktop-window-get-close-behavior', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return { behavior: closeBehavior };
 });
 
-ipcMain.handle('desktop-window-set-close-behavior', (_event, behavior) => {
+ipcMain.handle('desktop-window-set-close-behavior', (event, behavior) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   closeBehavior = normalizeCloseBehavior(behavior);
   if (closeBehavior === 'tray') createOrUpdateTray();
   else if (fullDesktopModeRuntime.getStatus('close-behavior-changed').enabled !== true) {
@@ -4609,7 +4736,8 @@ ipcMain.handle('desktop-window-set-close-behavior', (_event, behavior) => {
   return { ok: true, behavior: closeBehavior };
 });
 
-ipcMain.handle('minetune-hotkeys-configure-global', (_event, bindings) => {
+ipcMain.handle('minetune-hotkeys-configure-global', (event, bindings) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return configureMineTuneGlobalHotkeys(bindings);
 });
 
@@ -4624,15 +4752,26 @@ function loginCookieExportMeta(provider) {
   return entries[key] || null;
 }
 
-ipcMain.handle('minetune-export-login-cookie', async (_event, provider) => {
+ipcMain.handle('minetune-export-login-cookie', async (event, provider) => {
   try {
+    if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     const meta = loginCookieExportMeta(provider);
     if (!meta) return { ok: false, error: 'UNKNOWN_PROVIDER', message: '未知平台，无法导出登录 cookie' };
-    const source = (meta.files || []).filter(Boolean).find((file) => {
-      try { return fs.existsSync(file) && fs.statSync(file).isFile() && fs.readFileSync(file, 'utf8').trim(); } catch (_) { return false; }
+    let text = '';
+    (meta.files || []).filter(Boolean).some((file) => {
+      try {
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return false;
+        // Cookie files are encrypted at rest (MTENC1:...). Exporting the raw
+        // file produced an unusable ciphertext, so decrypt before writing.
+        const value = String(readSecretFile(file) || '').trim();
+        if (!value) return false;
+        text = value;
+        return true;
+      } catch (_) {
+        return false;
+      }
     });
-    if (!source) return { ok: false, error: 'COOKIE_NOT_FOUND', message: `${meta.label} 当前没有可导出的登录 cookie` };
-    const text = fs.readFileSync(source, 'utf8');
+    if (!text) return { ok: false, error: 'COOKIE_NOT_FOUND', message: `${meta.label} 当前没有可导出的登录 cookie，或登录凭据无法解密` };
     const safeName = String(`${meta.label}_登录cookie.txt`).replace(/[\\/:*?"<>|]+/g, '-');
     const filePath = path.join(app.getPath('desktop'), safeName);
     fs.writeFileSync(filePath, text, 'utf8');
@@ -4644,6 +4783,7 @@ ipcMain.handle('minetune-export-login-cookie', async (_event, provider) => {
 
 ipcMain.handle('minetune-export-json-file', async (event, payload = {}) => {
   try {
+    if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     const owner = getSenderWindow(event);
     const defaultName = String(payload.defaultName || 'minetune-export.json').replace(/[\\/:*?"<>|]+/g, '-');
     const result = await dialog.showSaveDialog(owner, {
@@ -4662,6 +4802,7 @@ ipcMain.handle('minetune-export-json-file', async (event, payload = {}) => {
 
 ipcMain.handle('minetune-import-json-file', async (event) => {
   try {
+    if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     const owner = getSenderWindow(event);
     const result = await dialog.showOpenDialog(owner, {
       title: '导入 MineTune 存档',
@@ -4678,34 +4819,42 @@ ipcMain.handle('minetune-import-json-file', async (event) => {
 });
 
 ipcMain.on('minetune-current-fx-autosave-read-sync', (event) => {
+  if (!isTrustedMainWindowIpc(event)) { event.returnValue = { ok: false, error: 'UNTRUSTED_SENDER' }; return; }
   event.returnValue = { ok: true, payload: readCurrentFxAutosaveFile() };
 });
 
 ipcMain.on('minetune-current-fx-autosave-save-sync', (event, payload) => {
+  if (!isTrustedMainWindowIpc(event)) { event.returnValue = { ok: false, error: 'UNTRUSTED_SENDER' }; return; }
   event.returnValue = writeCurrentFxAutosaveFile(payload || {});
 });
 
-ipcMain.handle('minetune-current-fx-autosave-save', async (_event, payload = {}) => {
+ipcMain.handle('minetune-current-fx-autosave-save', async (event, payload = {}) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return writeCurrentFxAutosaveFile(payload || {});
 });
 
 ipcMain.handle('netease-music-open-login', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return openNeteaseMusicLoginWindow(getSenderWindow(event));
 });
 
-ipcMain.handle('netease-music-clear-login', async () => {
+ipcMain.handle('netease-music-clear-login', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return clearNeteaseMusicLoginSession();
 });
 
 ipcMain.handle('qq-music-open-login', async (event, options) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return openQQMusicLoginWindow(getSenderWindow(event), options || {});
 });
 
-ipcMain.handle('qq-music-clear-login', async () => {
+ipcMain.handle('qq-music-clear-login', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return clearQQMusicLoginSession();
 });
 
-ipcMain.handle('qishui-music-clear-login', async () => {
+ipcMain.handle('qishui-music-clear-login', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   return clearQishuiMusicLoginSession();
 });
 
@@ -4723,18 +4872,22 @@ ipcMain.handle('minetune-open-update-page', async (event, value) => {
   }
 });
 
-ipcMain.handle('minetune-restart-app', async () => {
+ipcMain.handle('minetune-restart-app', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   try {
     app.relaunch();
-    app.exit(0);
+    // Route through the normal quit lifecycle so before-quit can release tray,
+    // shortcuts, full-desktop and wallpaper resources before relaunching.
+    app.quit();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message || 'RESTART_FAILED' };
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-enabled', async (_event, enabled, payload) => {
+ipcMain.handle('minetune-desktop-lyrics-set-enabled', async (event, enabled, payload) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     if (enabled) {
       createDesktopLyricsWindow(payload || {});
       broadcastDesktopLyricsEnabledState(true);
@@ -4747,8 +4900,9 @@ ipcMain.handle('minetune-desktop-lyrics-set-enabled', async (_event, enabled, pa
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-update', async (_event, payload) => {
+ipcMain.handle('minetune-desktop-lyrics-update', async (event, payload) => {
   try {
+    if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     const nextState = { ...desktopLyricsState, ...(payload || {}) };
     if (nextState.enabled) {
       createDesktopLyricsWindow(payload || {});
@@ -4764,15 +4918,17 @@ ipcMain.handle('minetune-desktop-lyrics-update', async (_event, payload) => {
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-dragging', async (_event, dragging) => {
+ipcMain.handle('minetune-desktop-lyrics-set-dragging', async (event, dragging) => {
+  if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
   desktopLyricsDragging = !!dragging;
   if (desktopLyricsDragging) applyDesktopLyricsHostPointerCapture(true);
   else if (desktopLyricsPointerMonitor) tickDesktopLyricsPointerMonitor();
   return { ok: true };
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-pointer-capture', async (_event, active) => {
+ipcMain.handle('minetune-desktop-lyrics-set-pointer-capture', async (event, active) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     // Once the main-process cursor monitor is active it owns the native
     // hit-test.  Renderer hover events must not toggle the whole window and
     // create a feedback loop at the edge of the lyrics.
@@ -4785,8 +4941,9 @@ ipcMain.handle('minetune-desktop-lyrics-set-pointer-capture', async (_event, act
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-hot-bounds', async (_event, bounds) => {
+ipcMain.handle('minetune-desktop-lyrics-set-hot-bounds', async (event, bounds) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     const left = clampNumber(bounds && bounds.left, -2000, 4000, 0);
     const top = clampNumber(bounds && bounds.top, -2000, 4000, 0);
     const right = clampNumber(bounds && bounds.right, left + 1, 6000, left + 1);
@@ -4798,8 +4955,9 @@ ipcMain.handle('minetune-desktop-lyrics-set-hot-bounds', async (_event, bounds) 
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-shape', async (_event, rects) => {
+ipcMain.handle('minetune-desktop-lyrics-set-shape', async (event, rects) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return { ok: false, error: 'NO_WINDOW' };
     if (typeof desktopLyricsWindow.setShape !== 'function') return { ok: false, error: 'SHAPE_UNSUPPORTED' };
     const locked = desktopLyricsState.clickThrough === true;
@@ -4830,8 +4988,9 @@ ipcMain.handle('minetune-desktop-lyrics-set-shape', async (_event, rects) => {
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-set-lock-state', async (_event, locked) => {
+ipcMain.handle('minetune-desktop-lyrics-set-lock-state', async (event, locked) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     desktopLyricsState = { ...desktopLyricsState, clickThrough: !!locked };
     if (desktopLyricsState.clickThrough !== false) desktopLyricsPointerCapture = false;
     applyDesktopLyricsMouseBehavior();
@@ -4842,8 +5001,9 @@ ipcMain.handle('minetune-desktop-lyrics-set-lock-state', async (_event, locked) 
   }
 });
 
-ipcMain.handle('minetune-desktop-lyrics-move-by', async (_event, dx, dy) => {
+ipcMain.handle('minetune-desktop-lyrics-move-by', async (event, dx, dy) => {
   try {
+    if (!isTrustedDesktopLyricsOrMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
     if (!desktopLyricsWindow || desktopLyricsWindow.isDestroyed()) return { ok: false, error: 'NO_DESKTOP_LYRICS_WINDOW' };
     if (desktopLyricsState.clickThrough !== false) return { ok: false, error: 'DESKTOP_LYRICS_LOCKED' };
     const bounds = desktopLyricsWindow.getBounds();
@@ -5676,6 +5836,19 @@ async function createWindowOnce() {
   });
 
   win.webContents.on('before-input-event', (event, input) => {
+    if (app.isPackaged && input.type === 'keyDown') {
+      const key = String(input.key || '').toLowerCase();
+      const code = String(input.code || '');
+      const hasPrimaryModifier = !!(input.control || input.meta) && !input.alt;
+      if (
+        (hasPrimaryModifier && !input.shift && key === 'r')
+        || (hasPrimaryModifier && input.shift && (key === 'i' || code === 'KeyI'))
+        || key === 'f12'
+      ) {
+        event.preventDefault();
+        return;
+      }
+    }
     if (isZoomShortcutInput(input)) {
       event.preventDefault();
       resetMainWindowZoom(win);
@@ -5943,6 +6116,53 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    // Keep native edit shortcuts (copy/paste/undo) available without keeping
+    // Electron's default View menu, whose Reload/DevTools accelerators bypass
+    // the app's own shortcut handling.
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      {
+        label: '编辑',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+      {
+        label: '窗口',
+        submenu: [
+          {
+            label: '最小化',
+            accelerator: 'CmdOrCtrl+M',
+            click: (_item, win) => {
+              const target = win && !win.isDestroyed()
+                ? win
+                : (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
+              if (!target) return;
+              armMainWindowMinimizeIntent(target, 'menu-minimize');
+              target.minimize();
+            },
+          },
+          { role: 'zoom' },
+          { type: 'separator' },
+          { role: 'close', accelerator: 'CmdOrCtrl+W' },
+        ],
+      },
+      {
+        label: '视图',
+        submenu: [
+          { role: 'resetZoom' },
+          { role: 'zoomIn' },
+          { role: 'zoomOut' },
+          { type: 'separator' },
+          { role: 'togglefullscreen' },
+        ],
+      },
+    ]));
     try {
       await localMusicLibrary.installProtocol(protocol);
     } catch (error) {

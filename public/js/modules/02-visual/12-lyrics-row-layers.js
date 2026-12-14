@@ -712,6 +712,7 @@ function makeLyricRowLayerGroup(payload, mask, worldW, worldH, pal, motionProfil
 }
 
 var lyricRenderUploadFrameBudget = { frame: 0, remaining: 1, consumed: 0, maxConsumed: 0 };
+var LYRIC_TRACK_PREWARM_LINE_MARGIN = 14;
 
 var lyricQualityState = {
   queue: [],
@@ -1447,13 +1448,16 @@ function updateLyricRowLayers(data, opts) {
     revealPrewarmMinOffset = Math.min(revealPrewarmMinOffset, revealOffset);
     revealPrewarmMaxOffset = Math.max(revealPrewarmMaxOffset, revealOffset);
   }
+  var visibleRadius = Math.max(0.85, Number(data.trackVisibleRadius) || 3);
+  var translationVisualGap = lyricTranslationVisualGapValue();
   for (var i = 0; i < data.rowLayers.length; i++) {
     var row = data.rowLayers[i];
-    var liveDelta = (row.virtualIndex != null && isFinite(Number(row.virtualIndex)) ? Number(row.virtualIndex) : i) - scrollOffset;
-    var targetDelta = (row.virtualIndex != null && isFinite(Number(row.virtualIndex)) ? Number(row.virtualIndex) : i) - presentationIndex;
+    var rowVirtualIndex = row.virtualIndex != null && isFinite(Number(row.virtualIndex)) ? Number(row.virtualIndex) : i;
+    var liveDelta = rowVirtualIndex - scrollOffset;
+    var targetDelta = rowVirtualIndex - presentationIndex;
     var abs = Math.abs(liveDelta);
     var targetAbs = Math.abs(targetDelta);
-    var visibilityAbs = Math.abs((row.virtualIndex != null && isFinite(Number(row.virtualIndex)) ? Number(row.virtualIndex) : i) - visibilityScrollOffset);
+    var visibilityAbs = Math.abs(rowVirtualIndex - visibilityScrollOffset);
     var rowLineIndex = row.lineIndex != null && isFinite(Number(row.lineIndex)) ? Number(row.lineIndex) : null;
     var isActive = !!row.isPrimary && (rowLineIndex != null ? rowLineIndex === presentationLineIndex : targetAbs < 0.015);
     row.delta = liveDelta;
@@ -1471,7 +1475,7 @@ function updateLyricRowLayers(data, opts) {
     if (row.isTranslation) {
       parentIndex = row.parentIndex != null && isFinite(Number(row.parentIndex))
         ? Number(row.parentIndex)
-        : (row.virtualIndex != null ? Number(row.virtualIndex) - lyricTranslationVisualGapValue() : presentationLineIndex);
+        : (row.virtualIndex != null ? Number(row.virtualIndex) - translationVisualGap : presentationLineIndex);
       rowWindowLineIndex = parentIndex;
       parentDistance = Math.abs(parentIndex - presentationLineIndex);
       currentTranslation = parentDistance < 0.001;
@@ -1518,7 +1522,6 @@ function updateLyricRowLayers(data, opts) {
     }
     var motionAnchor = isActive || currentTranslation;
     var rowIntro = motionAnchor ? 1 : contextIntro;
-    var visibleRadius = Math.max(0.85, Number(data.trackVisibleRadius) || 3);
     var visibleFade = lineWindowAllowed ? (motionAnchor ? 1 : clampRange((visibleRadius + 1.10 - visibilityAbs) / 1.10, 0, 1)) : 0;
     visibleFade = visibleFade * visibleFade * (3 - 2 * visibleFade);
     var renderWindowActive = !!(lineWindowAllowed && (motionAnchor || visibleFade > 0.002));
@@ -1584,7 +1587,7 @@ function updateLyricRowLayers(data, opts) {
         renderRevealCandidates.push({ row: row, mesh: row.glow, flag: 'renderGlowUploaded', priority: 204 + pendingPriority, transparentPrewarm: true });
       }
     }
-    if (persistentTrackTransparentPrewarm) {
+    if (persistentTrackTransparentPrewarm && visibilityAbs <= visibleRadius + LYRIC_TRACK_PREWARM_LINE_MARGIN) {
       var trackPrewarmOrder = Math.max(0, rowLineIndex == null ? i : Math.round(rowLineIndex)) * 2 + (row.isTranslation ? 1 : 0);
       if (row.mesh && !row.renderLineUploaded) {
         renderRevealCandidates.push({ row: row, mesh: row.mesh, flag: 'renderLineUploaded', priority: 300 + trackPrewarmOrder * 0.01, transparentPrewarm: true });

@@ -8,6 +8,7 @@ var idleGuideStartedAt = performance.now();
 var idleGuideVisible = false;
 var idleGuideLastFrameAt = performance.now();
 var idleGuideDelayTimer = null;
+var idleGuideRafId = 0;
 // Keep Wallpaper as the only startup idle background.
 var IDLE_GUIDE_BACKGROUND_ENABLED = false;
 var idleGuideInteraction = {
@@ -225,17 +226,27 @@ function scheduleIdleGuideFrame(delay) {
     clearTimeout(idleGuideDelayTimer);
     idleGuideDelayTimer = null;
   }
+  if (idleGuideRafId) return;
   if (delay && delay > 0) {
     idleGuideDelayTimer = setTimeout(function () {
       idleGuideDelayTimer = null;
-      requestAnimationFrame(drawIdleGuideFrame);
+      if (!idleGuideRafId) {
+        idleGuideRafId = requestAnimationFrame(function () {
+          idleGuideRafId = 0;
+          drawIdleGuideFrame();
+        });
+      }
     }, delay);
   } else {
-    requestAnimationFrame(drawIdleGuideFrame);
+    idleGuideRafId = requestAnimationFrame(function () {
+      idleGuideRafId = 0;
+      drawIdleGuideFrame();
+    });
   }
 }
 function drawIdleGuideFrame() {
   if (!idleGuideCanvas || !idleGuideCtx) return;
+  if (document.hidden) return;
   var ctx = idleGuideCtx;
   var nowFrame = performance.now();
   var dtFrame = Math.max(1 / 120, Math.min(0.05, (nowFrame - idleGuideLastFrameAt) / 1000 || 1 / 60));
@@ -474,7 +485,15 @@ function initIdleGuideCanvas() {
   idleGuideStartedAt = performance.now();
   resizeIdleGuideCanvas();
   window.addEventListener('resize', resizeIdleGuideCanvas);
-  drawIdleGuideFrame();
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    if (idleGuideRafId) {
+      cancelAnimationFrame(idleGuideRafId);
+      idleGuideRafId = 0;
+    }
+    scheduleIdleGuideFrame(0);
+  });
+  scheduleIdleGuideFrame(0);
 }
 
 // ============================================================
@@ -787,14 +806,49 @@ function handleVisualGuideSurfaceClick(e) {
 // ============================================================
 //  动态库加载
 // ============================================================
+var loadedRemoteScriptSources = Object.create(null);
+var pendingRemoteScriptLoads = Object.create(null);
 function loadScriptOnce(src) {
-  return new Promise(function (resolve, reject) {
-    var hit = document.querySelector('script[src="' + src + '"]');
-    if (hit) { resolve(); return; }
-    var sc = document.createElement('script'); sc.src = src; sc.async = true;
-    sc.onload = resolve; sc.onerror = reject;
-    document.head.appendChild(sc);
+  src = String(src || '');
+  if (!src) return Promise.reject(new Error('SCRIPT_SOURCE_REQUIRED'));
+  if (loadedRemoteScriptSources[src]) return Promise.resolve();
+  if (pendingRemoteScriptLoads[src]) return pendingRemoteScriptLoads[src];
+  pendingRemoteScriptLoads[src] = new Promise(function (resolve, reject) {
+    var done = false;
+    var timer = null;
+    var sc = document.createElement('script');
+    function cleanup() {
+      if (timer) clearTimeout(timer);
+      sc.onload = null;
+      sc.onerror = null;
+    }
+    function fail(message) {
+      if (done) return;
+      done = true;
+      cleanup();
+      delete pendingRemoteScriptLoads[src];
+      try { sc.remove(); } catch (_) { }
+      reject(new Error(message));
+    }
+    sc.src = src;
+    sc.async = true;
+    sc.onload = function () {
+      if (done) return;
+      done = true;
+      cleanup();
+      delete pendingRemoteScriptLoads[src];
+      loadedRemoteScriptSources[src] = true;
+      resolve();
+    };
+    sc.onerror = function () { fail('SCRIPT_LOAD_FAILED'); };
+    timer = setTimeout(function () { fail('SCRIPT_LOAD_TIMEOUT'); }, 20000);
+    try {
+      document.head.appendChild(sc);
+    } catch (_) {
+      fail('SCRIPT_LOAD_FAILED');
+    }
   });
+  return pendingRemoteScriptLoads[src];
 }
 
 // ============================================================

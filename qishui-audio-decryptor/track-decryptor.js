@@ -30,6 +30,14 @@ class TrackDecryptor {
   decryptSampleList({ fileBuffer, key, sampleSizes, ivs, mdatOffset }) {
     const decryptedSamples = []
     let sampleOffset = mdatOffset + 8
+    let totalBytes = 0
+    for (const size of sampleSizes) {
+      if (!Number.isInteger(size) || size < 0) throw new Error('Invalid sample size.')
+      totalBytes += size
+    }
+    if (!Number.isSafeInteger(totalBytes) || sampleOffset + totalBytes > fileBuffer.length) {
+      throw new Error('Sample payload exceeds media bounds.')
+    }
 
     for (let index = 0; index < sampleSizes.length; index += 1) {
       const size = sampleSizes[index]
@@ -115,6 +123,9 @@ class TrackDecryptor {
 
     const sampleSizes = parseStsz(stsz.data)
     const stscEntries = parseStsc(stsc.data)
+    if (!Buffer.isBuffer(stco.data) || stco.data.length < 8) {
+      throw new Error("Decrypt failed: invalid 'stco' atom.")
+    }
     const chunkCount = stco.data.readUInt32BE(4)
     const ivs = parseSenc(senc.data)
 

@@ -300,6 +300,16 @@ function qishuiHeadersWithCookie(headers, cookieText) {
   if (cookie) out.Cookie = cookie;
   return out;
 }
+function qishuiTrustedCredentialUrl(value) {
+  try {
+    const parsed = new URL(String(value || ''));
+    if (parsed.protocol !== 'https:') return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return hostname === 'qishui.com' || hostname.endsWith('.qishui.com');
+  } catch (_) {
+    return false;
+  }
+}
 
 function qishuiPcStatusError(payload, fallback) {
   if (!payload || typeof payload !== 'object') return null;
@@ -470,16 +480,27 @@ function saveQishuiAccessToken(value) {
     throw err;
   }
   const file = qishuiTokenFile();
-  writeSecretFile(file, token);
+  if (!writeSecretFile(file, token)) {
+    const error = new Error('汽水访问令牌无法写入本机凭据存储');
+    error.code = 'QISHUI_TOKEN_WRITE_FAILED';
+    throw error;
+  }
   clearQishuiRuntimeCaches();
   return { ...getQishuiStatus(), saved: true };
 }
 
 function clearQishuiAccessToken() {
   const file = qishuiTokenFile();
-  try { if (fs.existsSync(file)) fs.unlinkSync(file); } catch (_) {}
+  let ok = true;
+  let error = '';
+  try {
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch (err) {
+    ok = false;
+    error = err && (err.code || err.message) || 'QISHUI_TOKEN_CLEAR_FAILED';
+  }
   clearQishuiRuntimeCaches();
-  return { ...getQishuiStatus(), ok: true };
+  return { ...getQishuiStatus(), ok, ...(error ? { error } : {}) };
 }
 
 async function exchangeQishuiOAuthCode(code) {
@@ -3284,7 +3305,7 @@ async function fetchQishuiPcTrackV2(trackId, cookieText) {
 
 async function fetchQishuiPlayerInfo(playerInfoUrl, cookieText, membership) {
   playerInfoUrl = normalizeText(playerInfoUrl);
-  if (!/^https?:\/\//i.test(playerInfoUrl)) return null;
+  if (!qishuiTrustedCredentialUrl(playerInfoUrl)) return null;
   const json = await requestJson(playerInfoUrl, {
     timeoutMs: 3000,
     headers: qishuiHeadersWithCookie({

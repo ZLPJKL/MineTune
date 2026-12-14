@@ -1,6 +1,7 @@
 // ============================================================
 var AUDIO_UPLOAD_EXT_RE = /\.(mp3|flac|wav|ogg|m4a|aac|opus)$/i;
 var IMAGE_UPLOAD_EXT_RE = /\.(jpg|jpeg|png|webp)$/i;
+var sessionLocalAudioObjectUrls = Object.create(null);
 function isAudioUploadFile(file) {
   if (!file) return false;
   return /^audio\//i.test(file.type || '') || AUDIO_UPLOAD_EXT_RE.test(file.name || '');
@@ -28,6 +29,8 @@ function localSongFromAudioFile(file) {
   var rel = String(file.webkitRelativePath || file.name || '');
   var filename = String(file.name || rel || '本地音乐');
   var title = filename.replace(/\.[^.]+$/, '');
+  var objectUrl = URL.createObjectURL(file);
+  sessionLocalAudioObjectUrls[objectUrl] = true;
   return hydrateCustomCover({
     type: 'local',
     source: 'local',
@@ -36,9 +39,24 @@ function localSongFromAudioFile(file) {
     artist: '本地文件',
     album: rel && rel !== filename ? rel.split(/[\\/]/).slice(0, -1).join(' / ') : '',
     localKey: [rel || filename, file.size || 0, file.lastModified || 0].join(':'),
-    localUrl: URL.createObjectURL(file),
+    localUrl: objectUrl,
     localPath: rel,
     duration: 0
+  });
+}
+function pruneSessionLocalAudioObjectUrls() {
+  if (!window.URL || typeof URL.revokeObjectURL !== 'function') return;
+  var inUse = Object.create(null);
+  if (Array.isArray(playQueue)) {
+    for (var i = 0; i < playQueue.length; i++) {
+      var localUrl = playQueue[i] && playQueue[i].localUrl;
+      if (localUrl) inUse[localUrl] = true;
+    }
+  }
+  Object.keys(sessionLocalAudioObjectUrls).forEach(function (objectUrl) {
+    if (inUse[objectUrl]) return;
+    try { URL.revokeObjectURL(objectUrl); } catch (_) { }
+    delete sessionLocalAudioObjectUrls[objectUrl];
   });
 }
 function canUsePersistentLocalMusicLibrary() {

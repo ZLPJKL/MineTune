@@ -55,7 +55,8 @@ function readConfig(file) {
     const parsed = JSON.parse(text);
     if (!encrypted && secretStore.encryptionAvailable()) {
       try {
-        fs.writeFileSync(file, secretStore.encryptText(text), 'utf8');
+        const migrated = secretStore.encryptText(text);
+        if (migrated != null) fs.writeFileSync(file, migrated, 'utf8');
       } catch (_) { }
     }
     return { ...defaultConfig(), ...(parsed && typeof parsed === 'object' ? parsed : {}) };
@@ -67,12 +68,30 @@ function readConfig(file) {
 
 function writeConfig(file, value) {
   if (!file) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
   // Write-then-rename so a crash or a full disk cannot leave a half-written
   // config that reads back as "logged out".
-  const tempFile = file + '.tmp';
-  fs.writeFileSync(tempFile, secretStore.encryptText(JSON.stringify(value, null, 2)), 'utf8');
-  fs.renameSync(tempFile, file);
+  let tempFile = '';
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    tempFile = file + '.tmp';
+    const encrypted = secretStore.encryptText(JSON.stringify(value, null, 2));
+    if (encrypted == null) {
+      const error = new Error('汽水登录凭据无法加密保存，请检查系统凭据存储后重试');
+      error.code = 'QISHUI_QR_CONFIG_ENCRYPT_FAILED';
+      throw error;
+    }
+    fs.writeFileSync(tempFile, encrypted, 'utf8');
+    fs.renameSync(tempFile, file);
+  } catch (error) {
+    if (tempFile) {
+      try { fs.unlinkSync(tempFile); } catch (_) { }
+    }
+    if (error && error.code === 'QISHUI_QR_CONFIG_ENCRYPT_FAILED') throw error;
+    const wrapped = new Error(error && error.message || '汽水登录凭据保存失败');
+    wrapped.code = 'QISHUI_QR_CONFIG_WRITE_FAILED';
+    wrapped.cause = error;
+    throw wrapped;
+  }
 }
 
 function hasLoginCookie(cookie) {
@@ -188,8 +207,20 @@ function createQishuiQrLoginBridge(options) {
     confirmedQrToken = '';
     confirmedQrResult = null;
     qrPending = false;
-    await auth.clear();
-    updateConfig({ cookie: '', msToken: '' });
+    let clearError = null;
+    try {
+      await auth.clear();
+    } catch (error) {
+      clearError = error;
+    }
+    try {
+      updateConfig({ cookie: '', msToken: '' });
+    } catch (error) {
+      // A broken key must not leave the QR-login credential file readable.
+      try { fs.unlinkSync(configFile); } catch (_) { }
+      if (!clearError) clearError = error;
+    }
+    if (clearError) throw clearError;
     return getStatus();
   }
 

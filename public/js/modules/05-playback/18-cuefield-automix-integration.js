@@ -122,11 +122,23 @@ async function cuefieldLyricTextForSong(song, current) {
 
 async function ensureCuefieldAutoMixBeatMap(song, key, context) {
   if (!song || !key) return false;
-  if (beatMapCache[key]) return true;
+  if (beatMapCache[key]) {
+    if (typeof readBeatDiskCache === 'function') {
+      var existingDiskMap = await readBeatDiskCache(key, { forceDisk: true });
+      if (existingDiskMap) return true;
+    }
+    if (typeof writeBeatDiskCache === 'function') {
+      var persisted = await writeBeatDiskCache(key, beatMapCache[key], song, 'cuefield');
+      if (persisted) return true;
+    }
+    return false;
+  }
   if (context && context.currentIndex === currentIdx && currentBeatMap && key === cuefieldSongKey(playQueue[currentIdx])) {
     beatMapCache[key] = currentBeatMap;
     if (typeof writeBeatDiskCache === 'function') {
-      try { await writeBeatDiskCache(key, currentBeatMap, song, 'cuefield'); } catch (_) { }
+      try {
+        if (!(await writeBeatDiskCache(key, currentBeatMap, song, 'cuefield'))) return false;
+      } catch (_) { return false; }
     }
     return true;
   }
@@ -148,7 +160,9 @@ async function ensureCuefieldAutoMixBeatMap(song, key, context) {
   });
   if (!map || !contextStillCurrent() || analysisToken !== beatMapToken) return false;
   beatMapCache[key] = map;
-  if (typeof writeBeatDiskCache === 'function') await writeBeatDiskCache(key, map, song, 'cuefield');
+  if (typeof writeBeatDiskCache === 'function') {
+    if (!(await writeBeatDiskCache(key, map, song, 'cuefield'))) return false;
+  }
   return true;
 }
 
@@ -176,8 +190,6 @@ function initCuefieldAutoMix() {
           toKey: toKey,
           fromLrc: lyricPair[0] || '',
           toLrc: lyricPair[1] || '',
-          exitBias: 'late',
-          maxEntryTime: 32,
           recentRecipes: cuefieldRecentRecipes.slice(-2),
           minimumListenUntil: context && context.minimumListenUntil,
           enableLiveEndCrossfadeFallback: true

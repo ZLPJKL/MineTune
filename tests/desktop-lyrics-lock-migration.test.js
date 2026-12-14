@@ -92,8 +92,9 @@ test('an already migrated or unrelated archive is left untouched', () => {
 test('the migration runs at the single read choke point', () => {
   const read = namedFunctionSource(persistence, 'readCurrentFxAutosaveStorageRaw');
   assert.ok(read, 'expected readCurrentFxAutosaveStorageRaw()');
-  assert.match(read, /return migrateStoredDesktopLyricsLock\(chooseCurrentFxAutosaveRaw\(localRaw, diskRaw\)\)/,
+  assert.match(read, /migrateStoredDesktopLyricsLock\(chooseCurrentFxAutosaveRaw\(localRaw, diskRaw\)\)/,
     'every consumer, including scoped saves built on the stored base, must see the migrated lock flag');
+  assert.match(read, /return resolved;/, 'the migrated payload must be returned through the in-memory cache choke point');
 });
 
 test('the lock migration does not reset unrelated lyrics options', () => {

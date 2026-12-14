@@ -81,7 +81,13 @@ function ensureIdentity() {
   if (!config.installId) patch.installId = randomDigits(15, 8);
   if (!config.verifyPortraitId) patch.verifyPortraitId = crypto.randomUUID() + '.login';
   if (!config.computerName) patch.computerName = os.hostname() || 'Windows-PC';
-  if (Object.keys(patch).length) updateConfig(patch);
+  if (Object.keys(patch).length) {
+    try {
+      updateConfig(patch);
+    } catch (error) {
+      console.warn('[QishuiAuth] identity metadata could not be persisted; continuing in memory:', error && error.message || error);
+    }
+  }
   const current = getConfig();
   return {
     deviceId: String(current.deviceId),
@@ -163,6 +169,7 @@ class QishuiAuthRuntime {
     this.lastPassportRequest = null;
     this.initializing = null;
     this.destroying = false;
+    this.mfaInFlight = false;
     this.mfaNetworkLog = [];
     this.qrGeneration = 0;
   }
@@ -170,7 +177,20 @@ class QishuiAuthRuntime {
   async initialize() {
     if (this.window && !this.window.isDestroyed() && this.browserInfo && this.msToken) return true;
     if (this.initializing) return this.initializing;
-    this.initializing = this._initialize().finally(() => { this.initializing = null; });
+    this.initializing = this._initialize().catch((error) => {
+      try {
+        const failedWindow = this.window;
+        this.window = null;
+        if (failedWindow && !failedWindow.isDestroyed()) {
+          this.destroying = true;
+          failedWindow.destroy();
+          this.destroying = false;
+        }
+      } catch (_) { }
+      this.browserInfo = null;
+      this.msToken = '';
+      throw error;
+    }).finally(() => { this.initializing = null; });
     return this.initializing;
   }
 
@@ -215,6 +235,16 @@ class QishuiAuthRuntime {
 
   _installSessionHooks() {
     const authSession = this.authSession;
+    if (!authSession._minetuneLoginPermissionsConfigured) {
+      authSession._minetuneLoginPermissionsConfigured = true;
+      if (typeof authSession.setPermissionCheckHandler === 'function') authSession.setPermissionCheckHandler(() => false);
+      if (typeof authSession.setPermissionRequestHandler === 'function') {
+        authSession.setPermissionRequestHandler((_webContents, _permission, callback) => { callback(false); });
+      }
+      if (typeof authSession.setDisplayMediaRequestHandler === 'function') {
+        authSession.setDisplayMediaRequestHandler((_request, callback) => { callback({}); });
+      }
+    }
     authSession.webRequest.onBeforeRequest(
       { urls: [OFFICIAL_BDMS_URL] },
       (_details, callback) => callback({ redirectURL: this.assetBase + 'bdms.js' }),
@@ -316,7 +346,11 @@ class QishuiAuthRuntime {
     await this.window.loadURL(this.assetBase + 'security_host.html');
     await this.waitForBdms();
     this.browserInfo = await this.window.webContents.executeJavaScript('window.__qishuiBrowserInfo()', true);
-    updateConfig({ msToken: this.msToken });
+    try {
+      updateConfig({ msToken: this.msToken });
+    } catch (error) {
+      console.warn('[QishuiAuth] QR metadata could not be persisted; continuing in memory:', error && error.message || error);
+    }
     return true;
   }
 
@@ -453,15 +487,28 @@ class QishuiAuthRuntime {
   }
 
   async secondVerify(decision, identity) {
-    this.mfaNetworkLog = [];
-    this.window.setTitle('汽水音乐安全验证');
-    this.window.setSize(980, 760);
-    this.window.center();
-    this.window.show();
-    this.window.focus();
+    if (this.mfaInFlight) {
+      const busy = new Error('汽水音乐安全验证正在进行中，请稍候');
+      busy.code = 'QISHUI_MFA_BUSY';
+      throw busy;
+    }
+    if (!this.window || this.window.isDestroyed()) {
+      const unavailable = new Error('汽水音乐验证窗口不可用，请重新扫码');
+      unavailable.code = 'QISHUI_AUTH_WINDOW_UNAVAILABLE';
+      throw unavailable;
+    }
+    this.mfaInFlight = true;
+    let timeout = null;
     try {
-      return await this.window.webContents.executeJavaScript(
-        `window.__qishuiSecondVerify(
+      this.mfaNetworkLog = [];
+      this.window.setTitle('汽水音乐安全验证');
+      this.window.setSize(980, 760);
+      this.window.center();
+      this.window.show();
+      this.window.focus();
+      return await Promise.race([
+        this.window.webContents.executeJavaScript(
+          `window.__qishuiSecondVerify(
           ${JSON.stringify(decision)},
           ${JSON.stringify({ generalParams: {
             device_id: identity.deviceId,
@@ -472,9 +519,26 @@ class QishuiAuthRuntime {
             version_code: APP_VERSION,
           } })}
         )`,
-        true,
-      );
+          true,
+        ),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => {
+            const error = new Error('汽水音乐安全验证超时，请重试');
+            error.code = 'QISHUI_MFA_TIMEOUT';
+            reject(error);
+          }, 120000);
+        }),
+      ]);
+    } catch (error) {
+      if (error && error.code === 'QISHUI_MFA_TIMEOUT' && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.executeJavaScript(
+          'window.__qishuiCancelSecondVerify && window.__qishuiCancelSecondVerify()',
+        ).catch(() => {});
+      }
+      throw error;
     } finally {
+      if (timeout) clearTimeout(timeout);
+      this.mfaInFlight = false;
       if (this.window && !this.window.isDestroyed()) this.window.hide();
     }
   }
@@ -536,10 +600,15 @@ class QishuiAuthRuntime {
 
   async clear() {
     this.qrGeneration += 1;
+    let clearError = null;
     if (this.authSession) {
-      await this.authSession.clearStorageData({
-        storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
-      });
+      try {
+        await this.authSession.clearStorageData({
+          storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
+        });
+      } catch (error) {
+        clearError = error;
+      }
       try { await this.authSession.flushStorageData(); } catch (_) {}
     }
     this.destroying = true;
@@ -547,11 +616,18 @@ class QishuiAuthRuntime {
     this.window = null;
     this.browserInfo = null;
     this.msToken = '';
-    if (this.assetServer) await new Promise(resolve => this.assetServer.close(resolve));
+    if (this.assetServer) {
+      try {
+        await new Promise(resolve => this.assetServer.close(resolve));
+      } catch (error) {
+        if (!clearError) clearError = error;
+      }
+    }
     this.assetServer = null;
     this.assetBase = '';
     this.assetToken = crypto.randomBytes(18).toString('hex');
     this.destroying = false;
+    if (clearError) throw clearError;
   }
 }
 

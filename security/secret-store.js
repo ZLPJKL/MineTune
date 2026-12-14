@@ -40,29 +40,34 @@ function loadKey() {
   if (cachedKey) return cachedKey;
   if (!encryptionAvailable()) return null;
   const file = secretKeyFile();
-  let keyBase64 = '';
-  try {
-    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (doc && doc.version === KEY_VERSION && doc.key) {
-      keyBase64 = safeStorage.decryptString(Buffer.from(doc.key, 'base64'));
-    }
-  } catch (_) { }
-  let key = null;
-  try {
-    key = keyBase64 ? Buffer.from(keyBase64, 'base64') : null;
-  } catch (_) {
-    key = null;
-  }
-  if (!key || key.length !== 32) {
-    key = crypto.randomBytes(32);
+  // Only create a key when there is no key file at all. An existing file that
+  // cannot be read or decrypted must never be replaced: overwriting it would
+  // permanently make every previously encrypted credential unreadable.
+  if (!fs.existsSync(file)) {
+    const key = crypto.randomBytes(32);
+    const tempFile = `${file}.${process.pid}.${Date.now()}.tmp`;
     try {
       const wrapped = safeStorage.encryptString(key.toString('base64')).toString('base64');
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify({ version: KEY_VERSION, key: wrapped }), { encoding: 'utf8', mode: 0o600 });
+      fs.writeFileSync(tempFile, JSON.stringify({ version: KEY_VERSION, key: wrapped }), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tempFile, file);
     } catch (_) {
+      try { fs.unlinkSync(tempFile); } catch (_) { }
       return null;
     }
+    cachedKey = key;
+    return key;
   }
+  let key = null;
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!doc || doc.version !== KEY_VERSION || typeof doc.key !== 'string' || !doc.key) return null;
+    const keyBase64 = safeStorage.decryptString(Buffer.from(doc.key, 'base64'));
+    key = keyBase64 ? Buffer.from(keyBase64, 'base64') : null;
+  } catch (_) {
+    return null;
+  }
+  if (!key || key.length !== 32) return null;
   cachedKey = key;
   return key;
 }
@@ -72,14 +77,14 @@ function encryptText(value) {
   if (!text || !encryptionAvailable()) return text;
   try {
     const key = loadKey();
-    if (!key) return text;
+    if (!key) return null;
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
     const body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()]);
     const tag = cipher.getAuthTag();
     return PREFIX + Buffer.concat([iv, tag, body]).toString('base64');
   } catch (_) {
-    return text;
+    return null;
   }
 }
 
@@ -112,10 +117,17 @@ function readSecretFile(file) {
       // Migrate a legacy plaintext credential on first read. If the write
       // fails we still return the original value so playback/login keeps working.
       if (encryptionAvailable()) {
+        let tempFile = '';
         try {
           const encrypted = encryptText(raw);
-          if (encrypted && encrypted !== raw) fs.writeFileSync(file, encrypted, 'utf8');
-        } catch (_) { }
+          if (encrypted && encrypted !== raw) {
+            tempFile = `${file}.${process.pid}.${Date.now()}.tmp`;
+            fs.writeFileSync(tempFile, encrypted, 'utf8');
+            fs.renameSync(tempFile, file);
+          }
+        } catch (_) {
+          if (tempFile) { try { fs.unlinkSync(tempFile); } catch (_) { } }
+        }
       }
       return raw;
     }
@@ -126,12 +138,18 @@ function readSecretFile(file) {
 }
 
 function writeSecretFile(file, value) {
+  if (!file) return false;
+  const text = String(value == null ? '' : value);
+  const encrypted = text ? encryptText(text) : '';
+  if (encrypted == null) return false;
+  const tempFile = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
-    if (!file) return false;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, encryptText(value), 'utf8');
+    fs.writeFileSync(tempFile, encrypted, 'utf8');
+    fs.renameSync(tempFile, file);
     return true;
   } catch (_) {
+    try { fs.unlinkSync(tempFile); } catch (_) { }
     return false;
   }
 }

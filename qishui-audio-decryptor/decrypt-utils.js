@@ -88,14 +88,31 @@ function aesCtrDecrypt(key, iv, encrypted) {
   return Buffer.concat([decipher.update(encrypted), decipher.final()])
 }
 
+const MAX_SAMPLE_COUNT = 2000000
+const MAX_STSC_ENTRIES = 1000000
+
+function ensureBoxBytes(data, required, label) {
+  if (!Buffer.isBuffer(data) || data.length < required) {
+    throw new Error(`Invalid ${label} box length.`)
+  }
+}
+
 function parseStsz(data) {
+  ensureBoxBytes(data, 12, 'stsz')
   const sampleSize = data.readUInt32BE(4)
   const count = data.readUInt32BE(8)
+  if (count > MAX_SAMPLE_COUNT) {
+    throw new Error('Sample count exceeds safety limit.')
+  }
 
   if (sampleSize !== 0) {
+    if (sampleSize * count > 0x7fffffff) {
+      throw new Error('Sample payload exceeds safety limit.')
+    }
     return Array.from({ length: count }, () => sampleSize)
   }
 
+  ensureBoxBytes(data, 12 + count * 4, 'stsz')
   const sizes = []
   for (let index = 0; index < count; index += 1) {
     sizes.push(data.readUInt32BE(12 + index * 4))
@@ -105,7 +122,12 @@ function parseStsz(data) {
 }
 
 function parseStsc(data) {
+  ensureBoxBytes(data, 8, 'stsc')
   const entryCount = data.readUInt32BE(4)
+  if (entryCount > MAX_STSC_ENTRIES) {
+    throw new Error('Sample-to-chunk entry count exceeds safety limit.')
+  }
+  ensureBoxBytes(data, 8 + entryCount * 12, 'stsc')
   const entries = []
 
   for (let index = 0; index < entryCount; index += 1) {
@@ -121,7 +143,12 @@ function parseStsc(data) {
 }
 
 function parseSenc(data) {
+  ensureBoxBytes(data, 8, 'senc')
   const count = data.readUInt32BE(4)
+  if (count > MAX_SAMPLE_COUNT) {
+    throw new Error('SENC entry count exceeds safety limit.')
+  }
+  ensureBoxBytes(data, 8 + count * 8, 'senc')
   const ivs = []
   let position = 8
 

@@ -41,6 +41,15 @@ function saveLastPlaybackSnapshot(force, reason) {
   if (!force && now - lastPlaybackSnapshotSavedAt < 2500) return;
   var song = currentCoverSong();
   if (!song) return;
+  // A track switch changes currentIdx before the new media is resolved.  Never
+  // pair the new queue item with the previous audio element's time/duration.
+  if (audio && audio.src) {
+    var expectedKey = typeof queueItemKey === 'function' ? queueItemKey(song) : '';
+    var mediaKey = String(audio.__minetuneQueueItemKey || '');
+    if (expectedKey && mediaKey && mediaKey !== expectedKey) return;
+    if (currentIdx >= 0 && playQueue[currentIdx] && typeof playbackMediaMatchesCurrentQueueItem === 'function'
+      && !playbackMediaMatchesCurrentQueueItem(audio)) return;
+  }
   if (!audio && restoredLastPlaybackSnapshot && restoredLastPlaybackSnapshot.current && queueItemKey(song) === queueItemKey(restoredLastPlaybackSnapshot.current)) return;
   var durationSec = getPlaybackDurationSeconds();
   var currentSec = getPlaybackCurrentSeconds();

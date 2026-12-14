@@ -918,6 +918,7 @@ async function playLocalQueueSong(song, idx, token, firstVisualPlay, opts, resum
   bindPlaybackProgressEvents(audio);
   applyVolumeToAudio();
   await applyAudioOutputDevice(audio);
+  if (token !== trackSwitchToken || currentIdx !== idx || !audio) return false;
   audio.src = song.localUrl;
   audio.__minetuneQueueItemKey = queueItemKey(song);
   audio.__minetuneTrackSwitchToken = token;
@@ -957,7 +958,8 @@ async function playLocalQueueSong(song, idx, token, firstVisualPlay, opts, resum
   djBeatMapToken++;
   resetDjBeatMapState();
   setDjModeActive(false);
-  var playbackStarted = await playAudio({ manual: !!opts.manual, silent: !!opts.startupAutoplay || !opts.manual, startupAutoplay: !!opts.startupAutoplay, trackSwitch: true, resumeRecovery: !!opts.resumeRecovery });
+  var playbackStarted = await playAudio({ manual: !!opts.manual, silent: !!opts.startupAutoplay || !opts.manual, startupAutoplay: !!opts.startupAutoplay, trackSwitch: true, resumeRecovery: !!opts.resumeRecovery, expectedMedia: audio, expectedToken: token });
+  if (token !== trackSwitchToken || currentIdx !== idx || !audio) return false;
   if (!playbackStarted) {
     forcePlaybackControlsInteractive();
     if (opts.startupAutoplay) {
@@ -1017,6 +1019,7 @@ async function playQueueAt(idx, opts) {
     if (!opts.preserveHomeState) homeSuppressed = false;
     currentIdx = idx;
     trackSwitchToken++;
+    if (typeof clearProgressPreviewHold === 'function') clearProgressPreviewHold();
     markPlayPhase('cancel-previous-track');
     cancelBeatAnalysisTimer();
     cancelBeatPrefetchTimer();

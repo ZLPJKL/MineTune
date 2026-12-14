@@ -42,6 +42,7 @@ function isPlaylistPanelVisibleForRender() {
   return !!(panelOpen || miniQueueOpen);
 }
 function safeRenderQueuePanel(reason, opts) {
+  if (typeof pruneSessionLocalAudioObjectUrls === 'function') pruneSessionLocalAudioObjectUrls();
   opts = opts || {};
   if (!isPlaylistPanelVisibleForRender() && opts.deferWhenHidden !== false) {
     queuePanelDirty = true;

@@ -1,5 +1,32 @@
+const { safeFetch } = require('./security/network-guard');
+
 const DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const FULL_STREAM_QUALITY_LIMIT_SEC = 7200;
+const MAX_ANALYSIS_DURATION_SEC = 12 * 60 * 60;
+const MAX_FULL_STREAM_BYTES = 1024 * 1024 * 1024;
+const MAX_RANGE_RESPONSE_BYTES = 64 * 1024 * 1024;
+const DEFAULT_RANGE_FETCH_TIMEOUT_MS = 60000;
+const FULL_STREAM_FETCH_TIMEOUT_MS = 300000;
+const HEAD_FETCH_TIMEOUT_MS = 15000;
+
+function mergeAnalysisSignal(parent, timeoutMs) {
+  const timeout = AbortSignal.timeout(Math.max(1000, Number(timeoutMs) || 60000));
+  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+}
+
+function cancelResponseBody(response) {
+  try {
+    if (response && response.body && typeof response.body.cancel === 'function') {
+      return Promise.resolve(response.body.cancel()).catch(() => { });
+    }
+  } catch (_) { }
+  return Promise.resolve();
+}
+
+function parseRangeStart(rangeHeader) {
+  const match = /^bytes=(\d+)-(\d*)$/i.exec(String(rangeHeader || '').trim());
+  return match ? Number(match[1]) : -1;
+}
 
 function clamp01(v) {
   return Math.max(0, Math.min(1, Number(v) || 0));
@@ -388,6 +415,7 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
   await decoder.ready;
 
   const durationHint = Math.max(0, Number(opts.durationSec) || 0);
+  if (durationHint > MAX_ANALYSIS_DURATION_SEC) throw new Error('Audio exceeds analysis duration limit');
   const hopSec = durationHint > 4200 ? 0.0125 : 0.010;
   const lowEnergy = [];
   const hitEnergy = [];
@@ -403,6 +431,7 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
   let chunks = 0;
   let decodedSamples = 0;
   const limitSec = Math.max(0, Number(opts.limitSec) || 0);
+  let actualRangeStart = -1;
 
   function initFilters(sampleRate) {
     if (effectiveSr) return;
@@ -448,14 +477,44 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
       'Referer': 'https://music.163.com/',
     };
     if (opts.range) headers.Range = opts.range;
-    const resp = await fetch(audioUrl, { headers });
-    if (!resp.ok && resp.status !== 206) throw new Error('Audio fetch failed: ' + resp.status);
+    const requestedRangeStart = opts.range ? parseRangeStart(opts.range) : -1;
+    const resp = await safeFetch(audioUrl, {
+      headers,
+      signal: mergeAnalysisSignal(opts.signal, opts.timeoutMs || DEFAULT_RANGE_FETCH_TIMEOUT_MS),
+    });
+    if (opts.range) {
+      if (resp.status !== 206) {
+        await cancelResponseBody(resp);
+        throw new Error('Audio range not supported: HTTP ' + resp.status);
+      }
+      const contentRange = String(resp.headers.get('content-range') || '');
+      const rangeMatch = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange);
+      if (requestedRangeStart >= 0 && (!rangeMatch || Number(rangeMatch[1]) !== requestedRangeStart)) {
+        await cancelResponseBody(resp);
+        throw new Error('Audio range start mismatch');
+      }
+      if (rangeMatch) actualRangeStart = Number(rangeMatch[1]);
+    } else if (!resp.ok && resp.status !== 206) {
+      await cancelResponseBody(resp);
+      throw new Error('Audio fetch failed: ' + resp.status);
+    }
     if (!resp.body) throw new Error('Audio response has no body');
     const reader = resp.body.getReader();
+    const maxBytes = Math.max(1024, Number(opts.maxBytes) || MAX_RANGE_RESPONSE_BYTES);
+    let bytesReceived = 0;
     while (true) {
+      if (opts.signal && opts.signal.aborted) {
+        try { await reader.cancel(); } catch (_) { }
+        throw new Error('Audio analysis aborted');
+      }
       const { done, value } = await reader.read();
       if (done) break;
       if (!value || !value.length) continue;
+      bytesReceived += value.length;
+      if (bytesReceived > maxBytes) {
+        try { await reader.cancel(); } catch (_) { }
+        throw new Error('Audio response exceeds analysis size limit');
+      }
       chunks++;
       processDecoded(decoder.decode(value instanceof Uint8Array ? value : new Uint8Array(value)));
       if (limitSec && effectiveSr && effectiveSamples / effectiveSr >= limitSec) {
@@ -466,6 +525,7 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
     }
     processDecoded(decoder.decode(new Uint8Array(0)));
     if (frameCount > 0) pushFrame();
+    if (!decodedSamples) throw new Error('Audio decode produced no samples');
   } finally {
     decoder.free();
   }
@@ -475,6 +535,7 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
     hitEnergy,
     hopSec,
     duration: effectiveSr ? effectiveSamples / effectiveSr : 0,
+    rangeStartByte: actualRangeStart >= 0 ? actualRangeStart : null,
     decode: {
       chunks,
       decodedSamples,
@@ -489,11 +550,15 @@ async function analyzePodcastDjIntro(audioUrl, opts) {
   opts = opts || {};
   if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) throw new Error('Invalid audio url');
   const requestedDuration = Math.max(0, Number(opts.durationSec) || 0);
+  if (requestedDuration > MAX_ANALYSIS_DURATION_SEC) throw new Error('Audio exceeds analysis duration limit');
   const introSec = clampRange(Number(opts.introSec) || 180, 90, 240);
   const decoded = await decodePodcastDjEnergyRange(audioUrl, {
     durationSec: introSec,
     userAgent: opts.userAgent,
     limitSec: introSec + 8,
+    signal: opts.signal,
+    timeoutMs: 180000,
+    maxBytes: MAX_RANGE_RESPONSE_BYTES,
   });
   const frameLimit = Math.max(1, Math.min(decoded.lowEnergy.length, Math.ceil((introSec + 2) / Math.max(0.001, decoded.hopSec || 0.010))));
   const lowEnergy = decoded.lowEnergy.slice(0, frameLimit);
@@ -521,18 +586,22 @@ async function analyzePodcastDjRangeSamples(audioUrl, opts) {
   opts = opts || {};
   const duration = Math.max(0, Number(opts.durationSec) || 0);
   if (!duration) throw new Error('Long podcast analysis needs duration');
+  if (duration > MAX_ANALYSIS_DURATION_SEC) throw new Error('Audio exceeds analysis duration limit');
 
   let contentLength = 0;
   try {
-    const head = await fetch(audioUrl, {
+    const head = await safeFetch(audioUrl, {
       method: 'HEAD',
       headers: {
         'User-Agent': opts.userAgent || DEFAULT_UA,
         'Referer': 'https://music.163.com/',
       },
+      signal: mergeAnalysisSignal(opts.signal, HEAD_FETCH_TIMEOUT_MS),
     });
-    contentLength = Number(head.headers.get('content-length') || 0) || 0;
+    if (head.ok) contentLength = Number(head.headers.get('content-length') || 0) || 0;
+    await cancelResponseBody(head);
   } catch (err) {
+    if (opts.signal && opts.signal.aborted) throw err;
     contentLength = 0;
   }
   if (!contentLength) {
@@ -552,6 +621,7 @@ async function analyzePodcastDjRangeSamples(audioUrl, opts) {
   let totalDecoded = 0;
 
   for (let i = 0; i < sampleStarts.length; i++) {
+    if (opts.signal && opts.signal.aborted) throw new Error('Audio analysis aborted');
     const targetTime = Math.max(0, Math.min(duration - sampleWindow, sampleStarts[i]));
     const bytePerSec = contentLength / Math.max(1, duration);
     const prerollBytes = i === 0 ? 0 : Math.min(384 * 1024, Math.floor(bytePerSec * 4));
@@ -563,26 +633,24 @@ async function analyzePodcastDjRangeSamples(audioUrl, opts) {
       durationSec: sampleWindow,
       userAgent: opts.userAgent,
       range: 'bytes=' + startByte + '-' + endByte,
+      limitSec: sampleWindow + 12,
+      signal: opts.signal,
+      timeoutMs: DEFAULT_RANGE_FETCH_TIMEOUT_MS,
+      maxBytes: MAX_RANGE_RESPONSE_BYTES,
     });
     totalChunks += decoded.decode.chunks || 0;
     totalDecoded += decoded.decode.decodedSamples || 0;
     const map = buildBeatMapFromLowEnergy(decoded.lowEnergy, decoded.hitEnergy, decoded.hopSec, decoded.duration || sampleWindow);
     if (map && map.visualBeatCount >= 8 && map.gridStep) {
-      sampleMaps.push({ offset: approxOffset, map });
+      sampleMaps.push({
+        offset: decoded.rangeStartByte != null ? decoded.rangeStartByte / contentLength * duration : approxOffset,
+        map
+      });
     }
   }
 
   if (!sampleMaps.length) {
-    return {
-      kicks: [],
-      beats: [],
-      pulseBeats: [],
-      cameraBeats: [],
-      duration,
-      visualBeatCount: 0,
-      tempoSource: 'podcast-dj-server-range-empty',
-      analyzedAt: Date.now(),
-    };
+    throw new Error('Podcast DJ range analysis produced no beats');
   }
 
   function phaseFromMap(map, baseStep) {
@@ -741,12 +809,15 @@ async function analyzePodcastDjStream(audioUrl, opts) {
   opts = opts || {};
   if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) throw new Error('Invalid audio url');
   const durationSec = Math.max(0, Number(opts.durationSec) || 0);
+  if (durationSec > MAX_ANALYSIS_DURATION_SEC) throw new Error('Audio exceeds analysis duration limit');
   if (durationSec > 3300 && durationSec <= FULL_STREAM_QUALITY_LIMIT_SEC) {
     try {
       const map = await analyzePodcastDjStreamFull(audioUrl, Object.assign({}, opts, { preferQualityFullStream: true }));
       map.debug = Object.assign({}, map.debug || {}, { fullStreamQuality: true, requestedDurationSec: durationSec });
       return map;
     } catch (err) {
+      if (opts.signal && opts.signal.aborted) throw err;
+      if (err && (err.name === 'AbortError' || err.name === 'TimeoutError')) throw err;
       console.warn('[PodcastDjBeatmap] full-stream quality path failed, falling back to range:', err && err.message ? err.message : err);
       return analyzePodcastDjRangeSamples(audioUrl, opts);
     }
@@ -764,6 +835,7 @@ async function analyzePodcastDjStreamFull(audioUrl, opts) {
   await decoder.ready;
 
   const durationHint = Math.max(0, Number(opts.durationSec) || 0);
+  if (durationHint > MAX_ANALYSIS_DURATION_SEC) throw new Error('Audio exceeds analysis duration limit');
   const hopSec = durationHint > 9000 ? 0.0125 : 0.010;
   const lowEnergy = [];
   const hitEnergy = [];
@@ -818,25 +890,45 @@ async function analyzePodcastDjStreamFull(audioUrl, opts) {
   }
 
   try {
-    const resp = await fetch(audioUrl, {
+    const resp = await safeFetch(audioUrl, {
       headers: {
         'User-Agent': opts.userAgent || DEFAULT_UA,
         'Referer': 'https://music.163.com/',
       },
+      signal: mergeAnalysisSignal(opts.signal, opts.timeoutMs || FULL_STREAM_FETCH_TIMEOUT_MS),
     });
-    if (!resp.ok || !resp.body) throw new Error('Audio fetch failed: ' + resp.status);
+    if (!resp.ok || !resp.body) {
+      await cancelResponseBody(resp);
+      throw new Error('Audio fetch failed: ' + resp.status);
+    }
     const reader = resp.body.getReader();
+    let bytesReceived = 0;
+    const maxDecodeSec = Math.min(MAX_ANALYSIS_DURATION_SEC, durationHint > 0 ? durationHint + 5 : MAX_ANALYSIS_DURATION_SEC);
     while (true) {
+      if (opts.signal && opts.signal.aborted) {
+        try { await reader.cancel(); } catch (_) { }
+        throw new Error('Audio analysis aborted');
+      }
       const { done, value } = await reader.read();
       if (done) break;
       if (!value || !value.length) continue;
+      bytesReceived += value.length;
+      if (bytesReceived > MAX_FULL_STREAM_BYTES) {
+        try { await reader.cancel(); } catch (_) { }
+        throw new Error('Audio response exceeds analysis size limit');
+      }
       chunks++;
       processDecoded(decoder.decode(value instanceof Uint8Array ? value : new Uint8Array(value)));
+      if (effectiveSr && effectiveSamples / effectiveSr >= maxDecodeSec) {
+        try { await reader.cancel(); } catch (_) { }
+        break;
+      }
       if (chunks % 12 === 0) await new Promise(resolve => setImmediate(resolve));
     }
     const tail = decoder.decode(new Uint8Array(0));
     processDecoded(tail);
     if (frameCount > 0) pushFrame();
+    if (!decodedSamples) throw new Error('Audio decode produced no samples');
   } finally {
     decoder.free();
   }
@@ -861,4 +953,5 @@ module.exports = {
   analyzePodcastDjStream,
   analyzePodcastDjIntro,
   buildBeatMapFromLowEnergy,
+  MAX_ANALYSIS_DURATION_SEC,
 };

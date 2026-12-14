@@ -60,6 +60,15 @@ function providerHasLiveLogin(provider) {
   if (loginWorkflowVerifiedSession && loginWorkflowVerifiedSession[provider]) return true;
   try { return typeof hasPlatformLogin === 'function' && hasPlatformLogin(provider); } catch (e) { return false; }
 }
+function clearLoginWorkflowVerifiedSession(provider) {
+  if (!loginWorkflowVerifiedSession) loginWorkflowVerifiedSession = {};
+  var key = String(provider || '').trim().toLowerCase();
+  if (key) {
+    delete loginWorkflowVerifiedSession[key];
+    return;
+  }
+  loginWorkflowVerifiedSession = {};
+}
 function loginWorkflowConnectedProviders() {
   return loginWorkflowProviderOrder().filter(providerHasLiveLogin);
 }
@@ -1185,24 +1194,35 @@ async function pollQishuiQr(generation) {
     if (generation !== qishuiQrPollGeneration || loginProvider !== 'qishui') return;
     if (result && result.loggedIn) {
       stopQrPoll();
+      var qishuiPersistWarning = result.saved === false;
       qishuiLoginStatus = normalizeQishuiLoginStatus(result);
       activeAccountProvider = 'qishui';
       markLoginWorkflowConnected('qishui');
       renderUserBtn();
       if (statusEl) {
-        statusEl.textContent = '登录成功！';
-        statusEl.className = 'scan';
+        statusEl.textContent = qishuiPersistWarning ? '登录成功，但登录凭据未能保存到本机' : '登录成功！';
+        statusEl.className = qishuiPersistWarning ? 'fail' : 'scan';
       }
       await refreshUserPlaylists(true);
       loadHomeDiscover(true);
       setTimeout(function () {
         closeLoginModal();
-        showToast('汽水音乐已登录: ' + (qishuiLoginStatus.nickname || qishuiLoginStatus.userId || ''));
+        showToast(qishuiPersistWarning
+          ? '汽水音乐已登录，但登录凭据未能保存，重启后需重新登录'
+          : '汽水音乐已登录: ' + (qishuiLoginStatus.nickname || qishuiLoginStatus.userId || ''));
       }, 450);
       return;
     }
     var code = Number(result && (result.errorCode || result.error_code) || 0);
     var qrStatus = String(result && result.status || 'waiting');
+    if (result && (result.error === 'QISHUI_QR_CONFIG_ENCRYPT_FAILED' || result.error === 'QISHUI_QR_CONFIG_WRITE_FAILED')) {
+      stopQrPoll();
+      if (statusEl) {
+        statusEl.textContent = result.message || '登录凭据无法保存到本机，请检查系统凭据存储后重试';
+        statusEl.className = 'fail';
+      }
+      return;
+    }
     if (code === 2 || qrStatus === 'expired' || qrStatus === 'reauth_required' || result && result.reauthRequired) {
       stopQrPoll();
       if (statusEl) {
@@ -1339,16 +1359,22 @@ async function openNeteaseWebLogin() {
       body: JSON.stringify({ cookie: result.cookie })
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '网易云会话不可用');
+    var neteaseWebPersistWarning = info.saved === false;
     loginStatus = info;
     activeAccountProvider = 'netease';
     renderUserBtn();
     refreshUserPlaylists(true);
     loadHomeDiscover(true);
-    if (statusEl) { statusEl.textContent = '网易云会话已保存'; statusEl.className = 'scan'; }
+    if (statusEl) {
+      statusEl.textContent = neteaseWebPersistWarning ? '网易云账号已连接，但登录凭据未能保存到本机' : '网易云会话已保存';
+      statusEl.className = neteaseWebPersistWarning ? 'fail' : 'scan';
+    }
     offerLoginCookieExport('netease', info);
     setTimeout(function () {
       closeLoginModal();
-      showToast('网易云已登录: ' + (info.nickname || info.userId || ''));
+      showToast(neteaseWebPersistWarning
+        ? '网易云音乐已登录，但登录凭据未能保存到本机，重启后需重新登录'
+        : '网易云已登录: ' + (info.nickname || info.userId || ''));
     }, 420);
   } catch (e) {
     neteaseWebLoginBusy = false;
@@ -1389,6 +1415,7 @@ async function openQQWebLogin() {
       body: JSON.stringify({ cookie: result.cookie })
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || 'QQ 会话不可用');
+    var qqWebPersistWarning = info.saved === false;
     qqLoginStatus = normalizeQQLoginStatus(info);
     auditProviderVipState('qq', qqLoginStatus);
     activeAccountProvider = 'qq';
@@ -1398,14 +1425,27 @@ async function openQQWebLogin() {
     offerLoginCookieExport('qq', info);
     var qqPlaybackReady = !!info.playbackKeyReady && !result.partial;
     if (!qqPlaybackReady) {
-      if (statusEl) { statusEl.textContent = 'QQ 账号态已同步，但播放授权未完成；请重新打开 QQ 音乐登录并等待进入播放器页后再关闭窗口。'; statusEl.className = 'preview'; }
-      showToast('QQ 账号态已同步，播放授权未完成');
+      if (statusEl) {
+        statusEl.textContent = 'QQ 账号态已同步，但播放授权未完成；请重新打开 QQ 音乐登录并等待进入播放器页后再关闭窗口。'
+          + (qqWebPersistWarning ? ' 登录凭据也未能保存到本机，重启后需重新登录。' : '');
+        statusEl.className = qqWebPersistWarning ? 'fail' : 'preview';
+      }
+      showToast(qqWebPersistWarning
+        ? 'QQ 账号态已同步，播放授权未完成，且登录凭据未能保存到本机，重启后需重新登录'
+        : 'QQ 账号态已同步，播放授权未完成');
       return;
     }
-    if (statusEl) { statusEl.textContent = qqPlaybackReady ? qqLoginStatusText(qqLoginStatus) : 'QQ 账号已同步，播放授权不完整，部分歌曲会自动换源'; statusEl.className = 'scan'; }
+    if (statusEl) {
+      statusEl.textContent = qqWebPersistWarning
+        ? 'QQ 音乐账号已连接，但登录凭据未能保存到本机'
+        : (qqPlaybackReady ? qqLoginStatusText(qqLoginStatus) : 'QQ 账号已同步，播放授权不完整，部分歌曲会自动换源');
+      statusEl.className = qqWebPersistWarning ? 'fail' : 'scan';
+    }
     setTimeout(function () {
       closeLoginModal();
-      showToast((qqPlaybackReady ? 'QQ 音乐已登录: ' : 'QQ 账号已同步: ') + (info.nickname || info.userId || ''));
+      showToast(qqWebPersistWarning
+        ? 'QQ 音乐已登录，但登录凭据未能保存到本机，重启后需重新登录'
+        : ((qqPlaybackReady ? 'QQ 音乐已登录: ' : 'QQ 账号已同步: ') + (info.nickname || info.userId || '')));
     }, 420);
   } catch (e) {
     qqWebLoginBusy = false;
@@ -1506,12 +1546,20 @@ async function submitQQCookieLogin() {
     renderUserBtn();
     refreshUserPlaylists(true);
     var manualPlaybackReady = !!info.playbackKeyReady;
-    if (statusEl) { statusEl.textContent = manualPlaybackReady ? (isKugou ? '酷狗音乐会话已保存' : qqLoginStatusText(qqLoginStatus)) : (isKugou ? '酷狗账号已同步，播放授权不完整，部分歌曲可能需要重登' : 'QQ 账号已同步，播放授权不完整，部分歌曲会自动换源'); statusEl.className = 'scan'; }
+    var persistWarning = !isKugou && info.saved === false;
+    if (statusEl) {
+      statusEl.textContent = persistWarning
+        ? '账号已同步，但登录凭据未能保存到本机'
+        : (manualPlaybackReady ? (isKugou ? '酷狗音乐会话已保存' : qqLoginStatusText(qqLoginStatus)) : (isKugou ? '酷狗账号已同步，播放授权不完整，部分歌曲可能需要重登' : 'QQ 账号已同步，播放授权不完整，部分歌曲会自动换源'));
+      statusEl.className = persistWarning ? 'fail' : 'scan';
+    }
     setManualCookieOpenForProvider(activeAccountProvider, false);
     offerLoginCookieExport(activeAccountProvider, info);
     setTimeout(function () {
       closeLoginModal();
-      showToast((manualPlaybackReady ? (isKugou ? '酷狗音乐已登录: ' : 'QQ 音乐已登录: ') : (isKugou ? '酷狗账号已同步: ' : 'QQ 账号已同步: ')) + (info.nickname || info.userId || ''));
+      showToast(persistWarning
+        ? (isKugou ? '酷狗音乐已登录，但登录凭据未能保存到本机，重启后需重新登录' : 'QQ 音乐已登录，但登录凭据未能保存到本机，重启后需重新登录')
+        : ((manualPlaybackReady ? (isKugou ? '酷狗音乐已登录: ' : 'QQ 音乐已登录: ') : (isKugou ? '酷狗账号已同步: ' : 'QQ 账号已同步: ')) + (info.nickname || info.userId || '')));
     }, 420);
   } catch (e) {
     if (statusEl) { statusEl.textContent = e && e.message ? e.message : (isKugou ? '酷狗会话保存失败' : 'QQ 会话保存失败'); statusEl.className = 'fail'; }
@@ -1542,6 +1590,7 @@ async function submitNeteaseCookieLogin() {
       body: JSON.stringify({ cookie: cookie })
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '网易云会话不可用');
+    var neteasePersistWarning = info.saved === false;
     loginStatus = info;
     activeAccountProvider = 'netease';
     neteaseManualCookieOpen = false;
@@ -1549,11 +1598,16 @@ async function submitNeteaseCookieLogin() {
     renderUserBtn();
     refreshUserPlaylists(true);
     loadHomeDiscover(true);
-    if (statusEl) { statusEl.textContent = '网易云会话已保存'; statusEl.className = 'scan'; }
+    if (statusEl) {
+      statusEl.textContent = neteasePersistWarning ? '网易云账号已连接，但登录凭据未能保存到本机' : '网易云会话已保存';
+      statusEl.className = neteasePersistWarning ? 'fail' : 'scan';
+    }
     offerLoginCookieExport('netease', info);
     setTimeout(function () {
       closeLoginModal();
-      showToast('网易云已登录: ' + (info.nickname || info.userId || ''));
+      showToast(neteasePersistWarning
+        ? '网易云音乐已登录，但登录凭据未能保存到本机，重启后需重新登录'
+        : '网易云已登录: ' + (info.nickname || info.userId || ''));
     }, 420);
   } catch (e) {
     if (statusEl) { statusEl.textContent = e && e.message ? e.message : '网易云会话保存失败'; statusEl.className = 'fail'; }
@@ -1572,7 +1626,11 @@ async function checkQr() {
     else if (r.code === 801) { $st.textContent = '请在 App 中扫码'; $st.className = ''; }
     else if (r.code === 802) { $st.textContent = '已扫码, 请在手机确认…'; $st.className = 'scan'; }
     else if (r.code === 803 && (r.loggedIn || r.hasCookie)) {
-      $st.textContent = r.pendingProfile ? '登录成功，正在同步账号资料…' : '登录成功！'; $st.className = 'scan';
+      var neteaseQrPersistWarning = r.saved === false;
+      $st.textContent = neteaseQrPersistWarning
+        ? '登录成功，但登录凭据未能保存到本机'
+        : (r.pendingProfile ? '登录成功，正在同步账号资料…' : '登录成功！');
+      $st.className = neteaseQrPersistWarning ? 'fail' : 'scan';
       stopQrPoll();
       loginStatus = r.loggedIn ? r : Object.assign({}, r, { loggedIn: true, pendingProfile: true, nickname: r.nickname || '网易云用户' });
       activeAccountProvider = 'netease';
@@ -1586,7 +1644,9 @@ async function checkQr() {
         }
         closeLoginModal();
         offerLoginCookieExport('netease', fresh);
-        showToast('欢迎 ' + (fresh && fresh.nickname ? fresh.nickname : ''));
+        showToast(neteaseQrPersistWarning
+          ? '欢迎 ' + (fresh && fresh.nickname ? fresh.nickname : '') + '，但登录凭据未能保存，重启后需重新登录'
+          : '欢迎 ' + (fresh && fresh.nickname ? fresh.nickname : ''));
       }, r.pendingProfile ? 1200 : 500);
     } else if (r.code === 803) {
       $st.textContent = '扫码已确认，但没有拿到登录凭证，请刷新二维码重试'; $st.className = 'fail';

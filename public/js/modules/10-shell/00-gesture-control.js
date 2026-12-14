@@ -33,6 +33,7 @@ var gestureLastInferenceAt = 0;
 var gestureLastInferenceErrorAt = 0;
 var gestureInferenceErrorCount = 0;
 var gestureLifecycleState = 'off';
+var gestureCameraStartFailed = false;
 var gestureHostResumeTimer = 0;
 var gestureLastHudSignature = '';
 var gestureLastHudAt = 0;
@@ -335,7 +336,7 @@ function gestureHostVisible() {
 
 function syncGestureCameraUi() {
   if (!fx) return;
-  var wantsGesture = fx.cam === 'gesture';
+  var wantsGesture = fx.cam === 'gesture' && !gestureCameraStartFailed;
   var starting = wantsGesture && gestureLifecycleState === 'starting';
   var running = wantsGesture && gestureActive && gestureLifecycleState === 'active';
   document.querySelectorAll('#cam-seg button').forEach(function (button) {
@@ -352,15 +353,16 @@ function setGestureLifecycleState(state) {
   syncGestureCameraUi();
 }
 
-function persistGestureCameraDisabled(reason) {
-  fx.cam = 'off';
+function markGestureCameraStartFailed(reason) {
+  // Keep the saved preference intact. A transient CDN/network or camera start
+  // failure must not permanently turn the feature off in the autosave.
+  gestureCameraStartFailed = true;
   syncGestureCameraUi();
-  try { saveLyricLayout({ user: true, reason: 'cam', syncDisk: true }); } catch (e) { }
-  if (reason) console.warn('[GestureCamera] disabled:', reason);
+  if (reason) console.warn('[GestureCamera] start failed:', reason);
 }
 
 function resumeSavedGestureControl(reason) {
-  if (!fx || fx.cam !== 'gesture') {
+  if (!fx || fx.cam !== 'gesture' || gestureCameraStartFailed) {
     syncGestureCameraUi();
     return Promise.resolve(false);
   }
@@ -379,7 +381,7 @@ function syncGestureControlHostVisibility(reason) {
     clearTimeout(gestureHostResumeTimer);
     gestureHostResumeTimer = 0;
   }
-  if (!fx || fx.cam !== 'gesture') {
+  if (!fx || fx.cam !== 'gesture' || gestureCameraStartFailed) {
     if (gestureActive || gestureStartPromise || gestureVideo || gestureCamera || gestureHands) stopGestureControl();
     else syncGestureCameraUi();
     return;
@@ -425,14 +427,14 @@ async function startGestureControlInternal(epoch) {
         throw new Error(permissionGrant && permissionGrant.error || 'GESTURE_CAMERA_PERMISSION_GRANT_FAILED');
       }
     }
-    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js');
-    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js');
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js');
+    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js');
     if (epoch !== gestureStartEpoch || fx.cam !== 'gesture') return false;
     gestureVideo = document.createElement('video');
     gestureVideo.playsInline = true; gestureVideo.muted = true;
     gestureVideo.style.display = 'none';
     document.body.appendChild(gestureVideo);
-    gestureHands = new Hands({ locateFile: function (f) { return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands/' + f; } });
+    gestureHands = new Hands({ locateFile: function (f) { return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f; } });
     // modelComplexity:1 比 0 更稳定, 但仍流畅. 提高 confidence 减少误检
     gestureHands.setOptions({ maxNumHands: 1, modelComplexity: gestureModelComplexity(), minDetectionConfidence: 0.58, minTrackingConfidence: 0.55 });
     gestureHands.onResults(function (res) {
@@ -484,9 +486,13 @@ async function startGestureControlInternal(epoch) {
     }
     console.warn('Gesture failed:', e);
     cleanupGestureControlRuntime('error');
-    var denied = /NotAllowed|Permission|permission|GESTURE_CAMERA/i.test(String(e && (e.name + ' ' + e.message) || e || ''));
-    showToast(denied ? '摄像头权限未开启，请在 Windows 隐私设置中允许桌面应用访问摄像头' : '手势启动失败，请检查摄像头是否被其他程序占用');
-    persistGestureCameraDisabled(e && (e.message || e.name) || e || 'startup-failed');
+    var errorText = String(e && (e.name + ' ' + e.message) || e || '');
+    var denied = /NotAllowed|Permission|permission|GESTURE_CAMERA/i.test(errorText);
+    var loadFailed = /SCRIPT_LOAD_(TIMEOUT|FAILED)|Failed to fetch|NetworkError|Importing a module script failed/i.test(errorText);
+    showToast(loadFailed
+      ? '手势识别库加载失败，请检查网络后重试'
+      : (denied ? '摄像头权限未开启，请在 Windows 隐私设置中允许桌面应用访问摄像头' : '手势启动失败，请检查摄像头是否被其他程序占用'));
+    markGestureCameraStartFailed(e && (e.message || e.name) || e || 'startup-failed');
     return false;
   }
 }

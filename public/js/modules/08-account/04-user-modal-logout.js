@@ -1,3 +1,29 @@
+function logoutApiFailed(result) {
+  return !result || result.ok === false;
+}
+async function requestAccountLogout(url) {
+  var result = await apiJson(url);
+  if (logoutApiFailed(result)) {
+    var error = new Error((result && result.error) || 'LOGOUT_API_FAILED');
+    error.result = result;
+    throw error;
+  }
+  return result;
+}
+async function clearDesktopLoginSessionChecked(methodName) {
+  var desktopLoginApi = window.desktopWindow;
+  if (!desktopLoginApi || typeof desktopLoginApi[methodName] !== 'function') {
+    return { ok: true, skipped: true };
+  }
+  var result = await Promise.resolve().then(function () { return desktopLoginApi[methodName](); });
+  if (result && result.ok === false) {
+    var error = new Error(result.error || 'DESKTOP_LOGIN_CLEAR_FAILED');
+    error.result = result;
+    throw error;
+  }
+  return result || { ok: true };
+}
+
 function loggedProviderCount() {
   return ['netease', 'qq', 'kugou', 'qishui'].filter(function (key) { return hasPlatformLogin(key); }).length;
 }
@@ -167,6 +193,8 @@ function resetAllProviderRendererLoginState() {
     homeDiscoverState.playlists = [];
     homeDiscoverState.podcasts = [];
   }
+  if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession();
+  if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('logout-all');
 }
 
 async function logoutAllAccounts() {
@@ -183,11 +211,29 @@ async function logoutAllAccounts() {
     button.textContent = '正在清除…';
   }
   try {
-    await Promise.allSettled([
-      apiJson('/api/logout'),
-      apiJson('/api/qq/logout'),
-      apiJson('/api/qishui/logout')
+    var results = await Promise.allSettled([
+      requestAccountLogout('/api/logout'),
+      requestAccountLogout('/api/qq/logout'),
+      requestAccountLogout('/api/qishui/logout'),
+      clearDesktopLoginSessionChecked('clearNeteaseMusicLogin'),
+      clearDesktopLoginSessionChecked('clearQQMusicLogin'),
+      clearDesktopLoginSessionChecked('clearQishuiMusicLogin')
     ]);
+    var failures = results.filter(function (item) {
+      return item.status === 'rejected' || (item.value && item.value.ok === false);
+    });
+    if (failures.length) {
+      console.warn('Logout all accounts incomplete:', failures.map(function (item) {
+        return item.status === 'rejected'
+          ? (item.reason && (item.reason.message || item.reason.code) || String(item.reason))
+          : (item.value && item.value.error || 'LOGOUT_CLEANUP_FAILED');
+      }));
+      showToast('部分账号的登录凭据未能清除，请重试或重启');
+      return;
+    }
+    var warnings = results.map(function (item) {
+      return item.status === 'fulfilled' && item.value && item.value.warning ? String(item.value.warning) : '';
+    }).filter(Boolean);
     resetAllProviderRendererLoginState();
     closeCollectModal();
     closeUserModal();
@@ -201,7 +247,7 @@ async function logoutAllAccounts() {
     if (typeof setHomeControlsLocked === 'function') setHomeControlsLocked(true);
     if (typeof updateEmptyHomeVisibility === 'function') updateEmptyHomeVisibility({ forceLoad: false });
     if (typeof renderHomeDashboard === 'function') renderHomeDashboard();
-    showToast('已退出全部账号');
+    showToast(warnings.length ? '已退出全部账号（部分登录窗口清理失败）' : '已退出全部账号');
   } catch (error) {
     console.warn('Logout all accounts failed:', error);
     showToast('清理未完成，请重启后重试');
@@ -217,13 +263,21 @@ async function logoutAllAccounts() {
 
 async function logoutActiveAccount() {
   if (activeAccountProvider === 'qishui') {
-    try { await apiJson('/api/qishui/logout'); } catch (e) { }
+    var qishuiLogoutWarning = '';
     try {
-      if (window.desktopWindow && typeof window.desktopWindow.clearQishuiMusicLogin === 'function') {
-        await window.desktopWindow.clearQishuiMusicLogin();
-      }
-    } catch (e) { }
+      var qishuiLogoutResult = await requestAccountLogout('/api/qishui/logout');
+      if (qishuiLogoutResult && qishuiLogoutResult.warning) qishuiLogoutWarning = String(qishuiLogoutResult.warning);
+      var qishuiNativeClear = await clearDesktopLoginSessionChecked('clearQishuiMusicLogin');
+      if (qishuiNativeClear && qishuiNativeClear.warning) qishuiLogoutWarning = String(qishuiNativeClear.warning);
+    } catch (error) {
+      console.warn('Qishui logout incomplete:', error);
+      showToast('汽水音乐登录凭据未能完全清除，请重试或重启');
+      return;
+    }
     qishuiLoginStatus = { provider: 'qishui', loggedIn: false, configured: false, oauthConfigured: false, oauthMissing: [], preview: false, nickname: '汽水音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, playbackKeyReady: false, playbackMode: 'recommend-match' };
+    if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('qishui');
+    if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('qishui', 'qishui-logout');
+    else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('qishui-logout');
     qishuiPlaylists = [];
     userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qishui'; });
     playlistCatalogRevision += 1;
@@ -233,7 +287,7 @@ async function logoutActiveAccount() {
     safeShelfRebuild('qishui-logout');
     if (hasAnyPlatformLogin()) updateUserModalUi();
     else closeUserModal();
-    showToast('已清除汽水音乐授权');
+    showToast(qishuiLogoutWarning ? '已清除汽水音乐授权（部分登录会话清理失败）' : '已清除汽水音乐授权');
     return;
   }
   if (activeAccountProvider === 'kugou') {
@@ -244,6 +298,9 @@ async function logoutActiveAccount() {
       }
     } catch (e) { }
     kugouLoginStatus = { provider: 'kugou', loggedIn: false, preview: false, nickname: '酷狗音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, playbackKeyReady: false };
+    if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('kugou');
+    if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('kugou', 'kugou-logout');
+    else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('kugou-logout');
     kugouPlaylists = [];
     userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'kugou'; });
     playlistCatalogRevision += 1;
@@ -256,14 +313,19 @@ async function logoutActiveAccount() {
     return;
   }
   if (activeAccountProvider === 'qq') {
-    try { await apiJson('/api/qq/logout'); } catch (e) { }
     try {
-      if (window.desktopWindow && typeof window.desktopWindow.clearQQMusicLogin === 'function') {
-        await window.desktopWindow.clearQQMusicLogin();
-      }
-    } catch (e) { }
+      await requestAccountLogout('/api/qq/logout');
+      await clearDesktopLoginSessionChecked('clearQQMusicLogin');
+    } catch (error) {
+      console.warn('QQ logout incomplete:', error);
+      showToast('QQ 音乐登录凭据未能完全清除，请重试或重启');
+      return;
+    }
     if (typeof clearQQPlaybackVipEvidence === 'function') clearQQPlaybackVipEvidence();
     qqLoginStatus = { provider: 'qq', loggedIn: false, preview: false, nickname: 'QQ 音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false };
+    if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('qq');
+    if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('qq', 'qq-logout');
+    else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('qq-logout');
     qqPlaylists = [];
     userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qq'; });
     playlistCatalogRevision += 1;
@@ -278,13 +340,18 @@ async function logoutActiveAccount() {
   doLogout();
 }
 async function doLogout() {
-  await apiJson('/api/logout');
   try {
-    if (window.desktopWindow && typeof window.desktopWindow.clearNeteaseMusicLogin === 'function') {
-      await window.desktopWindow.clearNeteaseMusicLogin();
-    }
-  } catch (e) { }
+    await requestAccountLogout('/api/logout');
+    await clearDesktopLoginSessionChecked('clearNeteaseMusicLogin');
+  } catch (error) {
+    console.warn('Netease logout incomplete:', error);
+    showToast('网易云登录凭据未能完全清除，请重试或重启');
+    return;
+  }
   loginStatus = { loggedIn: false };
+  if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('netease');
+  if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('netease', 'netease-logout');
+  else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('netease-logout');
   neteasePlaylists = [];
   if (!hasPlatformLogin('netease') || loggedProviderCount() < 2) dualAccountMode = false;
   activeAccountProvider = firstLoggedProvider();

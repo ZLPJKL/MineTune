@@ -19,6 +19,7 @@ assert.match(mainText, /ipcMain\.handle\('minetune-gesture-camera-request-permis
 assert.match(preloadText, /requestGestureCameraPermission:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('minetune-gesture-camera-request-permission'\)/);
 assert.match(gestureText, /requestGestureCameraPermission\(\)/);
 assert.match(gestureText, /cleanupGestureControlRuntime\('error'\);[\s\S]{0,220}GESTURE_CAMERA/i);
-assert.match(gestureText, /persistGestureCameraDisabled\(/);
+assert.match(gestureText, /function\s+markGestureCameraStartFailed\s*\(reason\)/);
+assert.doesNotMatch(gestureText, /function\s+persistGestureCameraDisabled\s*\(/);
 
 console.log('OK gesture-camera-permission');

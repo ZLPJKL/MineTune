@@ -18,6 +18,8 @@ function makeContentListManager() {
   var contentTotalCount = 0;
   var contentHasMore = false;
   var contentLoadingMore = false;
+  var contentLoadFailed = false;
+  var contentLoadRetryAt = 0;
   var sourceCard = null;
   var requestToken = 0;
   var contentWarmPrefetchTimer = 0;
@@ -122,7 +124,9 @@ function makeContentListManager() {
       ? (contentCount ? (contentCount + ' 项播客内容') : (isLoading ? '正在载入' : '暂无播客内容'))
       : (playableCount ? (playableCount + ' 首歌曲') : (isLoading ? '正在载入' : '暂无可播放歌曲'));
     if (contentKind !== 'podcast' && contentTotalCount && contentTotalCount > playableCount) {
-      countLabel = playableCount + '/' + contentTotalCount + (contentLoadingMore ? ' loading' : ' loaded');
+      countLabel = playableCount + '/' + contentTotalCount + (contentLoadFailed ? ' 加载失败' : (contentLoadingMore ? ' loading' : ' loaded'));
+    } else if (contentLoadFailed) {
+      countLabel += ' 加载失败';
     }
     ctx.fillText(countLabel, 74, 128);
     var coverUrl = sourceCard && sourceCard.item && sourceCard.item.cover;
@@ -266,6 +270,12 @@ function makeContentListManager() {
 
   async function loadMoreContentRows(reason) {
     if (!open || contentLoadingMore || !contentHasMore || !contentSource) return false;
+    if (contentLoadFailed) {
+      var retryReason = reason === 'scroll' || reason === 'next' || reason === 'prev' || reason === 'manual';
+      if (!retryReason || Date.now() < contentLoadRetryAt) return false;
+      contentLoadFailed = false;
+      contentLoadRetryAt = 0;
+    }
     var url = contentPageUrl(contentNextOffset);
     if (!url && contentSource.provider !== 'minetune') return false;
     var token = requestToken;
@@ -277,6 +287,8 @@ function makeContentListManager() {
         : await apiJson(url);
       if (!open || token !== requestToken) return false;
       var tracks = r && r.tracks || [];
+      contentLoadFailed = false;
+      contentLoadRetryAt = 0;
       var before = allTracks.length;
       var added = appendContentTracks(tracks);
       contentNextOffset = Math.max(contentNextOffset + tracks.length, Number(r && r.nextOffset) || (contentNextOffset + tracks.length));
@@ -291,7 +303,12 @@ function makeContentListManager() {
       return added > 0;
     } catch (e) {
       console.warn('[ShelfContentLoadMore]', reason || '', e);
-      if (open && token === requestToken) showToast('歌单后续加载失败');
+      if (open && token === requestToken) {
+        contentLoadFailed = true;
+        contentLoadRetryAt = Date.now() + 2000;
+        panelDirty = true;
+        showToast('歌单后续加载失败，可上下滚动重试');
+      }
       return false;
     } finally {
       if (open && token === requestToken) {
@@ -303,6 +320,7 @@ function makeContentListManager() {
 
   function maybeLoadMoreContentRows(reason) {
     if (!contentHasMore || contentLoadingMore || !contentSource || !allTracks.length || isLoadingContent()) return;
+    if (contentLoadFailed && (reason === 'update' || Date.now() < contentLoadRetryAt)) return;
     prefetchContentCoversAround(centerTarget, reason || 'scroll');
     var remaining = (allTracks.length - 1) - Math.round(centerTarget);
     if (remaining <= CONTENT_PREFETCH_AHEAD) {
@@ -487,14 +505,14 @@ function makeContentListManager() {
     row.texture.needsUpdate = true;
   }
 
-  function place(row, i) {
+  function place(row, i, frameMetrics) {
     var delta = row.index - centerSmooth;
     var absD = Math.abs(delta);
     if (absD > CONTENT_VISIBLE_RADIUS + 0.5) { row.mesh.visible = false; return; }
     row.mesh.visible = true;
     row.mesh.renderOrder = 240 + Math.round((CONTENT_VISIBLE_RADIUS + 1 - Math.min(absD, CONTENT_VISIBLE_RADIUS + 1)) * 14);
     var nowT = uniforms.uTime.value;
-    var layout = detailLayout();
+    var layout = frameMetrics ? frameMetrics.layout : detailLayout();
     var revealRaw = Math.max(0, Math.min(1, (nowT - rowAnimAt - absD * 0.040) / (layout.rowDuration || 0.72)));
     var reveal = revealRaw * revealRaw * (3 - 2 * revealRaw);
     var parX = pointerParallax.x || 0;
@@ -502,8 +520,8 @@ function makeContentListManager() {
     var parWeight = Math.max(0, 1 - absD * 0.12);
     var pulse = row.fxPulse || 0;
     var settle = group && group.userData ? (group.userData.rowSettle || 0) : 0;
-    var shelfLook = shelfSettings();
-    var skullDetail = shouldUseSkullSafeShelfCamera();
+    var shelfLook = frameMetrics ? frameMetrics.shelfLook : shelfSettings();
+    var skullDetail = frameMetrics ? frameMetrics.skullDetail : shouldUseSkullSafeShelfCamera();
     var introStrength = layout.intro == null ? 1 : layout.intro;
     var parallax = layout.parallax == null ? 1 : layout.parallax;
     var rowBaseX = skullDetail ? 0.22 : -0.04;
@@ -654,6 +672,8 @@ function makeContentListManager() {
       contentTotalCount = Number(fromCard && fromCard.item && fromCard.item.trackCount) || 0;
       contentHasMore = false;
       contentLoadingMore = false;
+      contentLoadFailed = false;
+      contentLoadRetryAt = 0;
       clearContentWarmPrefetch();
       contentCoverPrefetchKey = '';
       if (!group) {
@@ -791,6 +811,8 @@ function makeContentListManager() {
       contentTotalCount = 0;
       contentHasMore = false;
       contentLoadingMore = false;
+      contentLoadFailed = false;
+      contentLoadRetryAt = 0;
       clearContentWarmPrefetch();
       contentCoverPrefetchKey = '';
       sourceCard = null;
@@ -837,6 +859,7 @@ function makeContentListManager() {
       var parY = pointerParallax.y || 0;
       var layout = detailLayout();
       var skullDetail = shouldUseSkullSafeShelfCamera();
+      var shelfLook = shelfSettings();
       var introMix = intro * (layout.intro == null ? 1 : layout.intro);
       var parallax = layout.parallax == null ? 1 : layout.parallax;
       var dynamicDetail = !skullDetail && shouldUseShelfDynamicCamera('shelf-detail') && camera;
@@ -877,10 +900,11 @@ function makeContentListManager() {
       if (panel && panel.mesh) {
         var pr = Math.max(0, Math.min(1, (uniforms.uTime.value - openAnimAt) / (layout.openDuration || 0.72)));
         pr = pr * pr * (3 - 2 * pr);
-        panel.mesh.material.opacity = 0.86 * pr * shelfSettings().opacity;
+        panel.mesh.material.opacity = 0.86 * pr * shelfLook.opacity;
       }
+      var frameMetrics = { layout: layout, shelfLook: shelfLook, skullDetail: skullDetail };
       for (var i = 0; i < rows.length; i++) {
-        place(rows[i], i);
+        place(rows[i], i, frameMetrics);
         var isC = Math.abs(rows[i].index - centerSmooth) < 0.5;
         if (rows[i].lastCenter !== isC) {
           rows[i].lastCenter = isC;

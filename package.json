@@ -55,7 +55,7 @@
       "!public/index.*.html",
       "public/index.html"
     ],
-    "asar": false,
+  "asar": true,
     "win": {
       "executableName": "MineTune",
       "icon": "build/icon.ico",

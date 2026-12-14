@@ -412,12 +412,12 @@ async function loadMorePlaylistPanelDetailTracks(reason) {
     }
     return added > 0;
   } catch (e) {
-    if (playlistPanelDetailState.token !== token || (e && e.name === 'AbortError')) return false;
+    if (playlistPanelDetailState.token !== token || playlistPanelDetailState.key !== st.key) return false;
     console.warn('[PlaylistPanelDetailPage]', pid, reason, e);
     st.loading = false;
     st.loadingMore = false;
     st.hasMore = false;
-    st.error = 'PLAYLIST_DETAIL_PAGE_FAILED';
+    st.error = e && e.name === 'AbortError' ? 'PLAYLIST_DETAIL_TIMEOUT' : 'PLAYLIST_DETAIL_PAGE_FAILED';
     st.message = st.tracks.length ? '后续歌曲载入失败，可继续滚动重试' : '歌单详情加载失败，请稍后重试';
     if (reason === 'initial') renderPlaylistPanelDetailState();
     else renderPlaylistPanelDetailRows();

@@ -751,6 +751,7 @@ async function setCamMode(m) {
   if (m === 'head') m = 'gesture'; // v8: 头部追踪已下线, 兼容旧设置
   m = m === 'gesture' ? 'gesture' : 'off';
   fx.cam = m;
+  gestureCameraStartFailed = false;
   if (m === 'off') {
     stopGestureControl();
     syncGestureCameraUi();

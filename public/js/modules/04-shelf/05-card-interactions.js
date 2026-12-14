@@ -1,10 +1,12 @@
 // ============================================================
+var shelfPointerNdc = new THREE.Vector2();
+var shelfPointerRaycaster = new THREE.Raycaster();
 function raycasterFromPointerEvent(e) {
   var mx = (e.clientX / innerWidth) * 2 - 1;
   var my = -(e.clientY / innerHeight) * 2 + 1;
-  var rc = new THREE.Raycaster();
-  rc.setFromCamera(new THREE.Vector2(mx, my), camera);
-  return rc;
+  shelfPointerNdc.set(mx, my);
+  shelfPointerRaycaster.setFromCamera(shelfPointerNdc, camera);
+  return shelfPointerRaycaster;
 }
 function pointerCardHit(rc, e, screenPad) {
   if (!shelfManager) return null;

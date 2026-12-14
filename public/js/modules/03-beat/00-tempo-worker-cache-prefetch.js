@@ -153,32 +153,36 @@ async function analyzeMusicTempoInWorker(buffer, token) {
     var worker = new Worker(getMusicTempoWorkerUrl());
     return await new Promise(function (resolve) {
       var done = false;
-      var timer = setTimeout(function () {
-        if (done) return;
-        done = true;
-        worker.terminate();
-        resolve(null);
-      }, 16000);
-      worker.onmessage = function (ev) {
+      var tokenTimer = null;
+      function finish(data) {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        if (tokenTimer) clearInterval(tokenTimer);
         worker.terminate();
+        resolve(data);
+      }
+      var timer = setTimeout(function () {
+        finish(null);
+      }, 16000);
+      tokenTimer = setInterval(function () {
+        if (done) return;
+        if (token !== beatMapToken) finish(null);
+      }, 80);
+      worker.onmessage = function (ev) {
+        if (done) return;
         var data = ev.data || {};
         if (!data.ok) {
           console.warn('music-tempo worker failed:', data.error);
-          resolve(null);
+          finish(null);
           return;
         }
-        resolve(data);
+        finish(data);
       };
       worker.onerror = function (err) {
         if (done) return;
-        done = true;
-        clearTimeout(timer);
-        worker.terminate();
         console.warn('music-tempo worker error:', err && err.message ? err.message : err);
-        resolve(null);
+        finish(null);
       };
       worker.postMessage({
         mono: mono.buffer,
@@ -303,8 +307,9 @@ async function ensureBeatDiskCacheStatus() {
   return beatDiskCacheStatus;
 }
 
-async function readBeatDiskCache(key) {
-  if (!key || beatMapCache[key]) return beatMapCache[key] || null;
+async function readBeatDiskCache(key, opts) {
+  opts = opts || {};
+  if (!key || (!opts.forceDisk && beatMapCache[key])) return beatMapCache[key] || null;
   var st = await ensureBeatDiskCacheStatus();
   if (!st.enabled) return null;
   try {

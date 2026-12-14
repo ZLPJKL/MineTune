@@ -126,7 +126,7 @@ test('a failed player-info resolution retries immediately and cached audio canno
     if (url.pathname === '/luna/pc/me') return { body: validProfile };
     if (url.pathname === '/luna/pc/track_v2') return { body: { data: {
       track: { id: 'recover-stream', duration_ms: 180000 },
-      track_player: { url_player_info: 'https://media.example/player-info' },
+      track_player: { url_player_info: 'https://api.qishui.com/player-info' },
     } } };
     if (url.pathname === '/player-info') {
       playerRequests++;
@@ -143,6 +143,25 @@ test('a failed player-info resolution retries immediately and cached audio canno
   const restricted = await qishui.handleQishuiSongUrl({ id: 'recover-stream', need_vip: true }, cookie);
   assert.equal(restricted.playable, false);
   assert.equal(restricted.reason, 'vip_required');
+});
+
+test('third-party player-info URLs are rejected before any account cookie is sent', async t => {
+  let foreignRequests = 0;
+  mockRequests(t, url => {
+    if (url.pathname === '/luna/pc/me') return { body: validProfile };
+    if (url.pathname === '/luna/pc/track_v2') return { body: { data: {
+      track: { id: 'foreign-player-info', duration_ms: 180000 },
+      track_player: { url_player_info: 'https://media.example/player-info' },
+    } } };
+    if (url.hostname === 'media.example') {
+      foreignRequests++;
+      return { body: { Result: { Data: { PlayInfoList: [{ MainPlayUrl: 'https://media.example/leaked.m4a' }] } } } };
+    }
+    throw new Error('Unexpected request: ' + url.href);
+  });
+  const result = await qishui.handleQishuiSongUrl({ id: 'foreign-player-info' }, cookie);
+  assert.equal(foreignRequests, 0, 'a player-info URL outside qishui.com must not receive the account cookie');
+  assert.equal(result.playable, false);
 });
 
 test('playback settles under a wall-clock deadline even when DNS or the response never emits an event', async t => {

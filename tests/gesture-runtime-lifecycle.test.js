@@ -172,9 +172,11 @@ vm.runInContext(gestureText, context, { filename: '00-gesture-control.js' });
   assert.equal(context.gestureActive, true);
   assert.equal(context.gestureLifecycleState, 'active');
 
-  context.persistGestureCameraDisabled('test');
-  assert.equal(context.fx.cam, 'off');
-  assert.equal(savedReason, 'cam');
+  context.markGestureCameraStartFailed('test');
+  assert.equal(context.fx.cam, 'gesture', 'a transient start failure must not rewrite the saved camera preference');
+  assert.equal(savedReason, '');
+  assert.equal(context.gestureCameraStartFailed, true);
+  assert.equal(await context.resumeSavedGestureControl('test'), false, 'a failed start must not retry in a visibility loop');
 
   assert.match(splashText, /finishSplashReveal[\s\S]{0,420}resumeSavedGestureControl/);
   assert.match(powerText, /syncGestureControlHostVisibility\('desktop-runtime-state'\)/);

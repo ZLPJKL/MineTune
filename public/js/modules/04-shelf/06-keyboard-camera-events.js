@@ -3,7 +3,7 @@ function isFreeCameraControlCode(code) {
 }
 function consumeFreeCameraKeyEvent(e, isDown) {
   if (isTypingTarget(e.target)) return false;
-  if (isDown && e.code === 'KeyR') {
+  if (isDown && e.code === 'KeyR' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return true;
@@ -11,7 +11,7 @@ function consumeFreeCameraKeyEvent(e, isDown) {
     return true;
   }
   if (!freeCamera || !freeCamera.active) return false;
-  if (isDown && e.code === 'KeyK') {
+  if (isDown && e.code === 'KeyK' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     e.stopImmediatePropagation();
     resetFreeCameraToDefault();
@@ -34,7 +34,8 @@ function isPlaybackSpaceKey(e) {
     !e.shiftKey &&
     !e.metaKey &&
     !(freeCamera && freeCamera.active) &&
-    !isTypingTarget(e.target)
+    !isTypingTarget(e.target) &&
+    !isInteractiveActivationTarget(e.target)
   );
 }
 document.addEventListener('keydown', function (e) {
@@ -45,6 +46,7 @@ document.addEventListener('keyup', function (e) {
 }, true);
 document.addEventListener('keydown', function (e) {
   if (isTypingTarget(e.target)) return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (isPlaybackSpaceKey(e)) return;
   markRenderInteraction('keyboard', 700);
   if (e.code === 'KeyK') {

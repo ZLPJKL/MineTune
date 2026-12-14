@@ -117,6 +117,9 @@ async function refreshLoginStatus(force) {
       loadHomeDiscover(true);
       syncLikeStatusForSongs(playQueue.concat(playlist || []));
     } else {
+      if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('netease');
+      if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('netease', 'netease-status-logged-out');
+      else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('netease-status-logged-out');
       neteasePlaylists = [];
       userPlaylists = (builtInPlaylists || []).concat(qqPlaylists || [], kugouPlaylists || [], qishuiPlaylists || [], spotifyPlaylists || []);
       playlistCatalogRevision += 1;
@@ -215,14 +218,20 @@ async function refreshQQLoginStatus(options) {
     var query = '/api/qq/login/status?t=' + Date.now() + (options.forceVip ? '&forceVip=1' : '');
     var info = await apiJson(query);
     var prevLogged = !!qqLoginStatus.loggedIn;
+    var hadLogin = !!(prevLogged || qqLoginWasLoggedIn);
     qqLoginStatus = normalizeQQLoginStatus(info);
     auditProviderVipState('qq', qqLoginStatus);
     if (!qqLoginStatus.loggedIn) {
-      if (prevLogged || qqLoginWasLoggedIn) showToast(qqLoginStatus.stale ? 'QQ 音乐登录已失效' : 'QQ 音乐已掉登录');
-      qqPlaylists = [];
-      userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qq'; });
-      playlistCatalogRevision += 1;
-      homeDiscoverState.loaded = false;
+      if (hadLogin) {
+        showToast(qqLoginStatus.stale ? 'QQ 音乐登录已失效' : 'QQ 音乐已掉登录');
+        if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('qq');
+        if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('qq', 'qq-status-logged-out');
+        else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('qq-status-logged-out');
+        qqPlaylists = [];
+        userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qq'; });
+        playlistCatalogRevision += 1;
+        homeDiscoverState.loaded = false;
+      }
     } else if (!userPlaylists.some(function (pl) { return pl && pl.provider === 'qq'; })) {
       homeDiscoverState.loaded = false;
       homeDiscoverState.loggedIn = true;
@@ -349,6 +358,9 @@ async function refreshKugouLoginStatus() {
     auditProviderVipState('kugou', kugouLoginStatus);
     if (!kugouLoginStatus.loggedIn) {
       if (prevLogged || kugouLoginWasLoggedIn) showToast(kugouLoginStatus.stale ? '酷狗音乐登录已失效' : '酷狗音乐已掉登录');
+      if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('kugou');
+      if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('kugou', 'kugou-status-logged-out');
+      else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('kugou-status-logged-out');
       kugouPlaylists = [];
       userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'kugou'; });
       playlistCatalogRevision += 1;
@@ -417,14 +429,20 @@ async function refreshQishuiLoginStatus() {
     var info = await apiJson('/api/qishui/status?t=' + Date.now());
     if (info && info.error && !info.reauthRequired) throw new Error(info.error);
     var prevLogged = !!qishuiLoginStatus.loggedIn;
+    var hadLogin = !!(prevLogged || qishuiLoginWasLoggedIn);
     qishuiLoginStatus = normalizeQishuiLoginStatus(info);
     auditProviderVipState('qishui', qishuiLoginStatus);
     if (!qishuiLoginStatus.loggedIn) {
-      if (prevLogged || qishuiLoginWasLoggedIn) showToast(qishuiLoginStatus.reauthRequired ? '汽水音乐登录已失效，请重新扫码' : '汽水音乐授权已清除');
-      qishuiPlaylists = [];
-      userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qishui'; });
-      playlistCatalogRevision += 1;
-      homeDiscoverState.loaded = false;
+      if (hadLogin) {
+        showToast(qishuiLoginStatus.reauthRequired ? '汽水音乐登录已失效，请重新扫码' : '汽水音乐授权已清除');
+        if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('qishui');
+        if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('qishui', 'qishui-status-logged-out');
+        else if (typeof resetPlaylistCatalogSyncState === 'function') resetPlaylistCatalogSyncState('qishui-status-logged-out');
+        qishuiPlaylists = [];
+        userPlaylists = userPlaylists.filter(function (pl) { return pl.provider !== 'qishui'; });
+        playlistCatalogRevision += 1;
+        homeDiscoverState.loaded = false;
+      }
     } else if (!userPlaylists.some(function (pl) { return pl && pl.provider === 'qishui'; })) {
       homeDiscoverState.loaded = false;
       homeDiscoverState.loggedIn = true;

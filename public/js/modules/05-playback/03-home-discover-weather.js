@@ -160,7 +160,7 @@ function renderHomeDiscover() {
   renderHomeTiles();
 }
 async function loadHomeDiscover(force) {
-  if (homeDiscoverState.loading) return;
+  if (homeDiscoverState.loading && !force) return;
   if (homeDiscoverState.loaded && !force) return;
   var token = ++homeDiscoverToken;
   homeDiscoverState.loading = true;

@@ -34,11 +34,30 @@ function renderMyPodcastRadioItems(key, title, items) {
     }).join('');
   animateVisiblePanelList($pod, '.pl-card', document.getElementById('playlist-panel'));
 }
+var playlistQueueLoadSequence = 0;
+function beginPlaylistQueueLoadRequest(reason) {
+  if (typeof cancelPlaylistQueueHydration === 'function') {
+    cancelPlaylistQueueHydration(reason || 'playlist-load-request');
+  }
+  playlistQueueLoadSequence += 1;
+  return playlistQueueLoadSequence;
+}
+function invalidatePlaylistQueueLoadRequests(reason) {
+  playlistQueueLoadSequence += 1;
+  if (typeof cancelPlaylistQueueHydration === 'function') {
+    cancelPlaylistQueueHydration(reason || 'playlist-load-invalidated');
+  }
+}
+function playlistQueueLoadRequestIsCurrent(seq) {
+  return seq === playlistQueueLoadSequence;
+}
 async function openMyPodcastCollection(key, title) {
   if (!key) return;
+  var loadSeq = beginPlaylistQueueLoadRequest('podcast-collection');
   showLoading();
   try {
     var r = await apiJson('/api/podcast/my/items?key=' + encodeURIComponent(key) + '&limit=' + PLAYLIST_LAZY_BATCH_SIZE);
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
     if (r && r.loggedIn === false) { showLoginModal(); return; }
     var items = r.items || [];
     myPodcastItems[key] = items;
@@ -55,22 +74,26 @@ async function openMyPodcastCollection(key, title) {
       safeShelfRebuild('podcast-collection-voice', true);
       forcePlaybackControlsInteractive();
       await playQueueAt(0);
+      if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
       showToast('载入: ' + (title || '喜欢的声音'));
       return;
     }
     renderMyPodcastRadioItems(key, title, items);
   } catch (e) {
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
     console.warn(e);
     showToast('播客加载失败');
   } finally {
-    hideLoading();
+    if (playlistQueueLoadRequestIsCurrent(loadSeq)) hideLoading();
   }
 }
 async function loadPodcastRadioIntoQueue(id, autoplay, title) {
   if (!id) return;
+  var loadSeq = beginPlaylistQueueLoadRequest('podcast-radio');
   showLoading();
   try {
     var r = await apiJson('/api/podcast/programs?id=' + encodeURIComponent(id) + '&limit=' + PLAYLIST_LAZY_BATCH_SIZE);
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
     if (r.error) { showToast('播客加载失败: ' + r.error); return; }
     if (!r.programs || !r.programs.length) { showToast('播客暂无可播放节目'); return; }
     playQueue = r.programs.map(cloneSong);
@@ -80,12 +103,14 @@ async function loadPodcastRadioIntoQueue(id, autoplay, title) {
     safeShelfRebuild('podcast-radio', true);
     forcePlaybackControlsInteractive();
     if (autoplay) await playQueueAt(0);
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
     showToast('载入: ' + (title || '播客'));
   } catch (e) {
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return;
     console.warn(e);
     showToast('播客加载失败');
   } finally {
-    hideLoading();
+    if (playlistQueueLoadRequestIsCurrent(loadSeq)) hideLoading();
   }
 }
 function playlistQueueSource(id) {
@@ -215,8 +240,8 @@ async function loadPlaylistIntoQueueById(id, autoplay, title, opts) {
     homeSuppressed = false;
     updateEmptyHomeVisibility();
   }
+  var loadSeq = beginPlaylistQueueLoadRequest('new-playlist');
   showLoading();
-  cancelPlaylistQueueHydration('new-playlist');
   var source = playlistQueueSource(id);
   var token = (queueHydrationState && queueHydrationState.token || 0) + 1;
   var r = null;
@@ -235,11 +260,13 @@ async function loadPlaylistIntoQueueById(id, autoplay, title, opts) {
       };
     }
   } catch (e) {
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return false;
     console.warn('[PlaylistLoadFirstPage]', id, e);
     showToast('歌单首批加载失败');
     hideLoading();
     return false;
   }
+  if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return false;
   try {
     if (!seedTracks.length) {
       showToast(r && (r.message || r.error) || '歌单为空');
@@ -285,7 +312,9 @@ async function loadPlaylistIntoQueueById(id, autoplay, title, opts) {
     if (autoplay) {
       try {
         await playQueueAt(currentIdx, { preserveHomeState: !!opts.preserveHomeState });
+        if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return false;
       } catch (playErr) {
+        if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return false;
         console.warn('[PlaylistAutoplay]', id, playErr);
         showToast('歌单已载入，播放启动失败');
       }
@@ -302,12 +331,13 @@ async function loadPlaylistIntoQueueById(id, autoplay, title, opts) {
     }
     return true;
   } catch (e) {
+    if (!playlistQueueLoadRequestIsCurrent(loadSeq)) return false;
     console.warn('[PlaylistLoadState]', id, e);
     forcePlaybackControlsInteractive();
     showToast('歌单已载入，界面刷新失败');
     return false;
   } finally {
-    hideLoading();
+    if (playlistQueueLoadRequestIsCurrent(loadSeq)) hideLoading();
   }
 }
 

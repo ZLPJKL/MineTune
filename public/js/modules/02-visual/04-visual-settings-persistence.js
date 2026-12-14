@@ -87,6 +87,10 @@ function coverTextureSizeForResolution(v) {
 }
 var currentFxAutosaveDiskTimer = null;
 var currentFxAutosaveDiskPayload = null;
+// An earlier startup module may read the autosave before this file's top-level
+// initializers run. Keep that first read in the cache instead of resetting it.
+var currentFxAutosaveStorageCache = typeof currentFxAutosaveStorageCache === 'undefined' ? null : currentFxAutosaveStorageCache;
+var currentFxAutosaveStorageCacheReady = typeof currentFxAutosaveStorageCacheReady === 'undefined' ? false : currentFxAutosaveStorageCacheReady;
 var currentFxAutosaveBootAt = Date.now();
 var currentFxAutosaveUserDirty = false;
 var currentFxAutosaveLastUserReason = '';
@@ -148,6 +152,7 @@ function chooseCurrentFxAutosaveRaw(localRaw, diskRaw) {
   return localRaw;
 }
 function readCurrentFxAutosaveStorageRaw() {
+  if (currentFxAutosaveStorageCacheReady) return currentFxAutosaveStorageCache;
   var localRaw = null;
   try {
     var rawText = localStorage.getItem(CURRENT_FX_AUTOSAVE_STORE_KEY);
@@ -155,7 +160,10 @@ function readCurrentFxAutosaveStorageRaw() {
     localRaw = parseCurrentFxAutosaveText(rawText);
   } catch (e) { }
   var diskRaw = readDesktopCurrentFxAutosaveRaw();
-  return migrateStoredDesktopLyricsLock(chooseCurrentFxAutosaveRaw(localRaw, diskRaw));
+  var resolved = migrateStoredDesktopLyricsLock(chooseCurrentFxAutosaveRaw(localRaw, diskRaw));
+  currentFxAutosaveStorageCache = resolved;
+  currentFxAutosaveStorageCacheReady = true;
+  return resolved;
 }
 function migrateStoredDesktopLyricsLock(payload) {
   payload = plainCurrentFxAutosavePayload(payload);
@@ -331,7 +339,11 @@ function readSavedLyricLayout() {
       playlistPanelOpenDuration: savedPlaylistPanelOpenDuration,
       playlistPanelCloseDuration: savedPlaylistPanelCloseDuration,
       backgroundColorCustom: savedBgCustom,
-      backgroundImage: savedBgAlbumCover ? '' : normalizeCustomBackgroundImage(raw.backgroundImage),
+      backgroundImage: savedBgAlbumCover
+        ? ''
+        : (savedBgMedia
+          ? (savedBgMedia.type === 'image' ? savedBgMedia.src : '')
+          : normalizeCustomBackgroundImage(raw.backgroundImage)),
       backgroundMedia: savedBgAlbumCover ? null : savedBgMedia,
       backgroundAlbumCover: savedBgAlbumCover,
       backgroundMediaCropX: savedBgCropX,
@@ -486,18 +498,34 @@ function queueCurrentFxAutosaveDiskWrite(payload) {
     if (next) persistCurrentFxAutosaveDisk(next, false);
   }, 220);
 }
+function writeCurrentFxAutosaveLocalNow(payload) {
+  try {
+    localStorage.setItem(CURRENT_FX_AUTOSAVE_STORE_KEY, JSON.stringify(payload));
+    try { localStorage.removeItem(LYRIC_LAYOUT_STORE_KEY); } catch (cleanupError) { }
+    return true;
+  } catch (localError) {
+    console.warn('[FxAutosave] localStorage write failed, disk mirror will be used:', localError);
+    return false;
+  }
+}
+function flushCurrentFxAutosavePendingWrites() {
+  if (currentFxAutosaveDiskTimer) {
+    clearTimeout(currentFxAutosaveDiskTimer);
+    currentFxAutosaveDiskTimer = null;
+  }
+  if (currentFxAutosaveDiskPayload) {
+    var diskNext = currentFxAutosaveDiskPayload;
+    currentFxAutosaveDiskPayload = null;
+    persistCurrentFxAutosaveDisk(diskNext, true);
+  }
+}
 function writeCurrentFxAutosavePayload(payload, opts) {
   opts = opts || {};
   payload = plainCurrentFxAutosavePayload(payload);
   if (!payload) return false;
-  var localOk = true;
-  try {
-    localStorage.setItem(CURRENT_FX_AUTOSAVE_STORE_KEY, JSON.stringify(payload));
-    try { localStorage.removeItem(LYRIC_LAYOUT_STORE_KEY); } catch (cleanupError) { }
-  } catch (localError) {
-    localOk = false;
-    console.warn('[FxAutosave] localStorage write failed, disk mirror will be used:', localError);
-  }
+  currentFxAutosaveStorageCache = payload;
+  currentFxAutosaveStorageCacheReady = true;
+  var localOk = writeCurrentFxAutosaveLocalNow(payload);
   if (opts.syncDisk) {
     if (currentFxAutosaveDiskTimer) {
       clearTimeout(currentFxAutosaveDiskTimer);
@@ -509,6 +537,10 @@ function writeCurrentFxAutosavePayload(payload, opts) {
     queueCurrentFxAutosaveDiskWrite(payload);
   }
   return localOk;
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('pagehide', flushCurrentFxAutosavePendingWrites);
+  window.addEventListener('beforeunload', flushCurrentFxAutosavePendingWrites);
 }
 function markCurrentFxAutosaveUserDirty(reason) {
   currentFxAutosaveUserDirty = true;
@@ -739,6 +771,13 @@ function saveLyricLayout(opts) {
     var presetForSave = startupVisualPreviewActive && !playing && currentIdx < 0
       ? playbackVisualPreset
       : clampRange(Number(fx.preset) || 0, 0, presetMeta.length - 1);
+    var saveBackgroundAlbumCover = fx.backgroundAlbumCover === true;
+    var saveBackgroundMedia = saveBackgroundAlbumCover ? null : normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage);
+    var saveBackgroundImage = saveBackgroundAlbumCover
+      ? ''
+      : (saveBackgroundMedia && saveBackgroundMedia.type === 'image'
+        ? ''
+        : normalizeCustomBackgroundImage(fx.backgroundImage));
     var autosavePayload = {
       currentAutosaveSchema: CURRENT_FX_AUTOSAVE_SCHEMA,
       autosavedAt: Date.now(),
@@ -829,8 +868,8 @@ function saveLyricLayout(opts) {
       playlistPanelOpenDuration: clampRange(fx.playlistPanelOpenDuration == null ? fxDefaults.playlistPanelOpenDuration : Number(fx.playlistPanelOpenDuration), 0.08, 0.72),
       playlistPanelCloseDuration: clampRange(fx.playlistPanelCloseDuration == null ? fxDefaults.playlistPanelCloseDuration : Number(fx.playlistPanelCloseDuration), 0.06, 0.48),
       backgroundColorCustom: fx.backgroundColorMode === 'custom' || !!fx.backgroundColorCustom,
-      backgroundImage: fx.backgroundAlbumCover === true ? '' : normalizeCustomBackgroundImage(fx.backgroundImage),
-      backgroundMedia: fx.backgroundAlbumCover === true ? null : normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage),
+      backgroundImage: saveBackgroundImage,
+      backgroundMedia: saveBackgroundMedia,
       backgroundAlbumCover: fx.backgroundAlbumCover === true,
       backgroundMediaCropX: clampRange(fx.backgroundMediaCropX == null ? fxDefaults.backgroundMediaCropX : Number(fx.backgroundMediaCropX), 0, 100),
       backgroundMediaCropY: clampRange(fx.backgroundMediaCropY == null ? fxDefaults.backgroundMediaCropY : Number(fx.backgroundMediaCropY), 0, 100),

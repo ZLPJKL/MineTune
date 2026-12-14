@@ -238,9 +238,30 @@ function drawMineTuneSplashWebgl(elapsed) {
 (function initMineTuneSplashCanvas() {
   splashCanvas = document.getElementById('splash-canvas');
   if (!splashCanvas) return;
-  if (!reduceSplashMotion && initMineTuneSplashWebgl(splashCanvas)) {
+  var webglReady = false;
+  if (!reduceSplashMotion) {
+    try {
+      webglReady = initMineTuneSplashWebgl(splashCanvas);
+    } catch (e) {
+      console.warn('Splash WebGL init failed:', e);
+      webglReady = false;
+    }
+  }
+  if (webglReady) {
     splashCtx = null;
   } else {
+    if (!reduceSplashMotion) {
+      // A failed WebGL setup can leave the canvas bound to a WebGL context,
+      // after which getContext('2d') is permanently null. Replace it with a
+      // fresh canvas so the 2D fallback can still initialize.
+      var fallbackCanvas = splashCanvas.cloneNode(false);
+      if (splashCanvas.parentNode) splashCanvas.parentNode.replaceChild(fallbackCanvas, splashCanvas);
+      splashCanvas = fallbackCanvas;
+      splashGl = null;
+      splashGlProgram = null;
+      splashGlBuffer = null;
+      splashGlUniforms = null;
+    }
     splashCtx = splashCanvas.getContext('2d');
   }
   function resize() {

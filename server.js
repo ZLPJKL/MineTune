@@ -61,7 +61,7 @@ const path = require('path');
 const crypto = require('crypto');
 const tls = require('tls');
 const { fileURLToPath } = require('url');
-const { analyzePodcastDjStream, analyzePodcastDjIntro } = require('./dj-analyzer');
+const { analyzePodcastDjStream, analyzePodcastDjIntro, MAX_ANALYSIS_DURATION_SEC } = require('./dj-analyzer');
 const { TrackDecryptor } = require('./qishui-audio-decryptor/track-decryptor');
 const {
   normalizeQQVipPayload: normalizeQQVipPayloadStrict,
@@ -100,13 +100,19 @@ const {
   readCuefieldFeedbackStats,
 } = require('./cuefield/feedback-log');
 const { readSecretFile, writeSecretFile } = require('./security/secret-store');
+const { safeFetch, validateOutboundUrl } = require('./security/network-guard');
 const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+if (!LOOPBACK_HOSTS.has(String(HOST || '').toLowerCase())) {
+  throw new Error('MINETUNE_LOCAL_SERVER_MUST_BIND_LOOPBACK');
+}
 const API_TOKEN = process.env.MINETUNE_API_TOKEN || crypto.randomBytes(24).toString('hex');
 const API_COOKIE_NAME = 'minetune_api';
 const PUBLIC_API_PATHS = new Set(['/api/app/version']);
+const PUBLIC_ROOT = path.resolve(__dirname, 'public');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
@@ -126,6 +132,7 @@ const qishuiAudioDecryptor = new TrackDecryptor();
 const qishuiAudioDecryptCache = new Map();
 const QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 let qishuiAudioDecryptCacheBytes = 0;
+const qishuiAudioDecryptInflight = new Map();
 const UPDATE_FALLBACK_NOTES = [
   '发现新版本，请前往 GitHub Release 页面获取安装包。',
   '详细变动请查看对应版本的发布说明。',
@@ -288,9 +295,11 @@ function readConfiguredCookieFile(file) {
 }
 function writeConfiguredCookieFile(file, value) {
   try {
-    if (!file) return;
-    writeSecretFile(file, String(value || ''));
-  } catch (_) {}
+    if (!file) return false;
+    return writeSecretFile(file, String(value || '')) === true;
+  } catch (_) {
+    return false;
+  }
 }
 const configuredCookieStores = {
   netease: { file: '', value: '', getFile: getCookieFile },
@@ -309,26 +318,31 @@ function saveConfiguredCookieStore(store, value) {
   const file = store.getFile();
   store.file = file;
   store.value = String(value || '');
-  writeConfiguredCookieFile(file, store.value);
-  return store.value;
+  store.lastWriteOk = writeConfiguredCookieFile(file, store.value);
+  return store.lastWriteOk;
 }
 let userCookie = '';
 function saveCookie(c) {
-  userCookie = saveConfiguredCookieStore(configuredCookieStores.netease, normalizeCookieHeader(c) || rawCookieFallback(c));
+  userCookie = normalizeCookieHeader(c) || rawCookieFallback(c);
+  const writeOk = saveConfiguredCookieStore(configuredCookieStores.netease, userCookie);
   clearNeteaseLoginInfoCache();
+  return writeOk;
 }
 
 let qqCookie = '';
 function saveQQCookie(c) {
-  qqCookie = saveConfiguredCookieStore(configuredCookieStores.qq, normalizeCookieHeader(c) || rawCookieFallback(c));
+  qqCookie = normalizeCookieHeader(c) || rawCookieFallback(c);
+  const writeOk = saveConfiguredCookieStore(configuredCookieStores.qq, qqCookie);
   qqVipInfoCache.clear();
   clearQQLikedPlaylistCoverCache();
+  return writeOk;
 }
 
 
 let qishuiCookie = '';
 function saveQishuiCookie(c) {
-  qishuiCookie = saveConfiguredCookieStore(configuredCookieStores.qishui, normalizeQishuiCookieInput(c) || normalizeCookieHeader(c) || rawCookieFallback(c));
+  qishuiCookie = normalizeQishuiCookieInput(c) || normalizeCookieHeader(c) || rawCookieFallback(c);
+  return saveConfiguredCookieStore(configuredCookieStores.qishui, qishuiCookie);
 }
 function refreshConfiguredCookieStores(force) {
   userCookie = refreshConfiguredCookieStore(configuredCookieStores.netease, force);
@@ -396,6 +410,16 @@ function apiOriginAllowed(req) {
   const port = String(address && address.port || PORT);
   return origin === ('http://127.0.0.1:' + port) || origin === ('http://localhost:' + port);
 }
+function apiHostAllowed(req) {
+  try {
+    const address = typeof server !== 'undefined' && server && server.address ? server.address() : null;
+    const port = String(address && address.port || PORT);
+    const host = String(req.headers.host || '').trim().toLowerCase();
+    return host === ('127.0.0.1:' + port) || host === ('localhost:' + port) || host === ('[::1]:' + port);
+  } catch (_) {
+    return false;
+  }
+}
 function securityHeaders() {
   return {
     'X-Content-Type-Options': 'nosniff',
@@ -403,22 +427,69 @@ function securityHeaders() {
     'X-Frame-Options': 'SAMEORIGIN',
     // worker-src must allow blob: because the tempo/BPM worker is created from
     // a Blob URL; 'self' never matches blob:, and the fallback chain would
-    // otherwise resolve to script-src and kill beat analysis silently.
-    'Content-Security-Policy': "script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    // otherwise resolve to script-src and kill beat analysis silently. The
+    // optional gesture/depth features load their documented scripts from
+    // jsDelivr and compile WebAssembly, so those two capabilities are explicit.
+    'Content-Security-Policy': "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   };
 }
-function serveStatic(res, filePath, extraHeaders) {
+async function buildIndexModuleBundle() {
+  const loaderPath = path.join(PUBLIC_ROOT, 'js', 'index-loader.js');
+  const loader = await fs.promises.readFile(loaderPath, 'utf8');
+  const match = loader.match(/const modulePaths\s*=\s*\[([\s\S]*?)\];/);
+  if (!match) throw new Error('INDEX_MODULE_LIST_MISSING');
+  const modulePaths = [...match[1].matchAll(/'([^']+)'/g)].map((item) => item[1]);
+  if (!modulePaths.length) throw new Error('INDEX_MODULE_LIST_EMPTY');
+  const pieces = [];
+  for (const relativePath of modulePaths) {
+    const filePath = path.resolve(PUBLIC_ROOT, relativePath);
+    if (!filePath.startsWith(PUBLIC_ROOT + path.sep)) throw new Error('INDEX_MODULE_PATH_INVALID');
+    pieces.push(await fs.promises.readFile(filePath, 'utf8'));
+  }
+  return pieces.join('\n') + '\n//# sourceURL=minetune-index-modules.js\n';
+}
+
+function staticCacheEtag(data) {
+  // asar file stats do not provide reliable mtimes; hash the bytes so a
+  // changed stylesheet or vendor script cannot keep a stale 304 after update.
+  return '"' + crypto.createHash('sha1').update(data).digest('hex') + '"';
+}
+
+function etagMatches(req, etag) {
+  const header = String(req && req.headers && req.headers['if-none-match'] || '');
+  return header.split(',').map((value) => value.trim()).includes(etag);
+}
+
+function serveStatic(req, res, filePath, extraHeaders) {
   const ext = path.extname(filePath);
+  const isHtml = /\.html$/i.test(filePath);
   fs.readFile(filePath, (err, data) => {
-    if (err) { res.writeHead(404); res.end('Not Found'); return; }
+    if (err) {
+      res.writeHead(404);
+      res.end('Not Found');
+      return;
+    }
+    const cacheable = !isHtml;
     const headers = {
       'Content-Type': MIME[ext] || 'text/plain',
-      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0',
     };
     Object.assign(headers, securityHeaders());
+    if (cacheable) {
+      const etag = staticCacheEtag(data);
+      headers['Cache-Control'] = 'no-cache';
+      headers['ETag'] = etag;
+      if ((req.method === 'GET' || req.method === 'HEAD') && etagMatches(req, etag)) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+    } else {
+      headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, proxy-revalidate';
+      headers['Pragma'] = 'no-cache';
+      headers['Expires'] = '0';
+    }
     if (extraHeaders) Object.assign(headers, extraHeaders);
+    headers['Content-Length'] = data.length;
     res.writeHead(200, headers);
     res.end(data);
   });
@@ -875,6 +946,65 @@ async function fetchWithTimeout(url, opts, timeoutMs) {
     clearTimeout(timer);
   }
 }
+async function fetchPublicWithTimeout(url, opts, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs || 12000);
+  try {
+    return await safeFetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function readResponseBufferLimited(response, maxBytes) {
+  if (!response || !response.body) return Buffer.alloc(0);
+  const limit = Math.max(1, Number(maxBytes) || (32 * 1024 * 1024));
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const value = chunk.value;
+      if (!value || !value.length) continue;
+      total += value.length;
+      if (total > limit) {
+        const error = new Error('UPSTREAM_RESPONSE_TOO_LARGE');
+        error.code = 'UPSTREAM_RESPONSE_TOO_LARGE';
+        try { await reader.cancel(); } catch (_) { }
+        throw error;
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    if (total > limit) {
+      try { await reader.cancel(); } catch (_) { }
+    }
+  }
+  return chunks.length ? Buffer.concat(chunks, total) : Buffer.alloc(0);
+}
+async function fetchPublicBufferLimited(url, opts, limits) {
+  limits = limits || {};
+  const timeoutMs = Math.max(1000, Number(limits.timeoutMs) || 12000);
+  const maxBytes = Math.max(1, Number(limits.maxBytes) || (32 * 1024 * 1024));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await safeFetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    if (!response.ok) {
+      try {
+        if (response.body && typeof response.body.cancel === 'function') await response.body.cancel();
+      } catch (_) { }
+      const error = new Error('UPSTREAM_HTTP_' + response.status);
+      error.code = 'UPSTREAM_HTTP_' + response.status;
+      throw error;
+    }
+    const buffer = await readResponseBufferLimited(response, maxBytes);
+    return { response, buffer };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 function promiseWithTimeout(promise, timeoutMs, code) {
   let timer = null;
   return Promise.race([
@@ -1025,13 +1155,34 @@ async function fetchLatestUpdateInfo() {
   }
 }
 function readRequestBody(req) {
-  return new Promise(resolve => {
-    let raw = '';
+  return new Promise((resolve, reject) => {
+    const limit = 8 * 1024 * 1024;
+    const chunks = [];
+    let total = 0;
+    let settled = false;
+    function fail(error) {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    }
     req.on('data', chunk => {
-      raw += chunk;
-      if (raw.length > 8 * 1024 * 1024) req.destroy();
+      if (settled) return;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buffer.length;
+      if (total > limit) {
+        const error = new Error('REQUEST_BODY_TOO_LARGE');
+        error.code = 'REQUEST_BODY_TOO_LARGE';
+        error.statusCode = 413;
+        fail(error);
+        try { req.resume(); } catch (_) { }
+        return;
+      }
+      chunks.push(buffer);
     });
     req.on('end', () => {
+      if (settled) return;
+      const raw = total ? Buffer.concat(chunks, total).toString('utf8') : '';
+      settled = true;
       if (!raw) { resolve({}); return; }
       try { resolve(JSON.parse(raw)); }
       catch (e) {
@@ -1041,7 +1192,12 @@ function readRequestBody(req) {
         resolve(out);
       }
     });
-    req.on('error', () => resolve({}));
+    req.on('error', fail);
+    req.on('aborted', () => {
+      const error = new Error('REQUEST_ABORTED');
+      error.code = 'REQUEST_ABORTED';
+      fail(error);
+    });
   });
 }
 function normalizeApiCode(payload) {
@@ -2844,7 +3000,10 @@ function normalizeQQProfile(body, cookieObj) {
 
 async function getQQLoginInfo(options) {
   options = options || {};
-  if (options.forceCookie) refreshQQConfiguredCookieStore(true);
+  // A freshly saved in-memory cookie is authoritative even when the disk
+  // write failed; status/VIP refreshes must not overwrite it with an older
+  // file and make a still-usable one-session login look logged out.
+  if (options.forceCookie && !qqCookie) refreshQQConfiguredCookieStore(true);
   const cookieObj = qqCookieObject();
   const uin = qqCookieUin(cookieObj);
   const musicKey = qqCookieMusicKey(cookieObj);
@@ -2934,14 +3093,21 @@ function qishuiAudioCacheKey(cleanUrl, auth) {
 
 function rememberQishuiDecryptedAudio(key, payload) {
   if (!payload || !Buffer.isBuffer(payload.buffer)) return;
+  if (payload.buffer.length > QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES) return;
+  var previous = qishuiAudioDecryptCache.get(key);
+  if (previous) {
+    qishuiAudioDecryptCache.delete(key);
+    qishuiAudioDecryptCacheBytes -= previous.buffer.length;
+  }
   qishuiAudioDecryptCache.set(key, Object.assign({ at: Date.now() }, payload));
   qishuiAudioDecryptCacheBytes += payload.buffer.length;
-  while (qishuiAudioDecryptCacheBytes > QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES && qishuiAudioDecryptCache.size > 1) {
+  while (qishuiAudioDecryptCacheBytes > QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES && qishuiAudioDecryptCache.size > 0) {
     const oldest = [...qishuiAudioDecryptCache.entries()].sort((a, b) => (a[1].at || 0) - (b[1].at || 0))[0];
     if (!oldest) break;
     qishuiAudioDecryptCache.delete(oldest[0]);
     qishuiAudioDecryptCacheBytes -= oldest[1].buffer.length;
   }
+  if (qishuiAudioDecryptCacheBytes < 0) qishuiAudioDecryptCacheBytes = 0;
 }
 
 async function getQishuiDecryptedAudio(audioUrl) {
@@ -2953,17 +3119,28 @@ async function getQishuiDecryptedAudio(audioUrl) {
     cached.at = Date.now();
     return cached;
   }
-  const up = await fetch(parsed.cleanUrl, { headers: audioProxyHeadersFor(parsed.cleanUrl, '') });
-  if (!up.ok) throw new Error('Qishui encrypted audio fetch failed: HTTP ' + up.status);
-  const encryptedBuffer = Buffer.from(await up.arrayBuffer());
-  const result = qishuiAudioDecryptor.decrypt({ encryptedBuffer, spadeA: parsed.auth });
-  const payload = {
-    buffer: result.buffer,
-    contentType: result.extension === '.flac' ? 'audio/flac' : 'audio/mp4',
-    extension: result.extension,
-  };
-  rememberQishuiDecryptedAudio(key, payload);
-  return payload;
+  if (qishuiAudioDecryptInflight.has(key)) return qishuiAudioDecryptInflight.get(key);
+  const task = (async () => {
+    const fetched = await fetchPublicBufferLimited(parsed.cleanUrl, {
+      headers: audioProxyHeadersFor(parsed.cleanUrl, ''),
+    }, {
+      timeoutMs: 120000,
+      maxBytes: 256 * 1024 * 1024,
+    });
+    const encryptedBuffer = fetched.buffer;
+    const result = qishuiAudioDecryptor.decrypt({ encryptedBuffer, spadeA: parsed.auth });
+    const payload = {
+      buffer: result.buffer,
+      contentType: result.extension === '.flac' ? 'audio/flac' : 'audio/mp4',
+      extension: result.extension,
+    };
+    rememberQishuiDecryptedAudio(key, payload);
+    return payload;
+  })().finally(() => {
+    qishuiAudioDecryptInflight.delete(key);
+  });
+  qishuiAudioDecryptInflight.set(key, task);
+  return task;
 }
 
 function sendAudioBuffer(res, buffer, contentType, range) {
@@ -4705,6 +4882,10 @@ const server = http.createServer(async (req, res) => {
   refreshConfiguredCookieStores(false);
   const url = new URL(req.url, 'http://localhost:' + PORT);
   const pn = url.pathname;
+  if (!apiHostAllowed(req)) {
+    sendJSON(res, { ok: false, error: 'HOST_NOT_ALLOWED' }, 403);
+    return;
+  }
 
   // Removed providers keep their explicit 404 contract even before auth so
   // older clients do not mistake the removal for a login/session failure.
@@ -4876,8 +5057,6 @@ const server = http.createServer(async (req, res) => {
         toKey: body.toKey,
         fromLrc: body.fromLrc,
         toLrc: body.toLrc,
-        exitBias: body.exitBias || 'late',
-        maxEntryTime: Math.max(8, Math.min(32, Number(body.maxEntryTime) || 32)),
         recentRecipes: Array.isArray(body.recentRecipes) ? body.recentRecipes.slice(-2) : [],
         minimumListenUntil: body.minimumListenUntil,
         enableLiveEndCrossfadeFallback: body.enableLiveEndCrossfadeFallback === true,
@@ -5087,7 +5266,7 @@ const server = http.createServer(async (req, res) => {
           sendJSON(res, { ...status, ok: false, status: 'verifying' });
           return;
         }
-        saveQishuiCookie(cookie);
+        const qishuiCookieSaved = saveQishuiCookie(cookie) === true;
         sendJSON(res, {
           ...status,
           provider: 'qishui',
@@ -5099,6 +5278,8 @@ const server = http.createServer(async (req, res) => {
           errorCode: 0,
           error_code: 0,
           message: '登录成功',
+          saved: qishuiCookieSaved,
+          ...(qishuiCookieSaved ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
         });
         return;
       }
@@ -5141,14 +5322,42 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pn === '/api/qishui/logout') {
+    let qrClearWarning = '';
     try {
       await qishuiQrLogin.clear();
-      saveQishuiCookie('');
-      sendJSON(res, { ...clearQishuiAccessToken(), webSession: false, cookieReady: false, configured: getQishuiStatus('').configured, loggedIn: getQishuiStatus('').loggedIn });
     } catch (err) {
-      console.error('[QishuiLogout]', err);
-      sendJSON(res, { provider: 'qishui', ok: false, error: err.message }, 500);
+      qrClearWarning = err && (err.code || err.message) || 'QISHUI_QR_SESSION_CLEAR_FAILED';
+      console.warn('[QishuiLogout] QR session clear failed:', qrClearWarning);
     }
+    let cookieOk = false;
+    try {
+      cookieOk = saveQishuiCookie('') === true;
+    } catch (err) {
+      cookieOk = false;
+      console.warn('[QishuiLogout] cookie clear failed:', err && err.message || err);
+    }
+    let tokenResult;
+    try {
+      tokenResult = clearQishuiAccessToken();
+    } catch (err) {
+      tokenResult = { ok: false, error: err && (err.code || err.message) || 'QISHUI_TOKEN_CLEAR_FAILED' };
+    }
+    const tokenOk = !tokenResult || tokenResult.ok !== false;
+    const ok = cookieOk && tokenOk;
+    const status = getQishuiStatus('');
+    const payload = {
+      ...tokenResult,
+      provider: 'qishui',
+      ok,
+      qrSessionCleared: !qrClearWarning,
+      webSession: false,
+      cookieReady: false,
+      configured: status.configured,
+      loggedIn: status.loggedIn,
+    };
+    if (!ok) payload.error = tokenResult && tokenResult.error || 'QISHUI_COOKIE_CLEAR_FAILED';
+    if (qrClearWarning) payload.warning = qrClearWarning;
+    sendJSON(res, payload, ok ? 200 : 500);
     return;
   }
 
@@ -5395,9 +5604,13 @@ const server = http.createServer(async (req, res) => {
         }, 400);
         return;
       }
-      saveQQCookie(normalized);
-      const info = await getQQLoginInfo({ forceVip: true, forceCookie: true });
-      sendJSON(res, { ...info, saved: true });
+      const qqCookieSaved = saveQQCookie(normalized) === true;
+      const info = await getQQLoginInfo({ forceVip: true });
+      sendJSON(res, {
+        ...info,
+        saved: qqCookieSaved,
+        ...(qqCookieSaved ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
+      });
     } catch (err) {
       console.error('[QQLoginCookie]', err);
       sendJSON(res, { provider: 'qq', loggedIn: false, error: err.message }, 500);
@@ -5406,8 +5619,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pn === '/api/qq/logout') {
-    saveQQCookie('');
-    sendJSON(res, { provider: 'qq', ok: true, loggedIn: false });
+    try {
+      const ok = saveQQCookie('') === true;
+      if (!ok) {
+        sendJSON(res, { provider: 'qq', ok: false, loggedIn: false, error: 'COOKIE_CLEAR_FAILED' }, 500);
+        return;
+      }
+      sendJSON(res, { provider: 'qq', ok: true, loggedIn: false });
+    } catch (err) {
+      console.error('[QQLogout]', err);
+      sendJSON(res, { provider: 'qq', ok: false, loggedIn: false, error: err.message || 'QQ_LOGOUT_FAILED' }, 500);
+    }
     return;
   }
 
@@ -5804,7 +6026,7 @@ const server = http.createServer(async (req, res) => {
         sendJSON(res, { loggedIn: false, error: 'INVALID_NETEASE_COOKIE', message: '网易云 cookie 缺少 MUSIC_U' }, 400);
         return;
       }
-      saveCookie(normalized);
+      const neteaseCookieSaved = saveCookie(normalized) === true;
       let info = await getLoginInfo();
       if (!info.loggedIn && userCookie) {
         info = {
@@ -5819,7 +6041,12 @@ const server = http.createServer(async (req, res) => {
           vipLabel: '无VIP',
         };
       }
-      sendJSON(res, { ...info, saved: true, hasCookie: !!userCookie });
+      sendJSON(res, {
+        ...info,
+        saved: neteaseCookieSaved,
+        hasCookie: !!userCookie,
+        ...(neteaseCookieSaved ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
+      });
     } catch (err) {
       console.error('[LoginCookie]', err);
       sendJSON(res, { loggedIn: false, error: err.message }, 500);
@@ -5830,6 +6057,16 @@ const server = http.createServer(async (req, res) => {
   // ---------- 登录: QR Key ----------
   // ---------- 播客 DJ 长音频后端离线锁拍 ----------
   if (pn === '/api/podcast/dj-beatmap') {
+    const controller = new AbortController();
+    let clientGone = false;
+    const abortOnClose = () => {
+      if (!res.writableEnded) {
+        clientGone = true;
+        controller.abort();
+      }
+    };
+    const timeoutTimer = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+    res.once('close', abortOnClose);
     try {
       const audioUrl = url.searchParams.get('url');
       const durationSec = Math.max(0, Number(url.searchParams.get('duration') || 0) || 0);
@@ -5837,17 +6074,34 @@ const server = http.createServer(async (req, res) => {
         sendJSON(res, { error: 'Invalid audio url' }, 400);
         return;
       }
+      if (durationSec > MAX_ANALYSIS_DURATION_SEC) {
+        sendJSON(res, { ok: false, error: 'AUDIO_ANALYSIS_TOO_LONG' }, 400);
+        return;
+      }
+      try {
+        await validateOutboundUrl(audioUrl);
+      } catch (validationError) {
+        sendJSON(res, { ok: false, error: validationError.code || 'INVALID_AUDIO_URL' }, 400);
+        return;
+      }
       console.log('[PodcastDjBeatmap] start', Math.round(durationSec || 0) + 's');
       const started = Date.now();
       const introSec = Math.max(0, Number(url.searchParams.get('intro') || 0) || 0);
       const map = introSec
-        ? await analyzePodcastDjIntro(audioUrl, { durationSec, introSec, userAgent: UA })
-        : await analyzePodcastDjStream(audioUrl, { durationSec, userAgent: UA });
+        ? await analyzePodcastDjIntro(audioUrl, { durationSec, introSec, userAgent: UA, signal: controller.signal })
+        : await analyzePodcastDjStream(audioUrl, { durationSec, userAgent: UA, signal: controller.signal });
       console.log('[PodcastDjBeatmap] done beats:', map.visualBeatCount || 0, 'ms:', Date.now() - started, 'decode:', map.decode || {});
+      if (clientGone) return;
       sendJSON(res, { ok: true, map });
     } catch (err) {
       console.error('[PodcastDjBeatmap]', err);
-      sendJSON(res, { ok: false, error: err.message || String(err) }, 500);
+      if (!clientGone && !res.writableEnded) {
+        const timedOut = controller.signal.aborted;
+        sendJSON(res, { ok: false, error: timedOut ? 'PODCAST_DJ_ANALYSIS_TIMEOUT' : (err.message || String(err)) }, timedOut ? 504 : 500);
+      }
+    } finally {
+      clearTimeout(timeoutTimer);
+      res.removeListener('close', abortOnClose);
     }
     return;
   }
@@ -5898,7 +6152,7 @@ const server = http.createServer(async (req, res) => {
       }
       // 803 = 授权成功, 802 = 已扫待确认, 801 = 等待扫码, 800 = 二维码过期
       if (code === 803) {
-        if (cookie) saveCookie(cookie);
+        const neteaseLoginSaved = cookie ? saveCookie(cookie) === true : true;
         let info = await getLoginInfo();
         if (!info.loggedIn) {
           const profile = body.profile || (body.data && body.data.profile) || {};
@@ -5920,7 +6174,14 @@ const server = http.createServer(async (req, res) => {
             vipLabel: '无VIP',
           };
         }
-        sendJSON(res, { code, message: msg, ...info, hasCookie: !!cookie });
+        sendJSON(res, {
+          code,
+          message: msg,
+          ...info,
+          hasCookie: !!cookie,
+          saved: neteaseLoginSaved,
+          ...(cookie && !neteaseLoginSaved ? { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' } : {}),
+        });
         return;
       }
       sendJSON(res, { code, message: msg, nickname: body.nickname, avatar: body.avatarUrl });
@@ -5938,7 +6199,16 @@ const server = http.createServer(async (req, res) => {
   // ---------- 登出 ----------
   if (pn === '/api/logout') {
     try { await logout({ cookie: userCookie }); } catch (e) {}
-    saveCookie('');
+    let writeOk = false;
+    try {
+      writeOk = saveCookie('') === true;
+    } catch (err) {
+      console.warn('[NeteaseLogout] cookie clear failed:', err && err.message || err);
+    }
+    if (!writeOk) {
+      sendJSON(res, { ok: false, error: 'COOKIE_CLEAR_FAILED' }, 500);
+      return;
+    }
     sendJSON(res, { ok: true });
     return;
   }
@@ -6315,29 +6585,39 @@ const server = http.createServer(async (req, res) => {
 
   // ---------- 封面代理 (带 CORS 头, 给 canvas 提取像素用) ----------
   if (pn === '/api/cover') {
+    const coverUrl = url.searchParams.get('url');
     try {
-      const coverUrl = url.searchParams.get('url');
       // URL 校验: 必须是 http(s) 开头, 否则直接 404 (不要让 fetch 抛错)
       if (!coverUrl || !/^https?:\/\//i.test(coverUrl)) {
         res.writeHead(400, { 'Access-Control-Allow-Origin': '*' });
         res.end('Invalid cover url');
         return;
       }
-      const resp = await fetch(coverUrl, { headers: { 'User-Agent': UA, 'Referer': 'https://music.163.com/' } });
+      const fetchedCover = await fetchPublicBufferLimited(coverUrl, {
+        headers: { 'User-Agent': UA, 'Referer': 'https://music.163.com/' },
+      }, {
+        timeoutMs: 15000,
+        maxBytes: 16 * 1024 * 1024,
+      });
+      const resp = fetchedCover.response;
+      const coverBuffer = fetchedCover.buffer;
       const ct  = resp.headers.get('content-type') || 'image/jpeg';
-      const cl  = resp.headers.get('content-length');
       const hdr = {
         'Content-Type': ct,
         'Access-Control-Allow-Origin': '*',
         'Cross-Origin-Resource-Policy': 'cross-origin',
         'Cache-Control': 'public, max-age=86400',
+        'Content-Length': coverBuffer.length,
       };
-      if (cl) hdr['Content-Length'] = cl;
       res.writeHead(resp.status, hdr);
-      const reader = resp.body.getReader();
-      while (true) { const c = await reader.read(); if (c.done) break; res.write(c.value); }
+      res.end(coverBuffer);
+    } catch (err) {
+      let coverHost = '';
+      try { coverHost = new URL(coverUrl).host; } catch (_) { }
+      console.error('[Cover]', coverHost, err && (err.code || err.message) || err);
+      res.writeHead(500);
       res.end();
-    } catch (err) { console.error('[Cover]', err); res.writeHead(500); res.end(); }
+    }
     return;
   }
 
@@ -6355,7 +6635,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const hdr = audioProxyHeadersFor(audioUrl, range);
-      const up = await fetchWithTimeout(audioUrl, { headers: hdr }, 9000);
+      const up = await fetchPublicWithTimeout(audioUrl, { headers: hdr }, 9000);
       const out = {
         'Content-Type': audioContentTypeForUrl(audioUrl, up.headers.get('content-type')),
         'Access-Control-Allow-Origin': '*',
@@ -6399,13 +6679,48 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // ---------- 静态资源 ----------
-  if (pn === '/favicon.ico') {
-    serveStatic(res, path.join(__dirname, 'build', 'icon.ico'));
+  if (pn === '/js/minetune-index-bundle.js') {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      sendJSON(res, { ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      return;
+    }
+    try {
+      const source = await buildIndexModuleBundle();
+      const etag = '"' + crypto.createHash('sha1').update(source).digest('hex') + '"';
+      const headers = Object.assign({
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'ETag': etag,
+      }, securityHeaders());
+      if (etagMatches(req, etag)) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+      headers['Content-Length'] = Buffer.byteLength(source);
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD') res.end();
+      else res.end(source);
+    } catch (error) {
+      console.error('[IndexBundle]', error && error.message || error);
+      if (!res.headersSent) {
+        res.writeHead(500, Object.assign({
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+        }, securityHeaders()));
+        res.end('MineTune index bundle failed to build');
+      }
+    }
     return;
   }
 
-  const publicRoot = path.resolve(__dirname, 'public');
+  // ---------- 静态资源 ----------
+  if (pn === '/favicon.ico') {
+    serveStatic(req, res, path.join(__dirname, 'build', 'icon.ico'));
+    return;
+  }
+
+  const publicRoot = PUBLIC_ROOT;
   const relativePath = pn === '/' ? 'index.html' : pn.replace(/^[/\\]+/, '');
   const filePath = path.resolve(publicRoot, relativePath);
   if (filePath !== publicRoot && !filePath.startsWith(publicRoot + path.sep)) {
@@ -6414,7 +6729,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   const staticHeaders = /\.html$/i.test(filePath) ? { 'Set-Cookie': apiCookieHeader() } : null;
-  serveStatic(res, filePath, staticHeaders);
+  serveStatic(req, res, filePath, staticHeaders);
 });
 
 server.listen(PORT, HOST, () => {

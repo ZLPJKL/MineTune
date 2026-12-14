@@ -100,6 +100,32 @@ test('an old saved cookie or superseded QR poll cannot confirm a new login', asy
   assert.equal(hasLoginCookie('sessionid=; sid_tt= '), false);
 });
 
+test('a failed browser-storage clear still wipes the persisted QR credential', async t => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-qishui-clear-'));
+  const configFile = path.join(tempDir, 'qishui-qr.json');
+  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+  let hooks = null;
+  const auth = {
+    configure(value) { hooks = value; },
+    async getQrCode() { return { data: { token: 'clear-failure-token', qrcode: 'data:image/png;base64,TEST' } }; },
+    async checkQrConnect() {
+      hooks.updateConfig({ cookie: 'sessionid=clear-failure-session', msToken: 'signed-ms-token' });
+      return { data: { error_code: 0, status: '3' } };
+    },
+    async clear() { throw new Error('storage clear failed'); },
+  };
+  const bridge = createQishuiQrLoginBridge({ auth, configFile });
+  const qr = await bridge.createQrCode();
+  await bridge.checkQrConnect(qr.data.token);
+  assert.equal(bridge.getStatus().loggedIn, true);
+  await assert.rejects(bridge.clear(), /storage clear failed/);
+  assert.equal(bridge.getStatus().loggedIn, false);
+  assert.equal(bridge.getStatus().cookieReady, false);
+  const cleared = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  assert.equal(cleared.cookie, '');
+  assert.equal(cleared.msToken, '');
+});
+
 test('Qishui login product surface uses only the signed Passport QR flow', () => {
   const root = path.resolve(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');

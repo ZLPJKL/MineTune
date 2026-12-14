@@ -61,7 +61,9 @@ test('the hidden hint pill keeps no click-eating region for its close button', (
 test('an empty shape request cannot make an interactive window swallow clicks', () => {
   const handlerStart = mainSource.indexOf("'minetune-desktop-lyrics-set-shape'");
   assert.ok(handlerStart > 0, 'expected the set-shape IPC handler');
-  const handler = mainSource.slice(handlerStart, handlerStart + 1600);
+  const handlerEnd = mainSource.indexOf("'minetune-desktop-lyrics-set-lock-state'", handlerStart);
+  assert.ok(handlerEnd > handlerStart, 'expected the next desktop-lyrics IPC handler');
+  const handler = mainSource.slice(handlerStart, handlerEnd);
   assert.match(handler, /const locked = desktopLyricsState\.clickThrough === true;/);
   const clears = handler.match(/if \(locked\) desktopLyricsWindow\.setShape\(\[\]\);/g) || [];
   assert.equal(clears.length, 2, 'both the empty-request and all-filtered paths may only reset a locked window');

@@ -22,21 +22,42 @@ function drawCanvasHeart(ctx, cx, cy, size, color) {
   ctx.fill();
   ctx.restore();
 }
+var PLAYLIST_COVER_CACHE_MAX_ENTRIES = 256;
+function trimPlaylistCoverCache() {
+  var keys = Object.keys(playlistCoverCache);
+  var count = keys.length;
+  if (count <= PLAYLIST_COVER_CACHE_MAX_ENTRIES) return;
+  for (var i = 0; i < keys.length && count > PLAYLIST_COVER_CACHE_MAX_ENTRIES; i++) {
+    var key = keys[i];
+    var rec = playlistCoverCache[key];
+    if (rec && (rec.loading || (rec.waiters && rec.waiters.length))) continue;
+    delete playlistCoverCache[key];
+    count -= 1;
+  }
+}
 function requestPlaylistCover(url, cb) {
   if (!url) { if (cb) cb(null); return; }
   var rec = playlistCoverCache[url];
-  if (rec && rec.loaded) { if (cb) setTimeout(function () { cb(rec.img); }, 0); return; }
+  if (rec && rec.loaded) {
+    delete playlistCoverCache[url];
+    playlistCoverCache[url] = rec;
+    if (cb) setTimeout(function () { cb(rec.img); }, 0);
+    return;
+  }
   if (rec && rec.loading) { if (cb) rec.waiters.push(cb); return; }
   rec = playlistCoverCache[url] = { loaded: false, loading: true, waiters: cb ? [cb] : [], img: null, failed: false };
+  trimPlaylistCoverCache();
   var img = new Image();
   if (!isInlineCoverSrc(url)) img.crossOrigin = 'anonymous';
   img.onload = function () {
     rec.loaded = true; rec.loading = false; rec.img = img;
     rec.waiters.splice(0).forEach(function (fn) { setTimeout(function () { fn(img); }, 0); });
+    trimPlaylistCoverCache();
   };
   img.onerror = function () {
     rec.loading = false; rec.failed = true;
     rec.waiters.splice(0).forEach(function (fn) { setTimeout(function () { fn(null); }, 0); });
+    trimPlaylistCoverCache();
   };
   var src = coverProxySrc(url);
   if (!src) {

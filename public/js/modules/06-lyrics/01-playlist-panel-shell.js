@@ -547,7 +547,9 @@ async function loadPlaylistCatalogProviderPage(provider, reason) {
   state.loading = true;
   try {
     var r = await apiJson(url, { timeoutMs: 15000 });
-    if (playlistCatalogSyncState.token !== token) return false;
+    if (playlistCatalogSyncState.token !== token
+        || !playlistCatalogSyncState.providers
+        || playlistCatalogSyncState.providers[provider] !== state) return false;
     var incoming = (r && r.playlists || []).map(function (pl) { pl.provider = provider; pl.source = provider; return pl; });
     if (r && r.error && !incoming.length) throw new Error(r.message || r.error);
     var current = first ? [] : playlistCatalogProviderArray(provider);
@@ -564,7 +566,9 @@ async function loadPlaylistCatalogProviderPage(provider, reason) {
     rebuildUserPlaylistsFromCatalog({ animate: first && isPlaylistPanelVisibleForRender(), reset: first, preserveScroll: !first, reason: reason || 'playlist-catalog-page' });
     return incoming.length > 0;
   } catch (e) {
-    if (playlistCatalogSyncState.token !== token) return false;
+    if (playlistCatalogSyncState.token !== token
+        || !playlistCatalogSyncState.providers
+        || playlistCatalogSyncState.providers[provider] !== state) return false;
     console.warn('[PlaylistCatalogPage]', provider, e);
     state.error = e && e.message || 'PLAYLIST_CATALOG_PAGE_FAILED';
     state.hasMore = false;
@@ -575,9 +579,42 @@ async function loadPlaylistCatalogProviderPage(provider, reason) {
     if (playlistCatalogSyncState.token === token) state.loading = false;
   }
 }
+function resetPlaylistCatalogSyncState(reason) {
+  var previous = playlistCatalogSyncState;
+  if (previous && previous.timer) clearTimeout(previous.timer);
+  playlistCatalogSyncState = {
+    token: (Number(previous && previous.token) || 0) + 1,
+    loading: false,
+    timer: 0,
+    providers: {},
+    error: '',
+    startedAt: 0
+  };
+  playlistCatalogRevision += 1;
+  return reason || '';
+}
+function resetPlaylistCatalogProviderState(provider, reason) {
+  var root = playlistCatalogSyncState;
+  if (!root || !root.providers) return resetPlaylistCatalogSyncState(reason || (provider + '-logged-out'));
+  var removed = false;
+  if (provider && Object.prototype.hasOwnProperty.call(root.providers, provider)) {
+    delete root.providers[provider];
+    removed = true;
+  }
+  var anyLoggedIn = ['netease', 'spotify', 'qq', 'kugou', 'qishui'].some(function (key) {
+    return playlistCatalogProviderLoggedIn(key);
+  });
+  if (!anyLoggedIn) return resetPlaylistCatalogSyncState(reason || (provider + '-logged-out'));
+  if (!removed) return reason || '';
+  root.loading = playlistCatalogHasPendingPages();
+  playlistCatalogRevision += 1;
+  return reason || '';
+}
 function playlistCatalogHasPendingPages() {
   var providers = playlistCatalogSyncState.providers || {};
-  return Object.keys(providers).some(function (key) { return providers[key] && (providers[key].loading || providers[key].hasMore); });
+  return Object.keys(providers).some(function (key) {
+    return providers[key] && (providers[key].loading || providers[key].hasMore) && playlistCatalogProviderLoggedIn(key);
+  });
 }
 function requestNextPlaylistCatalogPage(reason) {
   var root = playlistCatalogSyncState;
@@ -585,7 +622,7 @@ function requestNextPlaylistCatalogPage(reason) {
   var order = ['netease', 'spotify', 'qq', 'kugou', 'qishui'];
   var provider = order.find(function (key) {
     var state = root.providers[key];
-    return state && state.hasMore && !state.loading;
+    return state && state.hasMore && !state.loading && playlistCatalogProviderLoggedIn(key);
   });
   if (!provider) {
     root.loading = playlistCatalogHasPendingPages();
@@ -608,6 +645,7 @@ function requestNextPlaylistCatalogPage(reason) {
 async function refreshUserPlaylists(force) {
   if (typeof refreshBuiltInPlaylists === 'function') await refreshBuiltInPlaylists(!!force);
   if (!loginStatus.loggedIn && !qqLoginStatus.loggedIn && !kugouLoginStatus.loggedIn && !qishuiLoginStatus.loggedIn && !spotifyLoginStatus.loggedIn) {
+    resetPlaylistCatalogSyncState('all-providers-logged-out');
     resetPlaylistPanelRenderLimit();
     userPlaylists = builtInPlaylists.slice();
     playlistCatalogRevision += 1;

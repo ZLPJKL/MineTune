@@ -34,11 +34,28 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Validate release tag against package version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:RELEASE_TAG -ne "v$version") {
+            throw "Release tag $env:RELEASE_TAG does not match package version $version"
+          }
+
       - name: Unit and static tests
         run: npm test
 
       - name: Repository checks
         run: npm run check
+
+      - name: Electron end-to-end smoke test
+        run: npm run test:e2e
+
+      - name: Full Electron-aware checks
+        run: npm run check:full
 
       - name: Build Windows installer
         env:

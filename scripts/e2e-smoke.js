@@ -10,7 +10,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const ELECTRON = require('electron');
+const packagedExecutable = String(process.env.MINETUNE_E2E_EXECUTABLE || '').trim();
+const ELECTRON = packagedExecutable ? path.resolve(ROOT, packagedExecutable) : require('electron');
 const QA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-e2e-'));
 const DEBUG_PORT = 0;
 
@@ -55,7 +56,10 @@ async function main() {
   env.MINETUNE_STARTUP_QA_CACHE_ROOT = path.join(QA_DIR, 'cache');
   delete env.MINETUNE_API_TOKEN;
 
-  const child = spawn(ELECTRON, ['.', '--remote-debugging-port=' + DEBUG_PORT], {
+  const launchArgs = packagedExecutable
+    ? ['--remote-debugging-port=' + DEBUG_PORT]
+    : ['.', '--remote-debugging-port=' + DEBUG_PORT];
+  const child = spawn(ELECTRON, launchArgs, {
     cwd: ROOT,
     env,
     stdio: ['ignore', 'pipe', 'pipe'],

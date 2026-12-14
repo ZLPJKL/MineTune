@@ -21,8 +21,10 @@ window.addEventListener('resize', function () {
 });
 document.addEventListener('keydown', function (e) {
   if (isTypingTarget(e.target)) return;
+  if (e.code === 'Space' && isInteractiveActivationTarget(e.target)) return;
   if (handleConfiguredLocalHotkey(e)) return;
   if (shouldSuppressDefaultConfiguredHotkey(e)) return;
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.code === 'Space') {
     e.preventDefault();
     e.stopPropagation();

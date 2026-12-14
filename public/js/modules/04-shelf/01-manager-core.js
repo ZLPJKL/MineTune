@@ -412,7 +412,7 @@ function makeShelfManager() {
   //  PSP 弧形布局: 以 centerSmooth 为基准, 卡片绕弧排列
   //  i 距离 center 越远 → 越靠后, 越小, 越淡
   // ====================================================
-  function placeCard(card, i, totalCards, modeIs) {
+  function placeCard(card, i, totalCards, modeIs, frameMetrics) {
     var delta = card.index - centerSmooth;     // 正=下方, 负=上方
     var absD = Math.abs(delta);
     // 隐藏太远的卡 (>4 全隐藏)
@@ -423,9 +423,9 @@ function makeShelfManager() {
     var parY = pointerParallax.y || 0;
     var parWeight = Math.max(0, 1 - absD * 0.16);
     var pulse = card.fxPulse || 0;
-    var layout = shelfLayoutProfile();
-    var shelfLook = shelfSettings();
-    var summon = shelfSummonSettings();
+    var layout = frameMetrics && frameMetrics.layout || shelfLayoutProfile();
+    var shelfLook = frameMetrics && frameMetrics.shelfLook || shelfSettings();
+    var summon = frameMetrics && frameMetrics.summon || shelfSummonSettings();
     var nextDof = Math.max(0, Math.min(1, (absD - 0.45) / 3.2));
     var nextDofBucket = Math.round(nextDof * 5);
     if (card.dofBucket !== nextDofBucket) {
@@ -799,8 +799,11 @@ void main(){ vec4 t = texture2D(uDotTex, gl_PointCoord); if (t.a < 0.02) discard
         group.rotation.y = px * 0.025;
         group.rotation.x = -py * 0.012;
       }
+      var frameMetrics = cards.length
+        ? { layout: shelfLayoutProfile(), shelfLook: shelfSettings(), summon: shelfSummonSettings() }
+        : null;
       for (var i = 0; i < cards.length; i++) {
-        placeCard(cards[i], i, cards.length, mode);
+        placeCard(cards[i], i, cards.length, mode, frameMetrics);
       }
       // 内容更新 (节流)
       if (uniforms.uTime.value - lastUpdate > 0.8) {

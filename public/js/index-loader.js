@@ -1,7 +1,6 @@
 'use strict';
 
 (function loadMineTuneIndexModules() {
-  const moduleCacheBust = String(Date.now());
   const modulePaths = [
     'js/modules/00-state/00-core-stores.js',
     'js/modules/00-state/01-perf-render-state.js',
@@ -111,19 +110,38 @@
     'js/modules/11-main-loop.js',
   ];
 
-  function readModule(path) {
-    const request = new XMLHttpRequest();
-    request.open('GET', path + (path.indexOf('?') >= 0 ? '&' : '?') + 'v=' + moduleCacheBust, false);
-    request.send(null);
-
-    if ((request.status < 200 || request.status >= 300) && request.status !== 0) {
-      throw new Error('Failed to load MineTune module: ' + path + ' (' + request.status + ')');
+  // Direct file:// pages (offline tests and diagnostics) cannot reach the
+  // local HTTP bundle route, so keep the original concatenation fallback.
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+    const readModule = function (modulePath) {
+      const request = new XMLHttpRequest();
+      request.open('GET', modulePath, false);
+      request.send(null);
+      if ((request.status < 200 || request.status >= 300) && request.status !== 0) {
+        throw new Error('Failed to load MineTune module: ' + modulePath + ' (' + request.status + ')');
+      }
+      return request.responseText;
+    };
+    const fallbackScript = document.createElement('script');
+    fallbackScript.text = modulePaths.map(readModule).join('') + '\n//# sourceURL=minetune-index-modules.js\n';
+    if (document.currentScript && document.currentScript.parentNode) {
+      document.currentScript.parentNode.insertBefore(fallbackScript, document.currentScript.nextSibling);
+    } else {
+      document.head.appendChild(fallbackScript);
     }
-
-    return request.responseText;
+    return;
   }
 
-  const script = document.createElement('script');
-  script.text = modulePaths.map(readModule).join('') + '\n//# sourceURL=minetune-index-modules.js\n';
-  document.currentScript.parentNode.insertBefore(script, document.currentScript.nextSibling);
+  // The local server concatenates modulePaths in this exact order into one
+  // bundle. Loading it as a parser-blocking script keeps the original
+  // pre-DOMContentLoaded execution and cross-module hoisting semantics.
+  const bundleSrc = 'js/minetune-index-bundle.js';
+  if (document.readyState === 'loading') {
+    document.write('<script src="' + bundleSrc + '"><\/script>');
+  } else {
+    const script = document.createElement('script');
+    script.src = bundleSrc;
+    script.async = false;
+    document.head.appendChild(script);
+  }
 })();

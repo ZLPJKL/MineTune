@@ -76,6 +76,7 @@
   Var MineTuneAdoptResult
 !else
   Var MineTuneDeleteAppData
+  Var MineTuneCustomCacheRoot
 !endif
 
 !macro MineTuneDropStaleUninstallRegistry
@@ -173,11 +174,13 @@
   ; them. Settings/logins stay unless the user opted into deleting app data.
   DetailPrint "正在清理缓存..."
   RMDir /r "D:\${MINETUNE_INSTALL_DIR_NAME}Cache"
-  RMDir /r "$APPDATA\MineTune\cache"
+  RMDir /r "$APPDATA\${MINETUNE_INSTALL_DIR_NAME}\cache"
+  RMDir /r "$APPDATA\${MINETUNE_INSTALL_DIR_NAME}\cache-fallback"
   RMDir /r "$LOCALAPPDATA\${MINETUNE_INSTALL_DIR_NAME}"
+  Call un.MineTuneRemoveCustomCache
   ${If} $MineTuneDeleteAppData == "1"
     DetailPrint "正在删除个人配置与登录数据..."
-    RMDir /r "$APPDATA\MineTune"
+    RMDir /r "$APPDATA\${MINETUNE_INSTALL_DIR_NAME}"
   ${EndIf}
 !macroend
 
@@ -1294,5 +1297,48 @@ Function un.MineTuneRemoveInstalledFiles
   ${EndIf}
   RMDir /r "$MineTuneBackupDir"
   StrCpy $MineTuneRemoveFailure "$0"
+FunctionEnd
+
+Function un.MineTuneRemoveCustomCache
+  ; The cache root is configurable. Read cache-settings.json as UTF-8 only
+  ; when its app marker matches this build, then delete only cache directories
+  ; stamped at creation time. A pre-existing folder that merely shares a cache
+  ; name (or an older-version directory with no per-directory marker) is kept.
+  ; The verified root is passed as UTF-16LE so non-ASCII Windows paths survive
+  ; both PowerShell's console encoding and NSIS's command-line encoding.
+  Delete "$TEMP\minetune-cache-root-probe.txt"
+  nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -Command "try { $$ErrorActionPreference = 'Stop'; $$root = ((Get-Content -LiteralPath (Join-Path $$env:APPDATA '${MINETUNE_INSTALL_DIR_NAME}\cache-settings.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).rootPath); $$marker = Join-Path $$root '.minetune-cache-root'; $$line = (Get-Content -LiteralPath $$marker -TotalCount 1 -Encoding UTF8 -ErrorAction Stop).Trim(); if ($$line -eq 'appId=${MINETUNE_MARKER_APP_ID}') { Set-Content -LiteralPath (Join-Path $$env:TEMP 'minetune-cache-root-probe.txt') -Value $$root -Encoding Unicode -NoNewline } } catch {}"`
+  Pop $0
+  Pop $1
+  IfFileExists "$TEMP\minetune-cache-root-probe.txt" mineTuneCustomCacheReadRoot mineTuneCustomCacheDone
+  mineTuneCustomCacheReadRoot:
+    StrCpy $MineTuneCustomCacheRoot ""
+    FileOpen $0 "$TEMP\minetune-cache-root-probe.txt" r
+    IfErrors mineTuneCustomCacheDone
+    FileReadUTF16LE $0 $MineTuneCustomCacheRoot
+    FileClose $0
+    IfFileExists "$MineTuneCustomCacheRoot\.minetune-cache-root" mineTuneCustomCacheFound mineTuneCustomCacheDone
+  mineTuneCustomCacheFound:
+    StrLen $2 "$MineTuneCustomCacheRoot"
+    ${If} $2 < 4
+      Goto mineTuneCustomCacheDone
+    ${EndIf}
+    DetailPrint "正在清理自定义缓存目录..."
+    ${If} ${FileExists} "$MineTuneCustomCacheRoot\lyrics\.minetune-cache-dir"
+      RMDir /r "$MineTuneCustomCacheRoot\lyrics"
+    ${EndIf}
+    ${If} ${FileExists} "$MineTuneCustomCacheRoot\chromium\.minetune-cache-dir"
+      RMDir /r "$MineTuneCustomCacheRoot\chromium"
+    ${EndIf}
+    ${If} ${FileExists} "$MineTuneCustomCacheRoot\beatmaps\.minetune-cache-dir"
+      RMDir /r "$MineTuneCustomCacheRoot\beatmaps"
+    ${EndIf}
+    ${If} ${FileExists} "$MineTuneCustomCacheRoot\native-helper-temp\.minetune-cache-dir"
+      RMDir /r "$MineTuneCustomCacheRoot\native-helper-temp"
+    ${EndIf}
+    Delete "$MineTuneCustomCacheRoot\.minetune-cache-root"
+    RMDir "$MineTuneCustomCacheRoot"
+  mineTuneCustomCacheDone:
+    Delete "$TEMP\minetune-cache-root-probe.txt"
 FunctionEnd
 !endif

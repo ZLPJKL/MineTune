@@ -261,7 +261,6 @@ function skullPushCurve(pos, seed, kind, count, fn, k, jitter) {
 function createSkullParticleLayer() {
   if (skullParticleGroup) return skullParticleGroup;
   var asset = skullParticleAsset.data;
-  if (!asset) return null;
   var pos = [];
   var seed = [];
   var kind = [];
@@ -636,7 +635,7 @@ function updateSkullParticleLayer(dt) {
     loadSkullParticleAsset();
     return;
   }
-  if (active && !skullParticleAsset.data) return;
+  if (active && !skullParticleAsset.data && !skullParticleAsset.failed) return;
   if (active) createSkullParticleLayer();
   if (!skullParticleGroup) return;
   var target = active ? 1 : 0;

@@ -1955,7 +1955,7 @@ async function checkProviderFallbackTerminalStateGuard() {
   if (!/AUDIO_PLAY_REQUEST_TIMEOUT_MS\s*=\s*9000/.test(controlsText) || !/function awaitMediaPlayWithTimeout/.test(controlsText) || (controlsText.match(/awaitMediaPlayWithTimeout\(/g) || []).length < 5 || !/function playbackMediaMatchesCurrentQueueItem/.test(controlsText)) {
     fail('media.play promises must be time-bounded and manual resume must reject stale audio ownership');
   }
-  if (!/function probePlaybackAudioUrl/.test(serverText) || !/AUDIO_URL_PROBE_BYTES\s*=\s*8192/.test(serverText) || !/function audioProbeMagic/.test(serverText) || !/audioProxyHeadersFor\(audioUrl, 'bytes=0-'/.test(serverText) || !/&& !!magic/.test(serverText) || !/function probeQQAudioUrl/.test(serverText) || !/probe\.ok/.test(serverText) || !/function readStreamChunkWithTimeout/.test(serverText) || !/fetchWithTimeout\(audioUrl, \{ headers: hdr \}, 9000\)/.test(serverText)) {
+  if (!/function probePlaybackAudioUrl/.test(serverText) || !/AUDIO_URL_PROBE_BYTES\s*=\s*8192/.test(serverText) || !/function audioProbeMagic/.test(serverText) || !/audioProxyHeadersFor\(audioUrl, 'bytes=0-'/.test(serverText) || !/&& !!magic/.test(serverText) || !/function probeQQAudioUrl/.test(serverText) || !/probe\.ok/.test(serverText) || !/function readStreamChunkWithTimeout/.test(serverText) || !/fetchPublicWithTimeout\(audioUrl, \{ headers: hdr \}, 9000\)/.test(serverText) || !/require\('\.\/security\/network-guard'\)/.test(serverText)) {
     fail('provider URL resolution and the audio proxy must verify real upstream bytes with bounded connection and stream waits');
   }
   const magicStart = serverText.indexOf('function audioProbeMagic');
@@ -2995,7 +2995,13 @@ function checkInternalBetaPackagingGuard() {
   if (minetune.runtimeName !== 'MineTune_Beat' || update.disabled !== true || update.provider !== 'none') {
     fail('internal beta runtime name and update-disable metadata must stay isolated');
   }
-  const requiredRuntimeFiles = ['qishui-audio-decryptor/**/*'];
+  const requiredRuntimeFiles = [
+    'security/**/*',
+    'qishui-auth-v6.js',
+    'qishui-qr-login.js',
+    'qishui-auth-v6/**/*',
+    'qishui-audio-decryptor/**/*',
+  ];
   const packageBuildFiles = pkg.build && Array.isArray(pkg.build.files) ? pkg.build.files : [];
   const betaBuildFiles = Array.isArray(beta.files) ? beta.files : [];
   requiredRuntimeFiles.forEach((entry) => {
@@ -5022,9 +5028,13 @@ try {
 `, 'utf8');
 
   try {
+    const qaEnv = { ...process.env, MINETUNE_QA_APP_ROOT: appRoot, MINETUNE_QA_PRELOAD: qaPreload };
+    // The outer harness may itself run under ELECTRON_RUN_AS_NODE; the
+    // renderer smoke test must launch a real Electron main process.
+    delete qaEnv.ELECTRON_RUN_AS_NODE;
     const result = spawnSync(electron, [qaScript], {
       cwd: appRoot,
-      env: { ...process.env, MINETUNE_QA_APP_ROOT: appRoot, MINETUNE_QA_PRELOAD: qaPreload },
+      env: qaEnv,
       encoding: 'utf8',
       timeout: 45000
     });
@@ -5089,20 +5099,22 @@ function runMainStartupRecoveryCheck() {
   const stateFile = path.join(qaUserData, 'startup-state.json');
   const qaSessionData = path.join('D:\\MineTuneCache\\chromium', runtimeName);
   try {
+    const qaEnv = {
+      ...process.env,
+      MINETUNE_RUNTIME_NAME: runtimeName,
+      MINETUNE_APP_USER_MODEL_ID: 'com.minetune.startup.qa',
+      MINETUNE_NO_DESKTOP_SHORTCUT: '1',
+      MINETUNE_STARTUP_QA_USER_DATA: qaUserData,
+      MINETUNE_STARTUP_TEST_SERVER_DELAY_MS: '4500',
+      MINETUNE_STARTUP_TEST_FAIL_FIRST_NAV: '1',
+      MINETUNE_STARTUP_TEST_STALL_LOAD_PROMISE: '1',
+      MINETUNE_STARTUP_QA_HIDDEN: '1',
+      MINETUNE_STARTUP_QA_EXIT_MS: '700',
+    };
+    delete qaEnv.ELECTRON_RUN_AS_NODE;
     const result = spawnSync(electron, [appRoot], {
       cwd: appRoot,
-      env: {
-        ...process.env,
-        MINETUNE_RUNTIME_NAME: runtimeName,
-        MINETUNE_APP_USER_MODEL_ID: 'com.minetune.startup.qa',
-        MINETUNE_NO_DESKTOP_SHORTCUT: '1',
-        MINETUNE_STARTUP_QA_USER_DATA: qaUserData,
-        MINETUNE_STARTUP_TEST_SERVER_DELAY_MS: '4500',
-        MINETUNE_STARTUP_TEST_FAIL_FIRST_NAV: '1',
-        MINETUNE_STARTUP_TEST_STALL_LOAD_PROMISE: '1',
-        MINETUNE_STARTUP_QA_HIDDEN: '1',
-        MINETUNE_STARTUP_QA_EXIT_MS: '700',
-      },
+      env: qaEnv,
       encoding: 'utf8',
       timeout: 40000,
     });
