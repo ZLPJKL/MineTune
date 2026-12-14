@@ -168,7 +168,7 @@ function renderUpdatePreviewPanel() {
   if (list) {
     var notes = Array.isArray(updatePreviewState.notes) && updatePreviewState.notes.length
       ? updatePreviewState.notes
-      : ['更新检测已就绪'];
+      : ['暂无更新说明'];
     list.innerHTML = notes.map(function (text, i) {
       return '<div class="update-item"><span class="update-item-dot" data-index="'
         + String(i + 1).padStart(2, '0')

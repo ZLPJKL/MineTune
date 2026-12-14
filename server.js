@@ -120,15 +120,15 @@ const CUEFIELD_FEEDBACK_FILE = process.env.CUEFIELD_FEEDBACK_FILE || path.join(_
 const LISTEN_SYNC_JOURNAL_FILE = process.env.MINETUNE_LISTEN_SYNC_FILE || path.join(__dirname, 'data', 'listen-sync-journal.json');
 const LISTEN_SYNC_JOURNAL_LIMIT = 600;
 const APP_PACKAGE = readPackageInfo();
-const APP_VERSION = process.env.MINETUNE_VERSION || APP_PACKAGE.version || '2.2.0';
+const APP_VERSION = process.env.MINETUNE_VERSION || APP_PACKAGE.version || '0.0.0';
 const UPDATE_CONFIG = readUpdateConfig(APP_PACKAGE);
 const qishuiAudioDecryptor = new TrackDecryptor();
 const qishuiAudioDecryptCache = new Map();
 const QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES = 96 * 1024 * 1024;
 let qishuiAudioDecryptCacheBytes = 0;
 const UPDATE_FALLBACK_NOTES = [
-  '本次下载入口已更换，请使用公告中的新网盘链接，并更新旧收藏。',
-  '修复音乐接口的登录、账号识别与播放稳定性问题。',
+  '发现新版本，请前往 GitHub Release 页面获取安装包。',
+  '详细变动请查看对应版本的发布说明。',
 ];
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';

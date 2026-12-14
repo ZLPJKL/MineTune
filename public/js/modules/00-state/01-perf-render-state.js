@@ -58,8 +58,8 @@ var updatePreviewState = {
   open: false,
   status: 'idle',
   progress: 0,
-  currentVersion: '1.3.7',
-  version: '1.3.7',
+  currentVersion: '1.3.8',
+  version: '1.3.8',
   configured: false,
   preview: false,
   updateAvailable: false,
@@ -70,9 +70,6 @@ var updatePreviewState = {
   selectedDownloadPageIndex: 0,
   errorReason: '',
   message: '',
-  hero: '当前版本已是最新。',
-  notes: [
-    '请以本次发布公告中的最新网盘链接为准',
-    '改善音乐接口、歌单加载和连续播放体验'
-  ]
+  hero: '正在检查更新…',
+  notes: []
 };

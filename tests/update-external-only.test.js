@@ -14,6 +14,7 @@ function read(relativePath) {
 
 const serverText = read('server.js');
 const updateUiText = read('public/js/modules/08-account/00-update-preview.js');
+const updateStateText = read('public/js/modules/00-state/01-perf-render-state.js');
 const htmlText = read('public/index.html');
 const packageData = JSON.parse(read('package.json'));
 
@@ -26,7 +27,7 @@ function serverFunctionSource(name, nextName) {
 }
 
 test('release update metadata accepts only a bounded HTTPS external page', () => {
-  assert.equal(packageData.version, '1.3.7');
+  assert.equal(packageData.version, '1.3.8');
   assert.equal(packageData.minetune.update.preview, false);
   assert.match(serverText, /function safeExternalUpdateUrl\(value\)/);
   assert.match(serverText, /raw\.length > 2048/);
@@ -38,7 +39,14 @@ test('release update metadata accepts only a bounded HTTPS external page', () =>
   assert.match(serverText, /\n\s+downloadPageUrl,/);
   assert.match(serverText, /\n\s+downloadPages,/);
   assert.match(serverText, /patchAvailable:\s*false/);
-  assert.match(htmlText, /id="update-modal-version"[^>]*>v2\.2\.0</);
+  assert.match(htmlText, /id="update-modal-version"[^>]*>\s*<\/div>/);
+  assert.doesNotMatch(htmlText, /id="update-modal-version"[^>]*>v\d/);
+  assert.ok(updateStateText.includes("currentVersion: '" + packageData.version + "'"));
+  assert.match(updateStateText, new RegExp("^  version: '" + packageData.version.replace(/\./g, '\\.') + "',?$", 'm'));
+  assert.match(serverText, /APP_VERSION = process\.env\.MINETUNE_VERSION \|\| APP_PACKAGE\.version \|\| '0\.0\.0'/);
+  assert.doesNotMatch(htmlText, /最新网盘链接/);
+  assert.doesNotMatch(updateStateText, /最新网盘链接/);
+  assert.doesNotMatch(serverText, /本次下载入口已更换/);
   assert.match(htmlText, /id="update-download-sources"/);
 });
 
