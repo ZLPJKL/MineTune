@@ -744,15 +744,23 @@
       if (!window.desktopOverlay || !window.desktopOverlay.setLyricsHotBounds) return;
       var hot;
       if (!isLocked()) {
-        // Edit mode: the whole stage is grabbable so dragging never feels dead.
-        var stageRect = stage.getBoundingClientRect();
-        if (!stageRect || stageRect.width < 2 || stageRect.height < 2) stageRect = lyricViewport.getBoundingClientRect();
+        // Edit mode: a padded band around the lyric line is grabbable - much
+        // easier to catch than the text alone, without eating the whole stage.
+        var lineRect = line.getBoundingClientRect();
+        if (!lineRect || lineRect.width < 2 || lineRect.height < 2) lineRect = lyricViewport.getBoundingClientRect();
         hot = {
-          left:stageRect.left - 6,
-          top:stageRect.top - 6,
-          right:stageRect.right + 6,
-          bottom:stageRect.bottom + 6
+          left:lineRect.left - 32,
+          top:lineRect.top - 26,
+          right:lineRect.right + 32,
+          bottom:lineRect.bottom + 26
         };
+        if (hintVisible) {
+          var unlockedHint = lockHint.getBoundingClientRect();
+          hot.left = Math.min(hot.left, unlockedHint.left - 8);
+          hot.top = Math.min(hot.top, unlockedHint.top - 8);
+          hot.right = Math.max(hot.right, unlockedHint.right + 8);
+          hot.bottom = Math.max(hot.bottom, unlockedHint.bottom + 8);
+        }
       } else {
         var rect = line.getBoundingClientRect();
         if (!rect || rect.width < 2 || rect.height < 2) rect = lyricViewport.getBoundingClientRect();
@@ -786,17 +794,19 @@
         return;
       }
       lyricsShapeCleared = false;
-      // While unlocked the whole stage must be hit-testable: the user grabs
-      // the overlay anywhere to move it. Locked mode stays fully click-through.
-      var stageRect = stage.getBoundingClientRect();
-      if (!stageRect || stageRect.width < 2 || stageRect.height < 2) stageRect = line.getBoundingClientRect();
-      if (!stageRect || stageRect.width < 2 || stageRect.height < 2) return;
-      var margin = 4;
+      // Unlocked: publish a padded band around the line (plus the hint pill
+      // when visible) so it can be grabbed reliably without covering the whole
+      // stage. Locked mode stays fully click-through.
+      var lineRect = line.getBoundingClientRect();
+      if (!lineRect || lineRect.width < 2 || lineRect.height < 2) lineRect = lyricViewport.getBoundingClientRect();
+      if (!lineRect || lineRect.width < 2 || lineRect.height < 2) return;
+      var marginX = 30;
+      var marginY = 24;
       var rects = [{
-        x: Math.floor(stageRect.left - margin),
-        y: Math.floor(stageRect.top - margin),
-        width: Math.ceil(stageRect.width + margin * 2),
-        height: Math.ceil(stageRect.height + margin * 2)
+        x: Math.floor(lineRect.left - marginX),
+        y: Math.floor(lineRect.top - marginY),
+        width: Math.ceil(lineRect.width + marginX * 2),
+        height: Math.ceil(lineRect.height + marginY * 2)
       }];
       if (hintVisible) {
         var hintRect = lockHint.getBoundingClientRect();
@@ -1220,9 +1230,10 @@
       if (!state.enabled || !evt) return false;
       if (dragging) return true;
       if (!isLocked()) {
-        // Unlocked means edit mode: any point in the stage can start a drag.
-        var unlockedStageRect = stage.getBoundingClientRect();
-        if (unlockedStageRect && pointInRect(evt, unlockedStageRect, 6, 6)) return true;
+        // Unlocked: padded text band is the drag handle (32/26 covers the
+        // shaped area including its rounded edges).
+        var unlockedLineRect = line.getBoundingClientRect();
+        if (unlockedLineRect && pointInRect(evt, unlockedLineRect, 32, 26)) return true;
         if (hintVisible && pointInRect(evt, lockHint.getBoundingClientRect(), 8, 8)) return true;
         return false;
       }
