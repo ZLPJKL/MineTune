@@ -41,6 +41,14 @@ function namedFunctionSource(text, name) {
   return '';
 }
 
+function nsisFunctionSource(text, name) {
+  const declaration = new RegExp(`Function\\s+${name}\\s*\\r?\\n`).exec(text);
+  if (!declaration) return '';
+  const end = text.indexOf('FunctionEnd', declaration.index + declaration[0].length);
+  if (end < 0) return '';
+  return text.slice(declaration.index, end + 'FunctionEnd'.length);
+}
+
 const packageData = JSON.parse(read('package.json'));
 const installerText = read('build/installer.nsh');
 const mainText = read('desktop/main.js');
@@ -134,4 +142,40 @@ test('shortcut writer replaces stale targets and leaves correct or missing short
   link = { ...link, target: 'D:\\Old\\MineTune\\MineTune.exe' };
   assert.equal(sandbox.run(shortcutPath, newExe, newDir), false);
   assert.equal(writes.length, 1);
+});
+
+test('installer only quarantines legacy uninstallers and trusts owned relocated installs', () => {
+  const quarantine = nsisFunctionSource(installerText, 'MineTuneOldInstallPathNeedsQuarantine');
+  const disable = nsisFunctionSource(installerText, 'MineTuneDisableUnsafeOldUninstallers');
+  assert.ok(quarantine, 'expected MineTuneOldInstallPathNeedsQuarantine()');
+  assert.ok(disable, 'expected MineTuneDisableUnsafeOldUninstallers()');
+  assert.ok(
+    quarantine.indexOf('MINETUNE_INSTALL_MARKER') < quarantine.indexOf('Call MineTuneNormalizeInstallDir'),
+    'ownership marker must be checked before path normalization',
+  );
+  assert.match(quarantine, /StrCpy \$0 "\$MineTuneQuarantineResult"/);
+  assert.match(quarantine, /Push \$1[\s\S]*Push \$4[\s\S]*Pop \$4[\s\S]*Pop \$3[\s\S]*Pop \$2[\s\S]*Pop \$1/);
+  assert.match(disable, /StrCpy \$MineTuneOldInstallUnsafe "0"/);
+  assert.doesNotMatch(disable, /StrCpy \$2 "1"/);
+  assert.doesNotMatch(disable, /\$\{If\} \$2 == "1"/);
+});
+
+test('installer recognizes existing install directories without relying on clobbered NSIS registers', () => {
+  const adopt = nsisFunctionSource(installerText, 'MineTuneExistingInstallPathCanBeAdopted');
+  assert.ok(adopt, 'expected MineTuneExistingInstallPathCanBeAdopted()');
+  assert.match(adopt, /MineTuneAdoptPath/);
+  assert.match(adopt, /MineTuneAdoptNormalized/);
+  assert.match(adopt, /MineTuneAdoptResult/);
+  assert.match(adopt, /Push \$1[\s\S]*Push \$4[\s\S]*Pop \$4[\s\S]*Pop \$3[\s\S]*Pop \$2[\s\S]*Pop \$1/);
+  assert.doesNotMatch(adopt, /\$\{If\} \$2 != \$3/);
+});
+
+test('uninstaller retries locked-file cleanup and uses a path-independent process stop', () => {
+  const remove = nsisFunctionSource(installerText, 'un.MineTuneRemoveInstalledFiles');
+  assert.ok(remove, 'expected un.MineTuneRemoveInstalledFiles()');
+  assert.match(remove, /taskkill \/F \/IM/);
+  assert.match(remove, /MineTuneRemoveRetry/);
+  assert.match(remove, /\$\{AndIf\} \$R1 < 6/);
+  assert.match(remove, /CopyFiles \/SILENT .*Uninstall MineTune\.exe/);
+  assert.doesNotMatch(remove, /Call un\.MineTuneHasLeftovers\s*\r?\n\s*Pop \$0/);
 });

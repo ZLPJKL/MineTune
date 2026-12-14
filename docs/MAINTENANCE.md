@@ -76,9 +76,10 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **桌面歌词高度滑杆的两端**：歌词窗口比文字高（上方要留提示药丸和入场动画的空间），文字在窗口内垂直居中。如果要求窗口整体留在屏幕内，"高度"滑杆在顶端/底端就会有一段拖了没反应的死区。因此 `constrainDesktopLyricsBounds()` 对桌面歌词开放 `verticalSlack`（允许窗口上下各探出半个窗口高），让文字中心真正能到达 0.08～0.92 的屏幕高度；拖动保存的位置同样按这个规则校验。
 - **后台内存压缩跳过正在显示的部分**：自动压缩（后台每 5 秒的 keepalive、进入后台时的自动触发）会跳过当前可见窗口的渲染进程（桌面歌词、壁纸等）和音频服务，避免它们被清出工作集后又立刻重载；GPU 进程、主进程、最小化的主窗口渲染进程以及网络/视频采集等其余 Utility 服务仍参与自动压缩，以控制总内存。手动"压缩内存"仍然处理全部进程。
 - **QA 实例必须独占 Chromium sessionData**：两个 Electron 实例共用同一个 `sessionData`（默认 `D:\MineTuneCache\chromium\MineTune`）时 profile 会被锁住，浏览器级服务（媒体会话/SMTC）会静默失效，表现为"页内一切正常但 Windows 看不到会话"。用 `MINETUNE_STARTUP_QA_USER_DATA` + `MINETUNE_STARTUP_QA_VISIBLE` + `MINETUNE_STARTUP_QA_CACHE_ROOT` 起独立实例再验证。
-- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
+- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时最多重试 6 次，仍失败时把入口文件放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。`un.MineTuneHasLeftovers` 的结果直接写在 `$0`，调用方不要再 `Pop $0`，否则会误判删除成功。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
-- **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA` 和独立用户目录，结束后恢复真实安装的注册表、快捷方式与缓存。
+- **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中同路径覆盖 → 运行中换目录覆盖并清理旧目录 → 移动/改名后自愈并重装清理 → 不带 `/D` 复用已有安装目录 → 运行中卸载 → 目录/快捷方式/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA`、独立用户目录和缓存备份，结束后恢复真实安装的注册表、快捷方式与缓存。验证旧版本升级可用 `-PreviousSetup <旧版 Setup>`。
+- **NSIS 路径检测的寄存器陷阱**：安装器的路径辅助函数（Trim/Normalize/Adopted）会改写 `$1`–`$4`。`MineTuneOldInstallPathNeedsQuarantine` 和 `MineTuneExistingInstallPathCanBeAdopted` 必须把中间值放进专用 `Var` 或栈里，不能直接依赖调用方的临时寄存器；否则旧安装会被统统判成“不安全”，导致旧卸载器被跳过、旧目录残留，默认目录也无法复用已有安装。
 - **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → D–Z 第一个可用盘 → `%LOCALAPPDATA%\Programs\MineTune`。
 
 ## 移动安装目录

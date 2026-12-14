@@ -67,6 +67,13 @@
   Var MineTuneUserPickedDir
   Var MineTuneDirCheckOnly
   Var MineTuneDirCheckResult
+  Var MineTuneOldInstallUnsafe
+  Var MineTuneQuarantinePath
+  Var MineTuneQuarantineNormalized
+  Var MineTuneQuarantineResult
+  Var MineTuneAdoptPath
+  Var MineTuneAdoptNormalized
+  Var MineTuneAdoptResult
 !else
   Var MineTuneDeleteAppData
 !endif
@@ -518,39 +525,44 @@ FunctionEnd
 
 Function MineTuneExistingInstallPathCanBeAdopted
   Exch $0
-  StrCpy $1 "0"
+  Push $1
+  Push $2
+  Push $3
+  Push $4
 
-  ${If} $0 == ""
-    Goto done
+  StrCpy $MineTuneAdoptResult "0"
+
+  ${If} $0 != ""
+    Push "$0"
+    Call MineTuneTrimInstallDir
+    Pop $MineTuneAdoptPath
+    ${If} $MineTuneAdoptPath != ""
+      Push "$MineTuneAdoptPath"
+      Call MineTuneNormalizeInstallDir
+      Pop $MineTuneAdoptNormalized
+      ${If} $MineTuneAdoptPath == $MineTuneAdoptNormalized
+        IfFileExists "$MineTuneAdoptPath\*.*" 0 adopt_done
+        IfFileExists "$MineTuneAdoptPath\${MINETUNE_INSTALL_MARKER}" adopt 0
+        IfFileExists "$MineTuneAdoptPath\${PRODUCT_FILENAME}.exe" adopt 0
+        IfFileExists "$MineTuneAdoptPath\resources\app.asar" adopt 0
+        IfFileExists "$MineTuneAdoptPath\resources\app\package.json" adopt 0
+        IfFileExists "$MineTuneAdoptPath\resources\app\server.js" adopt 0
+        Goto adopt_done
+      ${EndIf}
+    ${EndIf}
   ${EndIf}
 
-  Push "$0"
-  Call MineTuneTrimInstallDir
-  Pop $2
-  ${If} $2 == ""
-    Goto done
-  ${EndIf}
-
-  Push "$2"
-  Call MineTuneNormalizeInstallDir
-  Pop $3
-  ${If} $2 != $3
-    Goto done
-  ${EndIf}
-
-  IfFileExists "$2\*.*" 0 done
-  IfFileExists "$2\${MINETUNE_INSTALL_MARKER}" adopt 0
-  IfFileExists "$2\${PRODUCT_FILENAME}.exe" adopt 0
-  IfFileExists "$2\resources\app.asar" adopt 0
-  IfFileExists "$2\resources\app\package.json" adopt 0
-  IfFileExists "$2\resources\app\server.js" adopt 0
-  Goto done
+  Goto adopt_done
 
   adopt:
-    StrCpy $1 "1"
+    StrCpy $MineTuneAdoptResult "1"
 
-  done:
-    StrCpy $0 "$1"
+  adopt_done:
+    StrCpy $0 "$MineTuneAdoptResult"
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
     Exch $0
 FunctionEnd
 
@@ -618,79 +630,6 @@ Function MineTuneUseRegisteredInstallDir
   Push "0"
 FunctionEnd
 
-Function MineTuneRegisteredInstallDirCanBeAdopted
-  Exch $0
-  StrCpy $1 "0"
-
-  ${If} $0 == ""
-    Goto done
-  ${EndIf}
-
-  Push "$0"
-  Call MineTuneNormalizeInstallDir
-  Pop $2
-
-  ReadRegStr $3 HKCU "Software\${APP_GUID}" InstallLocation
-  Push "$3"
-  Call MineTuneExistingInstallPathCanBeAdopted
-  Pop $4
-  ${If} $4 == "1"
-    Push "$3"
-    Call MineTuneNormalizeInstallDir
-    Pop $5
-    ${If} $5 == $2
-      StrCpy $1 "1"
-      Goto done
-    ${EndIf}
-  ${EndIf}
-
-  ReadRegStr $3 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" InstallLocation
-  Push "$3"
-  Call MineTuneExistingInstallPathCanBeAdopted
-  Pop $4
-  ${If} $4 == "1"
-    Push "$3"
-    Call MineTuneNormalizeInstallDir
-    Pop $5
-    ${If} $5 == $2
-      StrCpy $1 "1"
-      Goto done
-    ${EndIf}
-  ${EndIf}
-
-  ReadRegStr $3 HKLM "Software\${APP_GUID}" InstallLocation
-  Push "$3"
-  Call MineTuneExistingInstallPathCanBeAdopted
-  Pop $4
-  ${If} $4 == "1"
-    Push "$3"
-    Call MineTuneNormalizeInstallDir
-    Pop $5
-    ${If} $5 == $2
-      StrCpy $1 "1"
-      Goto done
-    ${EndIf}
-  ${EndIf}
-
-  ReadRegStr $3 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" InstallLocation
-  Push "$3"
-  Call MineTuneExistingInstallPathCanBeAdopted
-  Pop $4
-  ${If} $4 == "1"
-    Push "$3"
-    Call MineTuneNormalizeInstallDir
-    Pop $5
-    ${If} $5 == $2
-      StrCpy $1 "1"
-      Goto done
-    ${EndIf}
-  ${EndIf}
-
-  done:
-    StrCpy $0 "$1"
-    Exch $0
-FunctionEnd
-
 Function MineTuneInstallDirIsEmpty
   Exch $0
   FindFirst $1 $2 "$0\*.*"
@@ -715,41 +654,50 @@ FunctionEnd
 
 Function MineTuneOldInstallPathNeedsQuarantine
   Exch $0
-  StrCpy $1 "0"
+  Push $1
+  Push $2
+  Push $3
+  Push $4
 
-  ${If} $0 == ""
-    Goto done
+  StrCpy $MineTuneQuarantineResult "0"
+
+  ${If} $0 != ""
+    Push "$0"
+    Call MineTuneTrimInstallDir
+    Pop $MineTuneQuarantinePath
+
+    ; An owned install is safe to hand to its own uninstaller, even after
+    ; the user moved or renamed the folder. The uninstaller verifies the
+    ; same marker before touching anything.
+    IfFileExists "$MineTuneQuarantinePath\${MINETUNE_INSTALL_MARKER}" quarantine_done 0
+
+    Push "$MineTuneQuarantinePath"
+    Call MineTuneNormalizeInstallDir
+    Pop $MineTuneQuarantineNormalized
+    ${If} $MineTuneQuarantinePath != $MineTuneQuarantineNormalized
+      StrCpy $MineTuneQuarantineResult "1"
+      Goto quarantine_done
+    ${EndIf}
+
+    Push "$MineTuneQuarantinePath"
+    Call MineTuneExistingInstallPathCanBeAdopted
+    Pop $4
+    ${If} $4 != "1"
+      StrCpy $MineTuneQuarantineResult "1"
+    ${EndIf}
   ${EndIf}
 
-  Push "$0"
-  Call MineTuneTrimInstallDir
-  Pop $2
-  Push "$2"
-  Call MineTuneNormalizeInstallDir
-  Pop $3
-
-  ${If} $2 != $3
-    StrCpy $1 "1"
-    Goto done
-  ${EndIf}
-
-  IfFileExists "$2\${MINETUNE_INSTALL_MARKER}" done 0
-  Push "$2"
-  Call MineTuneExistingInstallPathCanBeAdopted
-  Pop $4
-  ${If} $4 == "1"
-    Goto done
-  ${EndIf}
-
-  StrCpy $1 "1"
-
-  done:
-    StrCpy $0 "$1"
+  quarantine_done:
+    StrCpy $0 "$MineTuneQuarantineResult"
+    Pop $4
+    Pop $3
+    Pop $2
+    Pop $1
     Exch $0
 FunctionEnd
 
 Function MineTuneDisableUnsafeOldUninstallers
-  StrCpy $2 "0"
+  StrCpy $MineTuneOldInstallUnsafe "0"
 
   ReadRegStr $0 HKCU "Software\${APP_GUID}" InstallLocation
   Push "$0"
@@ -759,7 +707,7 @@ Function MineTuneDisableUnsafeOldUninstallers
   Pop $1
   ${If} $1 == "1"
     DetailPrint "Skip unsafe legacy MineTune uninstaller: $0"
-    StrCpy $2 "1"
+    StrCpy $MineTuneOldInstallUnsafe "1"
   ${EndIf}
 
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" InstallLocation
@@ -770,15 +718,15 @@ Function MineTuneDisableUnsafeOldUninstallers
   Pop $1
   ${If} $1 == "1"
     DetailPrint "Skip unsafe legacy MineTune uninstaller: $0"
-    StrCpy $2 "1"
+    StrCpy $MineTuneOldInstallUnsafe "1"
   ${EndIf}
 
-  ${If} $2 == "1"
+  ${If} $MineTuneOldInstallUnsafe == "1"
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}"
     DeleteRegKey HKCU "Software\${APP_GUID}"
   ${EndIf}
 
-  StrCpy $2 "0"
+  StrCpy $MineTuneOldInstallUnsafe "0"
 
   ReadRegStr $0 HKLM "Software\${APP_GUID}" InstallLocation
   Push "$0"
@@ -788,7 +736,7 @@ Function MineTuneDisableUnsafeOldUninstallers
   Pop $1
   ${If} $1 == "1"
     DetailPrint "Skip unsafe legacy MineTune uninstaller: $0"
-    StrCpy $2 "1"
+    StrCpy $MineTuneOldInstallUnsafe "1"
   ${EndIf}
 
   ReadRegStr $0 HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}" InstallLocation
@@ -799,10 +747,10 @@ Function MineTuneDisableUnsafeOldUninstallers
   Pop $1
   ${If} $1 == "1"
     DetailPrint "Skip unsafe legacy MineTune uninstaller: $0"
-    StrCpy $2 "1"
+    StrCpy $MineTuneOldInstallUnsafe "1"
   ${EndIf}
 
-  ${If} $2 == "1"
+  ${If} $MineTuneOldInstallUnsafe == "1"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}"
     DeleteRegKey HKLM "Software\${APP_GUID}"
   ${EndIf}
@@ -829,10 +777,6 @@ Function MineTuneValidateInstallDir
   Push "$INSTDIR"
   Call MineTuneNormalizeInstallDir
   Pop $INSTDIR
-
-  Push "$INSTDIR"
-  Call MineTuneRegisteredInstallDirCanBeAdopted
-  Pop $3
 
   Push "$INSTDIR"
   Call MineTuneExistingInstallPathCanBeAdopted
@@ -863,10 +807,6 @@ Function MineTuneValidateInstallDir
   Call MineTuneInstallDirLooksOwned
   Pop $0
   ${If} $0 == "1"
-    Goto valid
-  ${EndIf}
-
-  ${If} $3 == "1"
     Goto valid
   ${EndIf}
 
@@ -1301,6 +1241,7 @@ Function un.MineTuneValidateUninstallDir
 FunctionEnd
 
 Function un.MineTuneHasLeftovers
+  ; Returns 1/0 directly in $0; callers must not Pop a stack result.
   StrCpy $1 "0"
   FindFirst $0 $2 "$INSTDIR\*.*"
   loop:
@@ -1322,7 +1263,7 @@ Function un.MineTuneRemoveInstalledFiles
   ; RMDir would delete them before we know whether the removal succeeded.
   ; A running copy keeps its exe/dlls locked; close it first (silent
   ; uninstalls have no prompt).
-  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$INSTDIR', 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+  nsExec::Exec `"$SYSDIR\cmd.exe" /C taskkill /F /IM "${PRODUCT_FILENAME}.exe" /T`
   Pop $0
   Sleep 1200
   StrCpy $MineTuneBackupDir "$TEMP\MineTuneUninstallBackup"
@@ -1330,19 +1271,21 @@ Function un.MineTuneRemoveInstalledFiles
   Delete "$MineTuneBackupDir\*.*"
   CopyFiles /SILENT "$INSTDIR\Uninstall MineTune.exe" "$MineTuneBackupDir\"
   CopyFiles /SILENT "$INSTDIR\${MINETUNE_INSTALL_MARKER}" "$MineTuneBackupDir\"
-  SetOutPath $TEMP
-  RMDir /r "$INSTDIR"
-  Call un.MineTuneHasLeftovers
-  Pop $0
-  ${If} $0 == "1"
-    ; A closing app or an antivirus scan often releases the files a moment
-    ; later, so give the removal one short retry before declaring failure.
-    Sleep 900
+
+  StrCpy $R1 0
+  MineTuneRemoveRetry:
+    IntOp $R1 $R1 + 1
     SetOutPath $TEMP
     RMDir /r "$INSTDIR"
     Call un.MineTuneHasLeftovers
-    Pop $0
-  ${EndIf}
+    ${If} $0 == "1"
+    ${AndIf} $R1 < 6
+      ; A closing app or an antivirus scan often releases the files a moment
+      ; later; retry for several seconds before declaring failure.
+      Sleep 1000
+      Goto MineTuneRemoveRetry
+    ${EndIf}
+
   ${If} $0 == "1"
     CreateDirectory "$INSTDIR"
     CopyFiles /SILENT "$MineTuneBackupDir\Uninstall MineTune.exe" "$INSTDIR\"

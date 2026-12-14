@@ -11,6 +11,7 @@
   - 校验通过时该页自动跳过；失败时停留在错误页，下一步按钮禁用。
 - 默认目录：已有有效安装目录优先，否则按 D–Z 顺序取第一个存在的盘，没有可用盘时回退到 `%LOCALAPPDATA%\Programs\MineTune`。
 - 静默安装继续在 `customInit` 中校验同一规则，`/D=` 可指定目录；失败以非零错误码退出。
+- 覆盖安装会先由旧版本的卸载器清理旧安装目录、快捷方式和卸载登记，再安装新版本；选择其它目录时也是一致流程，不会留下第二份安装。
 - 安装器和卸载器都会先按安装目录关闭运行中的 MineTune；静默安装同样执行。
 - 品牌资源保持为 `build/installerHeader.bmp`、`build/installerSidebar.bmp`、`build/uninstallerSidebar.bmp` 与 `build/icon.ico`。
 
@@ -32,13 +33,13 @@
 ## 卸载与安全边界
 
 - 安装器只接受独立的 `MineTune` 安装目录，并写入 `.minetune-install-root` 标记；混合目录、盘符根目录和无法识别的目录必须阻止安装。
-- 新安装器遇到没有安全标记的旧版本时，跳过旧卸载器并清理旧卸载注册表，避免触发旧安装包的整目录递归删除。
-- 卸载器必须先验证安装目录与标记，再删除已知的 MineTune/Electron 顶层文件；不要使用 `RMDir /r $INSTDIR` 递归删除未知内容。
+- 带安装标记的旧安装（包括被移动或改名的目录）会交给它自己的卸载器处理，并清理旧目录与卸载登记。只有没有安全标记、路径也无法确认归属的旧版本才会跳过旧卸载器并清理旧卸载注册表，避免触发不安全的整目录递归删除。
+- 卸载器必须先验证当前安装目录带有 MineTune 安装标记，再递归删除该安装目录；任何无法确认归属的路径都必须阻止卸载。
 - 删除失败时保留备份的 `Uninstall MineTune.exe` 与标记，放回原目录并保留卸载注册表项，提示用户关闭占用后重试；静默卸载以非零错误码结束。
 - 卸载会关闭正在运行的 MineTune，并始终清理缓存（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`）；`%APPDATA%\MineTune` 中的个人配置与登录状态默认保留。界面上不再提供“同时删除个人配置”的勾选。
 
 ## 发布前验证
 
-- 改安装器或卸载器后运行 `npm run build:win` 与 `npm run check:installer`（全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查）。
+- 改安装器或卸载器后运行 `npm run build:win` 与 `npm run check:installer`（全新安装 → 运行中同路径覆盖 → 运行中换目录覆盖并清理旧目录 → 移动/改名后自愈并重装清理 → 不带 `/D` 复用已有安装目录 → 运行中卸载 → 目录/快捷方式/注册表/缓存/个人配置检查）。验证旧版本升级可运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer-qa.ps1 -PreviousSetup <旧版 Setup>`。
 - 交互界面发版前手动打开一次安装包，确认标准目录页正常显示；不要为了增加自定义文案/图标恢复自绘页面。
 - 移动目录后从新位置启动一次，检查快捷方式、卸载项和安装登记是否都指向新路径。
