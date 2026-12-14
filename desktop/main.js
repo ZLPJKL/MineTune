@@ -47,6 +47,7 @@ let appMemoryTrimInFlight = false;
 let lastAppMemoryTrimAt = 0;
 let lastAppMemoryTrimReason = '';
 let memoryAutoTimer = null;
+let backgroundTrimKeepaliveTimer = null;
 let memoryAutoState = {
   appTrimEnabled: true,
   backgroundTrimEnabled: true,
@@ -2043,6 +2044,22 @@ async function trimAppMemoryNow(reason) {
     return { ok: false, reason: lastAppMemoryTrimReason, error: e.message || 'APP_MEMORY_TRIM_FAILED', snapshot: systemMemory.getMemorySnapshot() };
   } finally {
     appMemoryTrimInFlight = false;
+    // While the player stays in the background, keep re-trimming: Chromium
+    // re-touches pages after a trim, and a one-shot trim otherwise drifts back
+    // up within half a minute. 30s keeps the reported footprint near the floor
+    // without a noticeable cost.
+    if (backgroundTrimKeepaliveTimer) {
+      clearTimeout(backgroundTrimKeepaliveTimer);
+      backgroundTrimKeepaliveTimer = null;
+    }
+    if (!isMainWindowForegroundVisible()) {
+      backgroundTrimKeepaliveTimer = setTimeout(() => {
+        backgroundTrimKeepaliveTimer = null;
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (!mainWindow.isMinimized() && mainWindow.isVisible()) return;
+        trimAppMemoryNow('background-keepalive').catch(() => {});
+      }, 10000);
+    }
   }
 }
 
@@ -5880,6 +5897,10 @@ if (!gotSingleInstanceLock) {
     clearWallpaperEngineCaptureGrant();
     wallpaperEngineLibrary.dispose();
     stopMemoryAutoTimer();
+    if (backgroundTrimKeepaliveTimer) {
+      clearTimeout(backgroundTrimKeepaliveTimer);
+      backgroundTrimKeepaliveTimer = null;
+    }
     unregisterFullDesktopEscapeShortcut();
     unregisterMediaKeyShortcuts();
     unregisterMineTuneGlobalHotkeys();

@@ -238,6 +238,7 @@
     var hintSettleTimer = 0;
     var lyricsShapeCleared = false;
     var lyricsActivityUntil = 0;
+    var drawDirty = true;
     var hoverHitRect = null;
     var pointerReleaseTimer = 0;
     var lastPointerEvent = null;
@@ -836,6 +837,7 @@
     }
     function applyState(next){
       next = next || {};
+      drawDirty = true;
       state = Object.assign({}, state, next);
       state.colors = Object.assign({}, state.colors, next.colors || {});
       applyCustomFontPayload(next.customFont);
@@ -1137,6 +1139,11 @@
       ctx.restore();
     }
     function draw(nowMs){
+      if (lyricsIdleFrozen() && !drawDirty) {
+        scheduleNextDraw();
+        return;
+      }
+      drawDirty = false;
       if (state.enabled) {
         var interval = frameIntervalMs();
         if (interval > 0 && lastDrawAt && nowMs - lastDrawAt < Math.max(4, interval - 1.25)) {
@@ -1162,13 +1169,24 @@
         setTimeout(function(){ requestAnimationFrame(draw); }, 250);
         return;
       }
+      if (lyricsIdleFrozen()) {
+        // Minimised AND paused: keep the overlay visible but stop animating it.
+        // While music is playing the overlay must stay smooth even when the
+        // player window is minimised - that is the whole point of desktop
+        // lyrics, so only a truly idle overlay is frozen.
+        setTimeout(function(){ requestAnimationFrame(draw); }, 1000);
+        return;
+      }
       if (!state.playing && performance.now() >= lyricsActivityUntil) {
         // Paused lyrics only drift through a very slow glow; full frame rate
         // here just keeps the GPU pinned while the window sits in the background.
-        setTimeout(function(){ requestAnimationFrame(draw); }, 90);
+        setTimeout(function(){ requestAnimationFrame(draw); }, 33);
         return;
       }
       requestAnimationFrame(draw);
+    }
+    function lyricsIdleFrozen() {
+      return state.backgroundIdle === true && state.playing !== true;
     }
     function normalizeFrameRate(value) {
       var n = Number(value);

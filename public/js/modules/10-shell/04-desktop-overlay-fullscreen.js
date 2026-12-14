@@ -1030,15 +1030,11 @@ function notifyDesktopLyricsBeatMapReady() {
 }
 function desktopLyricsPushInterval() {
   var fps = normalizeDesktopLyricsFps(fx && fx.desktopLyricsFps);
-  if (!fps) return 8;
-  return Math.max(8, Math.min(42, 1000 / fps));
-}
-function desktopLyricsFollowScreenFps() {
-  // "Follow screen" keeps the overlay at display rate only while the player is
-  // focused; when the user moved to another app, 60fps is indistinguishable on
-  // a text overlay and keeps the background cost bounded.
-  if (typeof desktopRuntimeState !== 'undefined' && desktopRuntimeState && desktopRuntimeState.focused === false) return 60;
-  return 0;
+  // The overlay interpolates playback progress locally, so pushing state at
+  // display rate (up to 125/s when "follow screen") only burns IPC. 30/s is
+  // enough for line changes and drift correction.
+  if (!fps) return 33;
+  return Math.max(16, Math.min(50, Math.round(1000 / fps)));
 }
 function desktopLyricsCurrentCustomFontId() {
   var font = customLyricFontRecordForKey(fx && fx.lyricFont);
@@ -1074,7 +1070,12 @@ function desktopLyricsPayload(forceBeatMap, includeCustomFontData) {
     lyricGlowParticles: !!fx.lyricGlowParticles,
     cinema: fx.desktopLyricsCinema !== false,
     highlightFollow: fx.desktopLyricsHighlight === true,
-    frameRate: normalizeDesktopLyricsFps(fx.desktopLyricsFps) || desktopLyricsFollowScreenFps(),
+    backgroundIdle: typeof isDeepBackgroundMode === 'function' ? isDeepBackgroundMode() : false,
+    // While the player window is in the background the overlay still has to
+    // look smooth, but it does not need the full 238Hz: 60fps is smooth and
+    // keeps the background GPU/renderer cost bounded.
+    frameRate: normalizeDesktopLyricsFps(fx.desktopLyricsFps)
+      || ((typeof isDeepBackgroundMode === 'function' && isDeepBackgroundMode()) ? 60 : 0),
     fontFamily: lyricFontStackForKey(fx.lyricFont),
     customFont: desktopLyricsCustomFontPayload(includeCustomFontData),
     fontWeight: lyricFontWeightValue(),
@@ -1385,7 +1386,7 @@ function pushDesktopLyricsState(force) {
   var colors = payload.colors || {};
   var motion = payload.motion || {};
   var payloadCustomFontId = payload.customFont ? payload.customFont.id : '';
-  var key = payload.enabled + '|' + payload.text + '|' + Math.round(payload.progress * 1000) + '|' + Math.round((payload.progressSpan || 0) * 100) + '|' + payload.playing + '|' + payload.size + '|' + payload.opacity + '|' + payload.y + '|' + payload.clickThrough + '|' + payload.cinema + '|' + payload.highlightFollow + '|' + payload.frameRate + '|' + payload.fontFamily + '|' + payloadCustomFontId + '|' + payload.fontWeight + '|' + payload.letterSpacing + '|' + payload.lineHeight + '|' + payload.lyricScale + '|' + payload.feather + '|' + payload.beatMapKey + '|' + colors.primary + '|' + colors.secondary + '|' + colors.highlight + '|' + colors.glow + '|' + motion.lyricGlow + '|' + motion.lyricGlowBeat + '|' + Math.round((motion.lyricGlowStrength || 0) * 100) + '|' + Math.round((motion.highBloom || 0) * 100) + '|' + Math.round((motion.beatGlow || 0) * 100) + '|' + Math.round((motion.beatPulse || 0) * 100) + '|' + Math.round((motion.bass || 0) * 100);
+  var key = payload.enabled + '|' + payload.text + '|' + Math.round(payload.progress * 1000) + '|' + Math.round((payload.progressSpan || 0) * 100) + '|' + payload.playing + '|' + payload.size + '|' + payload.opacity + '|' + payload.y + '|' + payload.clickThrough + '|' + payload.cinema + '|' + payload.highlightFollow + '|' + payload.backgroundIdle + '|' + payload.frameRate + '|' + payload.fontFamily + '|' + payloadCustomFontId + '|' + payload.fontWeight + '|' + payload.letterSpacing + '|' + payload.lineHeight + '|' + payload.lyricScale + '|' + payload.feather + '|' + payload.beatMapKey + '|' + colors.primary + '|' + colors.secondary + '|' + colors.highlight + '|' + colors.glow + '|' + motion.lyricGlow + '|' + motion.lyricGlowBeat + '|' + Math.round((motion.lyricGlowStrength || 0) * 100) + '|' + Math.round((motion.highBloom || 0) * 100) + '|' + Math.round((motion.beatGlow || 0) * 100) + '|' + Math.round((motion.beatPulse || 0) * 100) + '|' + Math.round((motion.bass || 0) * 100);
   if (!force && key === desktopOverlayPushState.lastLyricsKey && now - desktopOverlayPushState.lyricsAt < 900) return;
   desktopOverlayPushState.lyricsAt = now;
   desktopOverlayPushState.lastLyricsKey = key;
@@ -1461,7 +1462,7 @@ function syncDesktopOverlayState() {
 setInterval(function () {
   if (fx && fx.desktopLyrics) syncDesktopOverlayState();
   if (fx && fx.wallpaperMode) ensureDesktopWallpaperFunctionalUi('health-watch');
-}, 320);
+}, 160);
 
 // 全屏
 var desktopFullscreenActive = false;

@@ -417,9 +417,76 @@ function applyRendererPowerMode() {
   if (typeof uniforms !== 'undefined' && uniforms && uniforms.uPixel) uniforms.uPixel.value = renderer.getPixelRatio();
   if (deep) {
     if (renderer.renderLists && renderer.renderLists.dispose) renderer.renderLists.dispose();
+    scheduleRendererGpuRelease();
     scheduleBackgroundCacheTrim();
     requestBackgroundAppMemoryTrim('renderer-deep-sleep', isBackgroundReleaseMode() ? 900 : 2200);
+  } else if (rendererGpuReleaseTimer) {
+    // Restored before the release ran: nothing was disposed.
+    clearTimeout(rendererGpuReleaseTimer);
+    rendererGpuReleaseTimer = 0;
   }
+}
+
+var rendererGpuReleaseTimer = 0;
+function releaseRendererGpuResources() {
+  if (typeof scene === 'undefined' || !scene) return 0;
+  var seen = new Set();
+  var released = 0;
+  var disposeTexture = function (tex) {
+    if (!tex || seen.has(tex) || !tex.isTexture || typeof tex.dispose !== 'function') return;
+    seen.add(tex);
+    try {
+      tex.dispose();
+      released++;
+    } catch (e) { }
+  };
+  try {
+    scene.traverse(function (obj) {
+      if (!obj) return;
+      if (obj.geometry && !seen.has(obj.geometry) && typeof obj.geometry.dispose === 'function') {
+        seen.add(obj.geometry);
+        try {
+          obj.geometry.dispose();
+          released++;
+        } catch (e) { }
+      }
+      var materials = obj.material ? (Array.isArray(obj.material) ? obj.material : [obj.material]) : [];
+      materials.forEach(function (mat) {
+        if (!mat || seen.has(mat)) return;
+        seen.add(mat);
+        Object.keys(mat).forEach(function (key) {
+          var value = mat[key];
+          if (value && value.isTexture) disposeTexture(value);
+        });
+        if (mat.uniforms) {
+          Object.keys(mat.uniforms).forEach(function (key) {
+            var uniform = mat.uniforms[key];
+            if (uniform && uniform.value && uniform.value.isTexture) disposeTexture(uniform.value);
+          });
+        }
+        // Three.js re-uploads textures/geometries and recompiles programs the
+        // next time they are rendered, so this frees GPU memory without losing
+        // the scene graph or requiring a page reload.
+        try {
+          mat.dispose();
+          released++;
+        } catch (e) { }
+      });
+    });
+  } catch (e) { }
+  return released;
+}
+function scheduleRendererGpuRelease() {
+  if (rendererGpuReleaseTimer) return;
+  if (typeof renderer === 'undefined' || !renderer) return;
+  rendererGpuReleaseTimer = setTimeout(function () {
+    rendererGpuReleaseTimer = 0;
+    if (!isDeepBackgroundMode()) return;
+    var released = releaseRendererGpuResources();
+    runtimePerfState.lastGpuReleaseAt = performance.now();
+    runtimePerfState.lastGpuReleaseCount = released;
+    collectRuntimePerfSnapshot(performance.now());
+  }, 6000);
 }
 function updateDesktopRuntimeState(state) {
   state = state || {};

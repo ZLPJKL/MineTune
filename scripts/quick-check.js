@@ -935,16 +935,25 @@ function checkDesktopWallpaperModeGuard() {
   }
   const lyricsHtmlText = fs.readFileSync(path.join(appRoot, 'public', 'desktop-lyrics.html'), 'utf8');
   const memoryControlsText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '11-system-memory-controls.js'), 'utf8');
+  const renderPowerText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '08-desktop-render-power.js'), 'utf8');
+  const karaokeMigrationReady = /karaokeMigrationDone/.test(fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '02-visual', '04-visual-settings-persistence.js'), 'utf8'))
+    && /DESKTOP_LYRICS_KARAOKE_MIGRATION/.test(fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '00-core-stores.js'), 'utf8'))
+    && /desktopLyricsHighlight: true/.test(fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '04-fx-defaults.js'), 'utf8'));
   if (!/notifyDesktopLyricsRendererReady\(\)/.test(mainText)
     || !/minetune-desktop-lyrics-ready/.test(preloadText + mainText)
     || !/onDesktopLyricsReady/.test(preloadText + shellText)
     || !/onDesktopLyricsReady\(function \(\) \{[\s\S]{0,220}applyDesktopLyricsState\(true\)/.test(shellText)
-    || !/if \(!state\.playing && performance\.now\(\) >= lyricsActivityUntil\) \{[\s\S]{0,220}setTimeout\(function\(\)\{ requestAnimationFrame\(draw\); \}, 90\);/.test(lyricsHtmlText)
+    || !/if \(!state\.playing && performance\.now\(\) >= lyricsActivityUntil\) \{[\s\S]{0,220}setTimeout\(function\(\)\{ requestAnimationFrame\(draw\); \}, 33\);/.test(lyricsHtmlText)
     || !/lyricsActivityUntil = performance\.now\(\) \+ 1200/.test(lyricsHtmlText)
-    || !/function desktopLyricsFollowScreenFps\(\)/.test(shellText)
-    || !/desktopRuntimeState\.focused === false\) return 60/.test(shellText)
+    || !/if \(lyricsIdleFrozen\(\) && !drawDirty\)/.test(lyricsHtmlText)
+    || !/function lyricsIdleFrozen\(\)/.test(lyricsHtmlText)
+    || !/backgroundIdle: typeof isDeepBackgroundMode === 'function'/.test(shellText)
+    || !karaokeMigrationReady
+    || !/frameRate: normalizeDesktopLyricsFps\(fx\.desktopLyricsFps\)[\s\S]{0,220}isDeepBackgroundMode\(\)\) \? 60 : 0/.test(shellText)
     || !/MEMORY_SAFE_REVISION = 4/.test(memoryControlsText)
-    || !/memoryAutoSystemTrim == null \? fxDefaults\.memoryAutoSystemTrim !== false/.test(memoryControlsText)) {
+    || !/memoryAutoSystemTrim == null \? fxDefaults\.memoryAutoSystemTrim !== false/.test(memoryControlsText)
+    || !/function releaseRendererGpuResources\(\)/.test(renderPowerText)
+    || !/scheduleRendererGpuRelease\(\)/.test(renderPowerText)) {
     fail('a reloaded desktop lyrics page must be re-synced with the current beat map, idle lyrics must not render at full frame rate, and the automatic memory-optimisation switch must keep its documented default');
   }
   if (!/wallpaperFps:\s*60/.test(defaultsText)
@@ -2929,7 +2938,10 @@ function checkUninstallRemovalGuard() {
     && quitAt > failureBranchAt
     && deleteRegistryAt > quitAt;
   const cacheCleanup = /RMDir \/r "D:\\\$\{MINETUNE_INSTALL_DIR_NAME\}Cache"/.test(installerText);
-  if (!keepsRetryArtifacts || !keepsEntryOnFailure || !cacheCleanup) {
+  const cacheAt = installerText.indexOf('RMDir /r "D:\\${MINETUNE_INSTALL_DIR_NAME}Cache"', macroStart);
+  const appDataBranchAt = installerText.indexOf('${If} $MineTuneDeleteAppData == "1"', macroStart);
+  const cacheRemovedAlways = cacheAt > macroStart && appDataBranchAt > cacheAt;
+  if (!keepsRetryArtifacts || !keepsEntryOnFailure || !cacheCleanup || !cacheRemovedAlways) {
     fail('uninstall must keep the uninstaller, marker and registry entry when files cannot be removed, and delete the beat cache with personal data');
   }
   console.log('[OK] Failed removal keeps a retry path and personal-data removal covers the beat cache.');

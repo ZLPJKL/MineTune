@@ -30,8 +30,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.6**（Tag `v1.3.6`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.6 Release 资产：`MineTune-1.3.6-Setup.exe`、`MineTune-1.3.6-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.7**（Tag `v1.3.7`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.7 Release 资产：`MineTune-1.3.7-Setup.exe`、`MineTune-1.3.7-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -61,7 +61,10 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **桌面歌词位置记忆**：用户拖动后的窗口位置存在用户目录 `desktop-lyrics-bounds.json`。只由真实拖动路径（`minetune-desktop-lyrics-move-by`）写入；启动定位和滑杆定位都是程序性移动，不能当作偏好保存（Windows 上无边框窗口的 `move` 事件对程序性定位也会触发，不能拿它当用户拖动依据）。每次创建时校验位置仍落在已连接显示器内；改动"桌面歌词高度"滑杆会清除这份记忆，让滑杆重新接管。
 - **桌面歌词高度滑杆的两端**：歌词窗口比文字高（上方要留提示药丸和入场动画的空间），文字在窗口内垂直居中。如果要求窗口整体留在屏幕内，"高度"滑杆在顶端/底端就会有一段拖了没反应的死区。因此 `constrainDesktopLyricsBounds()` 对桌面歌词开放 `verticalSlack`（允许窗口上下各探出半个窗口高），让文字中心真正能到达 0.08～0.92 的屏幕高度；拖动保存的位置同样按这个规则校验。
 - **QA 实例必须独占 Chromium sessionData**：两个 Electron 实例共用同一个 `sessionData`（默认 `D:\MineTuneCache\chromium\MineTune`）时 profile 会被锁住，浏览器级服务（媒体会话/SMTC）会静默失效，表现为"页内一切正常但 Windows 看不到会话"。用 `MINETUNE_STARTUP_QA_USER_DATA` + `MINETUNE_STARTUP_QA_VISIBLE` + `MINETUNE_STARTUP_QA_CACHE_ROOT` 起独立实例再验证。
-- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。勾选"同时删除个人配置"时，除了 `%APPDATA%\MineTune` 与 `%LOCALAPPDATA%\MineTune`，还会清理 `D:\MineTuneCache`。
+- **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
+- **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
+- **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查"，测试用 `D:\MineTuneQA` 隔离，结束后恢复真实缓存。
+- **安装界面只使用系统标准页面**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），任何按对话框单位排版的布局都会被裁掉。现在安装器直接进入标准进度页/完成页，卸载器使用标准欢迎页；安装目录固定为默认路径（`D:\MineTune`，无 D 盘则 `C:\MineTune`），不再自绘控件坐标。
 
 ## 本次整理记录
 

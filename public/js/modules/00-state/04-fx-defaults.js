@@ -83,7 +83,7 @@ var fxDefaults = {
   desktopLyricsY: 0.08,
   desktopLyricsClickThrough: true,
   desktopLyricsCinema: false,
-  desktopLyricsHighlight: false,
+  desktopLyricsHighlight: true,
   desktopLyricsFps: 0,
   wallpaperMode: false,
   wallpaperOpacity: 1,

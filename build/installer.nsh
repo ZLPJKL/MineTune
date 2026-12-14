@@ -63,23 +63,10 @@
 !endif
 
 !ifndef BUILD_UNINSTALLER
-  Var MineTuneWelcomePage
-  Var MineTuneHeroFont
-  Var MineTuneTitleFont
-  Var MineTuneBodyFont
-  Var MineTuneSmallFont
-  Var MineTuneDirectoryPage
-  Var MineTuneDirectoryInput
   Var MineTuneExplicitInstallDir
   Var MineTuneUserPickedDir
 !else
-  Var MineTuneUnWelcomePage
   Var MineTuneDeleteAppData
-  Var MineTuneDeleteCheckbox
-  Var MineTuneUnHeroFont
-  Var MineTuneUnTitleFont
-  Var MineTuneUnBodyFont
-  Var MineTuneUnSmallFont
 !endif
 
 !macro MineTuneDropStaleUninstallRegistry
@@ -173,26 +160,31 @@
     Quit
   ${EndIf}
   DeleteRegKey HKCU "${MINETUNE_STABLE_REGISTRY_KEY}"
+  ; Caches are regenerable and make up most of a leftover install; always clear
+  ; them. Settings/logins stay unless the user opted into deleting app data.
+  DetailPrint "正在清理缓存..."
+  RMDir /r "D:\${MINETUNE_INSTALL_DIR_NAME}Cache"
+  RMDir /r "$APPDATA\MineTune\cache"
+  RMDir /r "$LOCALAPPDATA\${MINETUNE_INSTALL_DIR_NAME}"
   ${If} $MineTuneDeleteAppData == "1"
     DetailPrint "正在删除个人配置与登录数据..."
     RMDir /r "$APPDATA\MineTune"
-    RMDir /r "$LOCALAPPDATA\MineTune"
-    ; 节奏分析缓存默认在 D:\MineTuneCache，不属于用户数据目录但同样是本应用产生的。
-    RMDir /r "D:\${MINETUNE_INSTALL_DIR_NAME}Cache"
   ${EndIf}
 !macroend
 
-!macro customWelcomePage
-  Page custom MineTuneWelcomeShow
-!macroend
+; Custom nsDialogs pages are unusable in this NSIS configuration: the page
+; area is only ~110px tall, so any designed layout is clipped. The installer
+; therefore uses the native page flow (progress -> finish).
 
-!macro customInstallMode
+; NOTE: the template tests !ifmacrodef customInstallmode (lowercase "mode");
+; keep this exact spelling or the install-mode page shows up blank.
+!macro customInstallmode
   StrCpy $isForceCurrentInstall "1"
 !macroend
 
-!macro customPageAfterChangeDir
-  Page custom MineTuneDirectoryShow MineTuneDirectoryLeave
-!macroend
+; The custom directory page is clipped by the same short page template, so the
+; installer goes straight to the progress page and uses the default install
+; directory (D:\MineTune, or C:\MineTune).
 
 !ifndef BUILD_UNINSTALLER
 Function MineTuneFinishShow
@@ -891,6 +883,8 @@ Function MineTuneValidateInstallDir
 
   valid:
 FunctionEnd
+!if 0
+; Kept for reference; the page area is too short for a designed layout.
 Function MineTuneWelcomeShow
   ${If} $MineTuneExplicitInstallDir == "0"
   ${AndIf} $MineTuneUserPickedDir == "0"
@@ -904,62 +898,41 @@ Function MineTuneWelcomeShow
   ${EndIf}
 
   SetCtlColors $MineTuneWelcomePage "111217" "FFFFFF"
-  CreateFont $MineTuneHeroFont "Microsoft YaHei UI" 20 700
-  CreateFont $MineTuneTitleFont "Microsoft YaHei UI" 10 700
+  CreateFont $MineTuneHeroFont "Microsoft YaHei UI" 14 700
+  CreateFont $MineTuneTitleFont "Microsoft YaHei UI" 9 400
   CreateFont $MineTuneBodyFont "Microsoft YaHei UI" 9 400
   CreateFont $MineTuneSmallFont "Microsoft YaHei UI" 8 400
 
-  ${NSD_CreateLabel} 22u 12u 238u 10u "MINETUNE  ·  WINDOWS 64-BIT"
+  ${NSD_CreateLabel} 24u 2u 254u 6u "MINETUNE · WINDOWS 64-BIT"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
   SetCtlColors $0 "3257F7" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 24u 238u 30u "安装 MineTune"
+  ${NSD_CreateLabel} 24u 9u 254u 12u "安装 MineTune"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneHeroFont 1
   SetCtlColors $0 "111217" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 56u 238u 16u "沉浸式桌面音乐播放器"
+  ${NSD_CreateLabel} 24u 23u 254u 6u "沉浸式桌面音乐播放器 · 网易云 / QQ / 汽水"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneTitleFont 1
   SetCtlColors $0 "4B5263" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 76u 42u 2u ""
-  Pop $0
-  SetCtlColors $0 "3257F7" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 80u 238u 12u "网易云音乐 · QQ 音乐 · 汽水音乐"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneBodyFont 1
-  SetCtlColors $0 "111217" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 94u 238u 12u "歌词舞台 · 粒子视觉 · 电影镜头 · 3D 歌单架"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneBodyFont 1
-  SetCtlColors $0 "6B7280" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 104u 238u 24u ""
-  Pop $0
-  SetCtlColors $0 "111217" "F4F6FA"
-
-  ${NSD_CreateLabel} 30u 107u 80u 8u "安装位置"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
-  SetCtlColors $0 "6B7280" "F4F6FA"
-
-  ${NSD_CreateLabel} 30u 116u 222u 10u "$INSTDIR"
+  ${NSD_CreateLabel} 24u 30u 254u 6u "$INSTDIR"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneTitleFont 1
-  SetCtlColors $0 "3257F7" "F4F6FA"
+  SetCtlColors $0 "3257F7" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 130u 238u 8u "v${VERSION} · 可选目录 · 约需 600 MB"
+  ${NSD_CreateLabel} 24u 37u 254u 4u "v${VERSION} · 约需 600 MB"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
   SetCtlColors $0 "6B7280" "FFFFFF"
 
   nsDialogs::Show
 FunctionEnd
+!endif
 
+!if 0
 Function MineTuneDirectoryBrowse
   nsDialogs::SelectFolderDialog "选择 ${PRODUCT_NAME} 安装文件夹" "$INSTDIR"
   Pop $0
@@ -991,49 +964,25 @@ Function MineTuneDirectoryShow
   CreateFont $MineTuneBodyFont "Microsoft YaHei UI" 9 400
   CreateFont $MineTuneSmallFont "Microsoft YaHei UI" 8 500
 
-  ${NSD_CreateLabel} 22u 8u 238u 24u "选择安装位置"
+  ${NSD_CreateLabel} 24u 12u 254u 9u "选择安装位置"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneTitleFont 1
   SetCtlColors $0 "111217" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 36u 238u 24u "可以使用默认路径，也可以选择其它磁盘或文件夹。安装器会自动创建缺失的目录。"
+  ${NSD_CreateLabel} 24u 22u 254u 8u "可以使用默认路径，也可以选择其它磁盘或文件夹。"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneBodyFont 1
   SetCtlColors $0 "4B5263" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 66u 238u 10u "安装目录"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
-  SetCtlColors $0 "3257F7" "FFFFFF"
-
-  ${NSD_CreateText} 22u 80u 178u 15u "$INSTDIR"
+  ${NSD_CreateText} 24u 29u 178u 9u "$INSTDIR"
   Pop $MineTuneDirectoryInput
   SendMessage $MineTuneDirectoryInput ${WM_SETFONT} $MineTuneBodyFont 1
   SetCtlColors $MineTuneDirectoryInput "111217" "FFFFFF"
 
-  ${NSD_CreateBrowseButton} 210u 79u 50u 17u "浏览..."
+  ${NSD_CreateBrowseButton} 206u 28u 50u 11u "浏览..."
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
   ${NSD_OnClick} $0 MineTuneDirectoryBrowse
-
-  ${NSD_CreateLabel} 22u 102u 238u 10u "推荐安装到非系统盘；只填盘符时会自动补全 MineTune 文件夹。"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
-  SetCtlColors $0 "6B7280" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 116u 238u 20u ""
-  Pop $0
-  SetCtlColors $0 "111217" "F4F6FA"
-
-  ${NSD_CreateLabel} 30u 119u 60u 8u "提示"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
-  SetCtlColors $0 "3257F7" "F4F6FA"
-
-  ${NSD_CreateLabel} 30u 127u 222u 8u "安装器会写入 MineTune 专属标记，卸载时只清理该目录。"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneSmallFont 1
-  SetCtlColors $0 "6B7280" "F4F6FA"
 
   nsDialogs::Show
 FunctionEnd
@@ -1053,11 +1002,12 @@ Function MineTuneDirectoryLeave
   Call MineTuneValidateInstallDir
 FunctionEnd
 !endif
+!endif
 
 !ifdef BUILD_UNINSTALLER
-!macro customUnWelcomePage
-  UninstPage custom un.MineTuneUnWelcomeShow un.MineTuneUnWelcomeLeave
-!macroend
+; The custom uninstall page is clipped by the same short page template, so the
+; uninstaller uses the native MUI welcome page. Caches are always removed;
+; personal config is kept.
 
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.MineTuneUnGuiInit
 
@@ -1067,6 +1017,7 @@ Function un.MineTuneUnGuiInit
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 19, *i 0, i 4) i .r0'
 FunctionEnd
 
+!if 0
 Function un.MineTuneUnWelcomeShow
   StrCpy $MineTuneDeleteAppData "0"
   System::Call 'user32::SetWindowText(p $HWNDPARENT, t "卸载 MineTune")'
@@ -1078,46 +1029,32 @@ Function un.MineTuneUnWelcomeShow
   ${EndIf}
 
   SetCtlColors $MineTuneUnWelcomePage "111217" "FFFFFF"
-  CreateFont $MineTuneUnHeroFont "Microsoft YaHei UI" 20 700
-  CreateFont $MineTuneUnTitleFont "Microsoft YaHei UI" 10 700
+  CreateFont $MineTuneUnHeroFont "Microsoft YaHei UI" 14 700
+  CreateFont $MineTuneUnTitleFont "Microsoft YaHei UI" 9 400
   CreateFont $MineTuneUnBodyFont "Microsoft YaHei UI" 9 400
   CreateFont $MineTuneUnSmallFont "Microsoft YaHei UI" 8 400
 
-  ${NSD_CreateLabel} 22u 6u 238u 10u "MINETUNE  ·  UNINSTALL"
+  ${NSD_CreateLabel} 24u 2u 254u 6u "MINETUNE · UNINSTALL"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneUnSmallFont 1
   SetCtlColors $0 "3257F7" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 16u 238u 28u "卸载 MineTune"
+  ${NSD_CreateLabel} 24u 8u 254u 12u "卸载 MineTune"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneUnHeroFont 1
   SetCtlColors $0 "111217" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 44u 238u 14u "移除应用与快捷方式，个人配置由你决定是否保留。"
+  ${NSD_CreateLabel} 24u 22u 254u 6u "移除应用、快捷方式与缓存，个人配置可自行选择。"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneUnTitleFont 1
   SetCtlColors $0 "4B5263" "FFFFFF"
 
-  ${NSD_CreateLabel} 22u 62u 42u 2u ""
-  Pop $0
-  SetCtlColors $0 "3257F7" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 68u 238u 10u "将删除：安装目录、桌面与开始菜单快捷方式"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneUnBodyFont 1
-  SetCtlColors $0 "111217" "FFFFFF"
-
-  ${NSD_CreateLabel} 22u 80u 238u 10u "将保留：音乐缓存与下载内容"
-  Pop $0
-  SendMessage $0 ${WM_SETFONT} $MineTuneUnBodyFont 1
-  SetCtlColors $0 "6B7280" "FFFFFF"
-
-  ${NSD_CreateCheckBox} 22u 94u 238u 12u "同时删除本电脑上的个人配置"
+  ${NSD_CreateCheckBox} 24u 30u 254u 8u "同时删除本电脑上的个人配置"
   Pop $MineTuneDeleteCheckbox
   SendMessage $MineTuneDeleteCheckbox ${WM_SETFONT} $MineTuneUnTitleFont 1
   SetCtlColors $MineTuneDeleteCheckbox "111217" "FFFFFF"
 
-  ${NSD_CreateLabel} 34u 108u 226u 20u "设置、视觉自动存档、登录 Cookie（%APPDATA%\MineTune）$\r$\n不勾选则保留配置与登录状态；删除后不可恢复。"
+  ${NSD_CreateLabel} 24u 37u 254u 4u "不勾选则保留设置、登录状态与自动存档。"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneUnSmallFont 1
   SetCtlColors $0 "6B7280" "FFFFFF"
@@ -1138,6 +1075,7 @@ Function un.MineTuneUnWelcomeLeave
     StrCpy $MineTuneDeleteAppData "0"
   ${EndIf}
 FunctionEnd
+!endif
 
 Var /GLOBAL MineTuneRemoveFailure
 Var /GLOBAL MineTuneBackupDir
@@ -1325,6 +1263,11 @@ FunctionEnd
 Function un.MineTuneRemoveInstalledFiles
   ; The uninstaller and the ownership marker are the only files a retry needs.
   ; RMDir would delete them before we know whether the removal succeeded.
+  ; A running copy keeps its exe/dlls locked; close it first (silent
+  ; uninstalls have no prompt).
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith('$INSTDIR', 'OrdinalIgnoreCase') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+  Pop $0
+  Sleep 1200
   StrCpy $MineTuneBackupDir "$TEMP\MineTuneUninstallBackup"
   CreateDirectory "$MineTuneBackupDir"
   Delete "$MineTuneBackupDir\*.*"

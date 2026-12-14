@@ -239,6 +239,7 @@ function readSavedLyricLayout() {
     var savedBgMedia = normalizeCustomBackgroundMedia(raw.backgroundMedia || raw.backgroundImage);
     var savedBgAlbumCover = raw.backgroundAlbumCover === true || !!(savedBgMedia && savedBgMedia.type === 'album');
     var desktopLyricsSchemaReady = raw.desktopLyricsSchema === 'desktop-lyrics-v3';
+    var karaokeMigrationDone = raw.desktopLyricsKaraokeMigration === DESKTOP_LYRICS_KARAOKE_MIGRATION;
     var savedShelfCameraMode = normalizeShelfCameraMode(raw.shelfCameraMode || fxDefaults.shelfCameraMode);
     var savedShelfAngleManual = raw.shelfAngleYManual === true;
     var savedShelfAngle = savedShelfAngleManual
@@ -343,7 +344,9 @@ function readSavedLyricLayout() {
       // migrateStoredDesktopLyricsLock() has already normalised legacy archives.
       desktopLyricsClickThrough: desktopLyricsSchemaReady ? raw.desktopLyricsClickThrough === true : fxDefaults.desktopLyricsClickThrough,
       desktopLyricsCinema: desktopLyricsSchemaReady ? raw.desktopLyricsCinema !== false : fxDefaults.desktopLyricsCinema,
-      desktopLyricsHighlight: desktopLyricsSchemaReady ? raw.desktopLyricsHighlight === true : fxDefaults.desktopLyricsHighlight,
+      desktopLyricsHighlight: karaokeMigrationDone
+        ? (desktopLyricsSchemaReady ? raw.desktopLyricsHighlight === true : fxDefaults.desktopLyricsHighlight)
+        : fxDefaults.desktopLyricsHighlight,
       desktopLyricsFps: desktopLyricsSchemaReady ? normalizeDesktopLyricsFps(raw.desktopLyricsFps) : fxDefaults.desktopLyricsFps,
       performanceBackground: normalizePerformanceBackgroundMode(raw.performanceBackground, raw.liveBackgroundKeep === true),
       performanceQuality: normalizePerformanceQuality(raw.performanceQuality),
@@ -610,7 +613,8 @@ function scopeCurrentFxAutosavePayload(payload, opts) {
     autosaveReason: payload.autosaveReason || currentFxAutosaveSaveReason(opts, 'scoped'),
     visualPresetSchema: payload.visualPresetSchema || base.visualPresetSchema || VISUAL_PRESET_SCHEMA,
     desktopLyricsSchema: payload.desktopLyricsSchema || base.desktopLyricsSchema || 'desktop-lyrics-v3',
-    desktopLyricsLockMigration: payload.desktopLyricsLockMigration || base.desktopLyricsLockMigration || DESKTOP_LYRICS_LOCK_MIGRATION
+    desktopLyricsLockMigration: payload.desktopLyricsLockMigration || base.desktopLyricsLockMigration || DESKTOP_LYRICS_LOCK_MIGRATION,
+    desktopLyricsKaraokeMigration: payload.desktopLyricsKaraokeMigration || base.desktopLyricsKaraokeMigration || DESKTOP_LYRICS_KARAOKE_MIGRATION
   });
   keys.forEach(function (key) {
     if (Object.prototype.hasOwnProperty.call(payload, key)) scoped[key] = payload[key];
@@ -663,6 +667,7 @@ function saveCurrentFxAutosavePatch(patch, opts) {
   if (!payload.visualPresetSchema) payload.visualPresetSchema = VISUAL_PRESET_SCHEMA;
   if (!payload.desktopLyricsSchema) payload.desktopLyricsSchema = 'desktop-lyrics-v3';
   if (!payload.desktopLyricsLockMigration) payload.desktopLyricsLockMigration = DESKTOP_LYRICS_LOCK_MIGRATION;
+  if (!payload.desktopLyricsKaraokeMigration) payload.desktopLyricsKaraokeMigration = DESKTOP_LYRICS_KARAOKE_MIGRATION;
   payload = scopeCurrentFxAutosavePayload(payload, opts);
   if (shouldSkipCurrentFxAutosaveWrite(payload, opts)) return false;
   return writeCurrentFxAutosavePayload(payload, opts);
@@ -742,6 +747,7 @@ function saveLyricLayout(opts) {
       visualPresetSchema: VISUAL_PRESET_SCHEMA,
       desktopLyricsSchema: 'desktop-lyrics-v3',
       desktopLyricsLockMigration: DESKTOP_LYRICS_LOCK_MIGRATION,
+      desktopLyricsKaraokeMigration: DESKTOP_LYRICS_KARAOKE_MIGRATION,
       preset: presetForSave,
       intensity: layoutNumber(fx.intensity, fxDefaults.intensity, 0.2, 1.6),
       cinemaShake: layoutNumber(fx.cinemaShake, fxDefaults.cinemaShake, 0, 1.8),
