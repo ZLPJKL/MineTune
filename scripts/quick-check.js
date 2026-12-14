@@ -1042,6 +1042,21 @@ function checkDesktopWindowAdaptationGuard() {
   console.log('[OK] Desktop shell adapts portrait displays and window minimize/restore animation.');
 }
 
+function checkBackgroundTrimScopeGuard() {
+  logStep('Background trim scope guard');
+  const mainText = fs.readFileSync(path.join(appRoot, 'desktop', 'main.js'), 'utf8');
+  if (!/function collectBackgroundTrimPids\(\)/.test(mainText)
+    || !/BrowserWindow\.getAllWindows\(\)[\s\S]{0,500}?isMinimized\(\) !== true/.test(mainText)
+    || !/type === 'utility'[\s\S]{0,260}?serviceName\.indexOf\('audio'\)/.test(mainText)) {
+    fail('automatic background trims must skip visible window renderers and the in-use audio service');
+  }
+  if (!/const manualTrim = trimReason === 'manual' \|\| trimReason === 'manual-force'/.test(mainText)
+    || !/manualTrim \? collectAppTrimPids\(\) : collectBackgroundTrimPids\(\)/.test(mainText)) {
+    fail('explicit manual trims must still collect every app process');
+  }
+  console.log('[OK] Automatic background trims leave visible windows and the audio service alone; hidden renderers, the GPU, the core and other utilities are still trimmed, and manual trims clean everything.');
+}
+
 function checkLyricLayoutRangeGuard() {
   logStep('Lyric layout range guard');
   const htmlText = fs.readFileSync(path.join(appRoot, 'public', 'index.html'), 'utf8');
@@ -5471,6 +5486,7 @@ async function main() {
   checkWallpaperEngineImportGuard();
   checkDesktopWallpaperModeGuard();
   checkDesktopWindowAdaptationGuard();
+  checkBackgroundTrimScopeGuard();
   checkLyricLayoutRangeGuard();
   checkPointerLockPermission();
   checkProgressSeekDragGuard();

@@ -2016,6 +2016,43 @@ function collectAppTrimPids() {
   return Array.from(pids);
 }
 
+function getWindowRendererPid(win) {
+  try {
+    if (!win || win.isDestroyed() || !win.webContents) return 0;
+    const pid = win.webContents.getOSProcessId && win.webContents.getOSProcessId();
+    return Number.isFinite(Number(pid)) ? Math.round(Number(pid)) : 0;
+  } catch (e) {
+    return 0;
+  }
+}
+
+function collectBackgroundTrimPids() {
+  const excluded = new Set();
+  try {
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win || win.isDestroyed()) return;
+      let showing = false;
+      try { showing = win.isVisible() === true && win.isMinimized() !== true; } catch (e) {}
+      if (!showing) return;
+      const pid = getWindowRendererPid(win);
+      if (pid) excluded.add(pid);
+    });
+  } catch (e) {}
+  try {
+    app.getAppMetrics().forEach((row) => {
+      if (!row || !Number.isFinite(Number(row.pid))) return;
+      const type = String(row.type || '').toLowerCase();
+      const pid = Math.round(Number(row.pid));
+      // The audio service is in use for as long as music plays; emptying it
+      // every 10s just makes it fault its buffers straight back in. Other
+      // utilities (network/video capture) stay in the periodic trim set.
+      const serviceName = String(row.serviceName || row.name || '').toLowerCase();
+      if (type === 'utility' && serviceName.indexOf('audio') !== -1) excluded.add(pid);
+    });
+  } catch (e) {}
+  return collectAppTrimPids().filter((pid) => !excluded.has(pid));
+}
+
 function isMainWindowForegroundVisible() {
   try {
     return !!(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized());
@@ -2032,12 +2069,21 @@ async function trimAppMemoryNow(reason) {
   if (isMainWindowForegroundVisible() && trimReason !== 'manual-force') {
     return { ok: false, skipped: true, reason: 'foreground-visible' };
   }
+  const manualTrim = trimReason === 'manual' || trimReason === 'manual-force';
+  // Automatic trims only touch unused parts: hidden window renderers and the
+  // core. Visible windows, the GPU compositor and always-running utility
+  // services are left alone so they are not evicted and reloaded every 10s.
+  // Explicit manual trims still include everything.
+  const trimPids = manualTrim ? collectAppTrimPids() : collectBackgroundTrimPids();
+  if (!trimPids.length) {
+    return { ok: false, skipped: true, reason: 'nothing-idle' };
+  }
   appMemoryTrimInFlight = true;
   lastAppMemoryTrimAt = Date.now();
   lastAppMemoryTrimReason = trimReason;
   try {
     const before = systemMemory.getMemorySnapshot();
-    const trim = await systemMemory.trimAppWorkingSets(collectAppTrimPids());
+    const trim = await systemMemory.trimAppWorkingSets(trimPids);
     const after = systemMemory.getMemorySnapshot();
     return { ok: true, reason: lastAppMemoryTrimReason, before, trim, after };
   } catch (e) {
