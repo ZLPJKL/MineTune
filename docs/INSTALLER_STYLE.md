@@ -36,7 +36,7 @@
 - 带安装标记的旧安装（包括被移动或改名的目录）会交给它自己的卸载器处理，并清理旧目录与卸载登记。只有没有安全标记、路径也无法确认归属的旧版本才会跳过旧卸载器并清理旧卸载注册表，避免触发不安全的整目录递归删除。
 - 卸载器必须先验证当前安装目录带有 MineTune 安装标记，再递归删除该安装目录；任何无法确认归属的路径都必须阻止卸载。
 - 删除失败时保留备份的 `Uninstall MineTune.exe` 与标记，放回原目录并保留卸载注册表项，提示用户关闭占用后重试；静默卸载以非零错误码结束。
-- 卸载会关闭正在运行的 MineTune，并始终清理缓存（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`）；`%APPDATA%\MineTune` 中的个人配置与登录状态默认保留。界面上不再提供“同时删除个人配置”的勾选。
+- 卸载会关闭正在运行的 MineTune，并始终清理缓存（正式版 `D:\MineTuneCache`、内测版 `D:\MineTune_BeatCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`）；`%APPDATA%\MineTune` 中的个人配置与登录状态默认保留。界面上不再提供“同时删除个人配置”的勾选。
 
 ## 发布前验证
 

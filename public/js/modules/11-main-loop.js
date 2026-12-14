@@ -602,6 +602,11 @@ function animate() {
   var shelfPerfStart = performance.now();
   var shelfStepDt = consumeFrameGate(mainFrameGates.shelf, now, dt, targetMainShelfFps(now), false, 'shelf-manager');
   if (shelfStepDt > 0 && shelfManager) shelfManager.update(shelfStepDt);
+  if (typeof shelfHoverCue !== 'undefined' && shelfHoverCue
+      && (shelfHoverCue.guide || shelfHoverCue.target > 0 || shelfHoverCue.value > 0.001)
+      && typeof wakeIdleGuideShelfCue === 'function') {
+    wakeIdleGuideShelfCue();
+  }
   if (perfProbe && perfProbe.markSince) perfProbe.markSince('visual.shelf-manager', shelfPerfStart);
   var lyricsParticlePerfStart = performance.now();
   var lyricsParticleStepDt = consumeFrameGate(mainFrameGates.lyricsParticles, now, dt, targetMainLyricsParticleFps(now), false, 'lyrics-particles');

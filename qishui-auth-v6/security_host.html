@@ -17,6 +17,41 @@
           return String(value).split('?')[0];
         }
       };
+      const VERIFY_SCRIPT_DOMAIN_SUFFIXES = [
+        'qishui.com',
+        'bytedance.com',
+        'bytetos.com',
+        'bytegoofy.com',
+        'bytednsdoc.com',
+        'byteimg.com',
+        'bytecdn.cn',
+        'bytecdntp.com',
+        'byteacctimg.com',
+        'byted.org',
+        'douyinstatic.com',
+        'douyinpic.com',
+        'douyinvod.com',
+        'iesdouyin.com',
+        'snssdk.com',
+        'amemv.com',
+        'pstatp.com',
+        'zijieapi.com',
+        'ttwstatic.com',
+        'volccdn.com',
+        'yhgfb-cn-static.com',
+        'ibytedtos.com',
+        'zjcdn.com',
+      ];
+      const isAllowedVerifyScriptUrl = value => {
+        try {
+          const url = new URL(String(value || ''));
+          if (url.protocol !== 'https:' || url.username || url.password) return false;
+          const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+          return !!host && VERIFY_SCRIPT_DOMAIN_SUFFIXES.some(domain => host === domain || host.endsWith('.' + domain));
+        } catch (_) {
+          return false;
+        }
+      };
       const trace = (kind, detail = {}) => {
         window.__qishuiSecurityTrace.push({ at: Date.now(), kind, ...detail });
         if (window.__qishuiSecurityTrace.length > 500) window.__qishuiSecurityTrace.shift();
@@ -220,6 +255,10 @@
 
       function loadVerifyScript(url) {
         return new Promise((resolve, reject) => {
+          if (!isAllowedVerifyScriptUrl(url)) {
+            reject(new Error(`二次验证组件来源不受信任：${safeUrl(url)}`));
+            return;
+          }
           const script = document.createElement('script');
           script.type = 'text/javascript';
           script.crossOrigin = 'anonymous';
@@ -272,6 +311,9 @@
           resource.searchParams.set('aid', '386088');
           resource.searchParams.set('verify_reason', String(eventParams.verify_reason || ''));
           resource.searchParams.set('verify_scene', String(eventParams.verify_scene || ''));
+          if (!isAllowedVerifyScriptUrl(resource.toString())) {
+            throw new Error(`二次验证组件来源不受信任：${safeUrl(resource.toString())}`);
+          }
           window.$$account_verify_portrait_id = decision.verify_portrait_id || '';
 
           if (typeof window.ucWebSecondVerify !== 'function') {

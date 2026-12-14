@@ -108,6 +108,37 @@ function decryptText(value) {
   }
 }
 
+function preserveUnreadableSecret(file) {
+  try {
+    if (!file) return '';
+    const base = path.basename(file);
+    const dir = path.dirname(file);
+    const names = fs.readdirSync(dir);
+    const current = fs.readFileSync(file);
+    for (const name of names) {
+      if (!name.startsWith(base + '.unreadable-')) continue;
+      try {
+        if (fs.readFileSync(path.join(dir, name)).equals(current)) {
+          console.warn('[SecretStore] encrypted credential could not be decrypted; keeping existing backup:', name);
+          return name;
+        }
+      } catch (_) { }
+    }
+    let backup = file + '.unreadable-' + Date.now() + '-' + process.pid + '.enc';
+    let suffix = 0;
+    while (fs.existsSync(backup)) {
+      suffix += 1;
+      backup = file + '.unreadable-' + Date.now() + '-' + process.pid + '-' + suffix + '.enc';
+    }
+    fs.copyFileSync(file, backup);
+    console.warn('[SecretStore] encrypted credential could not be decrypted; kept a copy at', backup);
+    return backup;
+  } catch (error) {
+    console.warn('[SecretStore] failed to preserve unreadable credential:', error && error.message || error);
+    return '';
+  }
+}
+
 function readSecretFile(file) {
   try {
     if (!file || !fs.existsSync(file)) return '';
@@ -131,7 +162,9 @@ function readSecretFile(file) {
       }
       return raw;
     }
-    return decryptText(raw);
+    const decrypted = decryptText(raw);
+    if (!decrypted) preserveUnreadableSecret(file);
+    return decrypted;
   } catch (_) {
     return '';
   }

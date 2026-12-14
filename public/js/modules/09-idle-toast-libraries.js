@@ -244,6 +244,13 @@ function scheduleIdleGuideFrame(delay) {
     });
   }
 }
+function wakeIdleGuideShelfCue() {
+  if (!idleGuideCanvas || !idleGuideCtx || document.hidden) return;
+  if (idleGuideRafId) return;
+  if (!shelfHoverCue.guide && shelfHoverCue.target <= 0 && shelfHoverCue.value <= 0.001) return;
+  if (typeof shouldShowShelfHoverCue === 'function' && !shouldShowShelfHoverCue(shelfHoverCue.value)) return;
+  scheduleIdleGuideFrame(0);
+}
 function drawIdleGuideFrame() {
   if (!idleGuideCanvas || !idleGuideCtx) return;
   if (document.hidden) return;
@@ -252,14 +259,16 @@ function drawIdleGuideFrame() {
   var dtFrame = Math.max(1 / 120, Math.min(0.05, (nowFrame - idleGuideLastFrameAt) / 1000 || 1 / 60));
   idleGuideLastFrameAt = nowFrame;
   var idleShow = shouldShowIdleGuide();
-  var shelfCueValue = tickShelfHoverCue(dtFrame);
+  // The shelf manager owns shelf hover animation; this overlay only renders
+  // the current value so the cue cannot advance twice per frame.
+  var shelfCueValue = Number(shelfHoverCue && shelfHoverCue.value) || 0;
   var shelfCueShow = shouldShowShelfHoverCue(shelfCueValue);
   var show = idleShow || shelfCueShow;
   setIdleGuideVisible(show, idleShow);
   if (!show) {
     idleGuideCtx.clearRect(0, 0, idleGuideW, idleGuideH);
     resetIdleGuideTrails();
-    scheduleIdleGuideFrame(140);
+    if (IDLE_GUIDE_BACKGROUND_ENABLED) scheduleIdleGuideFrame(140);
     return;
   }
   var t = (nowFrame - idleGuideStartedAt) / 1000;

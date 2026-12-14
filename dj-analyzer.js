@@ -9,6 +9,19 @@ const DEFAULT_RANGE_FETCH_TIMEOUT_MS = 60000;
 const FULL_STREAM_FETCH_TIMEOUT_MS = 300000;
 const HEAD_FETCH_TIMEOUT_MS = 15000;
 
+function nextAnalysisSampleRate(currentRate, incomingRate) {
+  const incoming = Math.max(0, Math.round(Number(incomingRate) || 0));
+  const current = Math.max(0, Math.round(Number(currentRate) || 0));
+  if (!incoming) return current;
+  if (!current) return incoming;
+  if (incoming !== current) {
+    const error = new Error('Audio sample rate changed during analysis');
+    error.code = 'DJ_ANALYSIS_SAMPLE_RATE_CHANGED';
+    throw error;
+  }
+  return current;
+}
+
 function mergeAnalysisSignal(parent, timeoutMs) {
   const timeout = AbortSignal.timeout(Math.max(1000, Number(timeoutMs) || 60000));
   return parent ? AbortSignal.any([parent, timeout]) : timeout;
@@ -422,6 +435,7 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
   let hp = null;
   let lp = null;
   let effectiveSr = 0;
+  let sourceSampleRate = 0;
   let sampleStep = 1;
   let hopSize = 0;
   let frameSum = 0;
@@ -453,7 +467,8 @@ async function decodePodcastDjEnergyRange(audioUrl, opts) {
 
   function processDecoded(result) {
     if (!result || !result.samplesDecoded || !result.channelData || !result.channelData.length) return;
-    const sr = result.sampleRate || 44100;
+    const sr = Number(result.sampleRate) || 44100;
+    sourceSampleRate = nextAnalysisSampleRate(sourceSampleRate, sr);
     initFilters(sr);
     const left = result.channelData[0];
     const right = result.channelData[1];
@@ -842,6 +857,7 @@ async function analyzePodcastDjStreamFull(audioUrl, opts) {
   let hp = null;
   let lp = null;
   let effectiveSr = 0;
+  let sourceSampleRate = 0;
   let sampleStep = 1;
   let hopSize = 0;
   let frameSum = 0;
@@ -871,7 +887,8 @@ async function analyzePodcastDjStreamFull(audioUrl, opts) {
 
   function processDecoded(result) {
     if (!result || !result.samplesDecoded || !result.channelData || !result.channelData.length) return;
-    const sr = result.sampleRate || 44100;
+    const sr = Number(result.sampleRate) || 44100;
+    sourceSampleRate = nextAnalysisSampleRate(sourceSampleRate, sr);
     initFilters(sr);
     const left = result.channelData[0];
     const right = result.channelData[1];
@@ -953,5 +970,6 @@ module.exports = {
   analyzePodcastDjStream,
   analyzePodcastDjIntro,
   buildBeatMapFromLowEnergy,
+  nextAnalysisSampleRate,
   MAX_ANALYSIS_DURATION_SEC,
 };

@@ -2,7 +2,7 @@ function logoutApiFailed(result) {
   return !result || result.ok === false;
 }
 async function requestAccountLogout(url) {
-  var result = await apiJson(url);
+  var result = await apiJson(url, { method: 'POST' });
   if (logoutApiFailed(result)) {
     var error = new Error((result && result.error) || 'LOGOUT_API_FAILED');
     error.result = result;

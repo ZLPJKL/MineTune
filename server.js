@@ -101,6 +101,7 @@ const {
 } = require('./cuefield/feedback-log');
 const { readSecretFile, writeSecretFile } = require('./security/secret-store');
 const { safeFetch, validateOutboundUrl } = require('./security/network-guard');
+const { createConcurrencyLimiter } = require('./security/request-limiter');
 const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge');
 
 const PORT = process.env.PORT || 3000;
@@ -111,7 +112,23 @@ if (!LOOPBACK_HOSTS.has(String(HOST || '').toLowerCase())) {
 }
 const API_TOKEN = process.env.MINETUNE_API_TOKEN || crypto.randomBytes(24).toString('hex');
 const API_COOKIE_NAME = 'minetune_api';
+const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
+const AUDIO_PROXY_MAX_BYTES = 1024 * 1024 * 1024;
+const AUDIO_PROXY_MAX_DURATION_MS = 2 * 60 * 60 * 1000;
 const PUBLIC_API_PATHS = new Set(['/api/app/version']);
+const POST_ONLY_API_PATHS = new Set([
+  '/api/logout',
+  '/api/qq/logout',
+  '/api/qishui/logout',
+  '/api/login/cookie',
+  '/api/qq/login/cookie',
+  '/api/album/subscribe',
+  '/api/playlist/subscribe',
+  '/api/song/like',
+  '/api/playlist/create',
+  '/api/playlist/add-song',
+  '/api/song/comments/like',
+]);
 const PUBLIC_ROOT = path.resolve(__dirname, 'public');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
@@ -394,12 +411,25 @@ function tokenEquals(candidate) {
   const b = Buffer.from(API_TOKEN);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-function apiRequestAuthorized(req) {
-  const cookieToken = readCookieValue(req.headers.cookie, API_COOKIE_NAME);
+function apiHeaderAuthorized(req) {
   const headerToken = req.headers['x-minetune-token'] || '';
   const auth = String(req.headers.authorization || '');
   const bearerToken = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '') : '';
-  return tokenEquals(cookieToken) || tokenEquals(headerToken) || tokenEquals(bearerToken);
+  return tokenEquals(headerToken) || tokenEquals(bearerToken);
+}
+function apiRequestAuthorized(req) {
+  const cookieToken = readCookieValue(req.headers.cookie, API_COOKIE_NAME);
+  return tokenEquals(cookieToken) || apiHeaderAuthorized(req);
+}
+function apiWriteRequestAllowed(req) {
+  // Non-browser callers can prove knowledge of the per-run API token. Browser
+  // writes must come from the app's own origin; rejecting cookie-only writes
+  // without an Origin blocks form/img CSRF from other loopback services.
+  if (apiHeaderAuthorized(req)) return true;
+  const origin = String(req.headers.origin || '');
+  if (!origin || !apiOriginAllowed(req)) return false;
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  return !fetchSite || fetchSite === 'same-origin';
 }
 function apiOriginAllowed(req) {
   const origin = String(req.headers.origin || '');
@@ -433,20 +463,43 @@ function securityHeaders() {
     'Content-Security-Policy': "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   };
 }
+const INDEX_BUNDLE_IMMUTABLE = /\.asar(?:[\\/]|$)/i.test(__dirname);
+let indexModuleBundleCache = null;
+
 async function buildIndexModuleBundle() {
+  if (INDEX_BUNDLE_IMMUTABLE && indexModuleBundleCache) return indexModuleBundleCache;
   const loaderPath = path.join(PUBLIC_ROOT, 'js', 'index-loader.js');
   const loader = await fs.promises.readFile(loaderPath, 'utf8');
   const match = loader.match(/const modulePaths\s*=\s*\[([\s\S]*?)\];/);
   if (!match) throw new Error('INDEX_MODULE_LIST_MISSING');
   const modulePaths = [...match[1].matchAll(/'([^']+)'/g)].map((item) => item[1]);
   if (!modulePaths.length) throw new Error('INDEX_MODULE_LIST_EMPTY');
+  let cacheKey = 'asar';
+  if (!INDEX_BUNDLE_IMMUTABLE) {
+    const signature = await Promise.all([loaderPath, ...modulePaths.map((relativePath) => {
+      const filePath = path.resolve(PUBLIC_ROOT, relativePath);
+      if (!filePath.startsWith(PUBLIC_ROOT + path.sep)) throw new Error('INDEX_MODULE_PATH_INVALID');
+      return filePath;
+    })].map(async (filePath) => {
+      const stat = await fs.promises.stat(filePath);
+      return `${stat.size}:${Math.floor(Number(stat.mtimeMs) || 0)}`;
+    }));
+    cacheKey = signature.join('|');
+    if (indexModuleBundleCache && indexModuleBundleCache.key === cacheKey) return indexModuleBundleCache;
+  }
   const pieces = [];
   for (const relativePath of modulePaths) {
     const filePath = path.resolve(PUBLIC_ROOT, relativePath);
     if (!filePath.startsWith(PUBLIC_ROOT + path.sep)) throw new Error('INDEX_MODULE_PATH_INVALID');
     pieces.push(await fs.promises.readFile(filePath, 'utf8'));
   }
-  return pieces.join('\n') + '\n//# sourceURL=minetune-index-modules.js\n';
+  const source = pieces.join('\n') + '\n//# sourceURL=minetune-index-modules.js\n';
+  indexModuleBundleCache = {
+    key: cacheKey,
+    source,
+    etag: '"' + crypto.createHash('sha1').update(source).digest('hex') + '"',
+  };
+  return indexModuleBundleCache;
 }
 
 function staticCacheEtag(data) {
@@ -494,7 +547,7 @@ function serveStatic(req, res, filePath, extraHeaders) {
     res.end(data);
   });
 }
-function sendJSON(res, data, status) {
+function sendJSON(res, data, status, extraHeaders) {
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -502,6 +555,7 @@ function sendJSON(res, data, status) {
     'Expires': '0',
   };
   Object.assign(headers, securityHeaders());
+  if (extraHeaders && typeof extraHeaders === 'object') Object.assign(headers, extraHeaders);
   res.writeHead(status || 200, headers);
   res.end(JSON.stringify(data));
 }
@@ -509,7 +563,11 @@ function sendJSON(res, data, status) {
 // caller sending an incomplete body looked like a server crash. Separate
 // caller mistakes (400), missing login (401) and unavailable desktop runtime
 // (503) from genuine upstream failures (500).
+function requestBodyErrorStatus(err, fallback) {
+  return err && err.code === 'REQUEST_BODY_TOO_LARGE' ? 413 : fallback;
+}
 function qishuiWriteErrorStatus(err) {
+  if (err && err.code === 'REQUEST_BODY_TOO_LARGE') return 413;
   const message = String(err && err.message || '');
   if (/^Missing Qishui (?:track|playlist|album|comment)/.test(message)) return 400;
   if (/QISHUI_COOKIE_REQUIRED|COOKIE_REQUIRED|NOT_LOGGED_IN|SESSION_EXPIRED/.test(message)) return 401;
@@ -946,11 +1004,22 @@ async function fetchWithTimeout(url, opts, timeoutMs) {
     clearTimeout(timer);
   }
 }
-async function fetchPublicWithTimeout(url, opts, timeoutMs) {
+async function fetchPublicWithTimeout(url, opts, timeoutMs, options) {
+  options = options || {};
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs || 12000);
+  let signal = controller.signal;
+  const externalSignal = options.signal;
+  if (externalSignal) {
+    if (typeof AbortSignal.any === 'function') {
+      signal = AbortSignal.any([signal, externalSignal]);
+    } else {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
   try {
-    return await safeFetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    return await safeFetch(url, Object.assign({}, opts || {}, { signal }));
   } finally {
     clearTimeout(timer);
   }
@@ -1156,7 +1225,7 @@ async function fetchLatestUpdateInfo() {
 }
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
-    const limit = 8 * 1024 * 1024;
+    const limit = MAX_REQUEST_BODY_BYTES;
     const chunks = [];
     let total = 0;
     let settled = false;
@@ -3831,7 +3900,7 @@ async function probePlaybackAudioUrl(audioUrl, timeoutMs) {
   try {
     const probeStartedAt = Date.now();
     const probeBudgetMs = Math.max(800, Number(timeoutMs) || QQ_AUDIO_PROBE_ATTEMPT_MS);
-    const resp = await fetchWithTimeout(audioUrl, {
+    const resp = await fetchPublicWithTimeout(audioUrl, {
       headers: audioProxyHeadersFor(audioUrl, 'bytes=0-' + (AUDIO_URL_PROBE_BYTES - 1)),
     }, probeBudgetMs);
     const status = Number(resp.status) || 0;
@@ -4878,6 +4947,9 @@ async function handlePlatformListenReport(body) {
 // ====================================================================
 //  HTTP Server
 // ====================================================================
+const mediaProxyLimiter = createConcurrencyLimiter({ maxActive: 4, maxQueue: 64 });
+const djBeatmapLimiter = createConcurrencyLimiter({ maxActive: 1, maxQueue: 4 });
+
 const server = http.createServer(async (req, res) => {
   refreshConfiguredCookieStores(false);
   const url = new URL(req.url, 'http://localhost:' + PORT);
@@ -4920,6 +4992,44 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { ok: false, error: 'UNAUTHORIZED' }, 401);
       return;
     }
+    if (POST_ONLY_API_PATHS.has(pn) && req.method !== 'POST') {
+      sendJSON(res, { ok: false, error: 'METHOD_NOT_ALLOWED' }, 405);
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && !apiWriteRequestAllowed(req)) {
+      sendJSON(res, { ok: false, error: 'WRITE_ORIGIN_REQUIRED' }, 403);
+      return;
+    }
+    if (Number(req.headers['content-length'] || 0) > MAX_REQUEST_BODY_BYTES) {
+      try { req.resume(); } catch (_) { }
+      sendJSON(res, { ok: false, error: 'REQUEST_BODY_TOO_LARGE' }, 413);
+      return;
+    }
+  }
+
+  const heavyRouteLimiter = (pn === '/api/cover' || pn === '/api/audio')
+    ? mediaProxyLimiter
+    : (pn === '/api/podcast/dj-beatmap' ? djBeatmapLimiter : null);
+  if (heavyRouteLimiter) {
+    const release = await heavyRouteLimiter.acquire(res);
+    if (!release) {
+      if (!res.destroyed && !res.writableEnded) {
+        sendJSON(res, { ok: false, error: 'REQUEST_CONCURRENCY_LIMITED' }, 429, { 'Retry-After': '1' });
+      }
+      return;
+    }
+    if (res.destroyed || res.writableEnded) {
+      release();
+      return;
+    }
+    let released = false;
+    const releaseOnce = () => {
+      if (released) return;
+      released = true;
+      release();
+    };
+    res.once('finish', releaseOnce);
+    res.once('close', releaseOnce);
   }
 
   if (pn === '/api/app/version') {
@@ -4976,7 +5086,7 @@ const server = http.createServer(async (req, res) => {
         platformSubmitted: false,
         error: err.code || err.message,
         message: err.message,
-      }, Number(err.statusCode) === 401 ? 401 : 502);
+      }, Number(err.statusCode) === 401 ? 401 : requestBodyErrorStatus(err, 502));
     }
     return;
   }
@@ -5070,7 +5180,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, {
         ok: false,
         error: err && (err.code || err.message) || 'CUEFIELD_TRANSITION_FAILED',
-      }, 400);
+      }, requestBodyErrorStatus(err, 400));
     }
     return;
   }
@@ -5092,7 +5202,7 @@ const server = http.createServer(async (req, res) => {
         const record = appendCuefieldFeedback(CUEFIELD_FEEDBACK_FILE, body);
         sendJSON(res, { ok: true, record });
       } catch (err) {
-        sendJSON(res, { ok: false, error: err.code || err.message || 'CUEFIELD_FEEDBACK_SAVE_FAILED' }, 400);
+    sendJSON(res, { ok: false, error: err.code || err.message || 'CUEFIELD_FEEDBACK_SAVE_FAILED' }, requestBodyErrorStatus(err, 400));
       }
       return;
     }
@@ -5133,9 +5243,9 @@ const server = http.createServer(async (req, res) => {
           ok: false,
           enabled: false,
           mode: 'memory-only',
-          reason: err.code || err.message || 'BEAT_CACHE_WRITE_FAILED',
-          dir: info.dir,
-        });
+      reason: err.code || err.message || 'BEAT_CACHE_WRITE_FAILED',
+      dir: info.dir,
+    }, requestBodyErrorStatus(err, 200));
       }
       return;
     }
@@ -5613,7 +5723,7 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (err) {
       console.error('[QQLoginCookie]', err);
-      sendJSON(res, { provider: 'qq', loggedIn: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'qq', loggedIn: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -5932,7 +6042,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { provider: 'netease', id, subscribed, success: code === 200, code, body: result.body || result });
     } catch (err) {
       console.error('[AlbumSubscribe]', err);
-      sendJSON(res, { provider: 'netease', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'netease', success: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -5981,7 +6091,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { provider: 'netease', id, subscribed, success: code === 200, code, body: result.body || result });
     } catch (err) {
       console.error('[PlaylistSubscribe]', err);
-      sendJSON(res, { provider: 'netease', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'netease', success: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6049,7 +6159,7 @@ const server = http.createServer(async (req, res) => {
       });
     } catch (err) {
       console.error('[LoginCookie]', err);
-      sendJSON(res, { loggedIn: false, error: err.message }, 500);
+      sendJSON(res, { loggedIn: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6300,7 +6410,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { loggedIn: true, id, liked: nextLike, code, body: r.body || r });
     } catch (err) {
       console.error('[Like]', err);
-      sendJSON(res, { error: err.message }, 500);
+      sendJSON(res, { error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6319,7 +6429,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { loggedIn: true, playlist: created, body: r.body || r });
     } catch (err) {
       console.error('[PlaylistCreate]', err);
-      sendJSON(res, { error: err.message }, 500);
+      sendJSON(res, { error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6371,7 +6481,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { loggedIn: true, pid, id, success: true, code: finalCode, body: finalBody, attempts });
     } catch (err) {
       console.error('[PlaylistAddSong]', err);
-      sendJSON(res, { error: err.message }, 500);
+      sendJSON(res, { error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6472,7 +6582,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { id, total: body.total || 0, comments, hot: !!(body.hotComments && offset === 0), body });
     } catch (err) {
       console.error('[SongComments]', err);
-      sendJSON(res, { error: err.message, comments: [] }, 500);
+      sendJSON(res, { error: err.message, comments: [] }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6491,7 +6601,7 @@ const server = http.createServer(async (req, res) => {
       sendJSON(res, { provider: 'netease', id, commentId: cid, liked, success: code === 200, code, body: result.body || result });
     } catch (err) {
       console.error('[SongCommentLike]', err);
-      sendJSON(res, { provider: 'netease', success: false, error: err.message }, 500);
+      sendJSON(res, { provider: 'netease', success: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6635,38 +6745,59 @@ const server = http.createServer(async (req, res) => {
         }
       }
       const hdr = audioProxyHeadersFor(audioUrl, range);
-      const up = await fetchPublicWithTimeout(audioUrl, { headers: hdr }, 9000);
-      const out = {
-        'Content-Type': audioContentTypeForUrl(audioUrl, up.headers.get('content-type')),
-        'Access-Control-Allow-Origin': '*',
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store',
-      };
-      const cl = up.headers.get('content-length'); if (cl) out['Content-Length'] = cl;
-      const cr = up.headers.get('content-range');  if (cr) out['Content-Range']  = cr;
-      res.writeHead(up.status, out);
-      if (!up.body) { res.end(); return; }
-      const reader = up.body.getReader();
-      let clientClosed = false;
-      const closeReader = () => {
-        clientClosed = true;
-        try { Promise.resolve(reader.cancel()).catch(() => {}); } catch (_) {}
-      };
-      res.once('close', closeReader);
+      const totalController = new AbortController();
+      const totalTimer = setTimeout(() => totalController.abort(), AUDIO_PROXY_MAX_DURATION_MS);
       try {
-        while (!clientClosed) {
-          const c = await readStreamChunkWithTimeout(reader, 12000);
-          if (c.done) break;
-          res.write(c.value);
+        let upstreamResponse = null;
+        let reader = null;
+        let streamDone = false;
+        let clientClosed = false;
+        try {
+          const up = await fetchPublicWithTimeout(audioUrl, { headers: hdr }, 9000, { signal: totalController.signal });
+          upstreamResponse = up;
+          const out = {
+            'Content-Type': audioContentTypeForUrl(audioUrl, up.headers.get('content-type')),
+            'Access-Control-Allow-Origin': '*',
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'no-store',
+          };
+          const cl = up.headers.get('content-length'); if (cl) out['Content-Length'] = cl;
+          const cr = up.headers.get('content-range');  if (cr) out['Content-Range']  = cr;
+          res.writeHead(up.status, out);
+          if (!up.body) { res.end(); return; }
+          reader = up.body.getReader();
+          let totalBytes = 0;
+          const closeReader = () => {
+            clientClosed = true;
+            try { Promise.resolve(reader.cancel()).catch(() => {}); } catch (_) {}
+          };
+          res.once('close', closeReader);
+          try {
+            while (!clientClosed) {
+              if (totalController.signal.aborted) throw new Error('AUDIO_PROXY_TOTAL_TIMEOUT');
+              const c = await readStreamChunkWithTimeout(reader, 12000);
+              if (c.done) { streamDone = true; break; }
+              totalBytes += c.value ? Number(c.value.byteLength || c.value.length || 0) : 0;
+              if (totalBytes > AUDIO_PROXY_MAX_BYTES) throw new Error('AUDIO_PROXY_BODY_TOO_LARGE');
+              res.write(c.value);
+            }
+          } finally {
+            res.removeListener('close', closeReader);
+          }
+          if (clientClosed) return;
+          res.end();
+        } finally {
+          if (reader && !streamDone) {
+            try { totalController.abort(); } catch (_) {}
+            try { await reader.cancel(); } catch (_) {}
+          } else if (!reader && upstreamResponse && upstreamResponse.body) {
+            try { totalController.abort(); } catch (_) {}
+            try { await upstreamResponse.body.cancel(); } catch (_) {}
+          }
         }
       } finally {
-        res.removeListener('close', closeReader);
-        if (clientClosed) {
-          try { await reader.cancel(); } catch (_) {}
-        }
+        clearTimeout(totalTimer);
       }
-      if (clientClosed) return;
-      res.end();
     } catch (err) {
       console.error('[Audio]', err && (err.code || err.name || err.message || 'AUDIO_PROXY_FAILED'));
       if (res.headersSent) {
@@ -6685,8 +6816,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     try {
-      const source = await buildIndexModuleBundle();
-      const etag = '"' + crypto.createHash('sha1').update(source).digest('hex') + '"';
+      const bundle = await buildIndexModuleBundle();
+      const source = bundle.source;
+      const etag = bundle.etag;
       const headers = Object.assign({
         'Content-Type': 'application/javascript; charset=utf-8',
         'Cache-Control': 'no-cache',

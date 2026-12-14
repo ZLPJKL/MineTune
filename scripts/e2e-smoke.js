@@ -166,6 +166,11 @@ async function main() {
     assert.match(encryptedCookie, /^MTENC1:/, 'provider cookie should be encrypted at rest');
     assert.equal(await evaluate('fetch("/api/discover/home", {cache:"no-store"}).then(r => r.status)'), 200);
     assert.equal(await evaluate('fetch("/api/discover/home", {cache:"no-store", credentials:"omit"}).then(r => r.status)'), 401);
+    assert.equal(
+      await evaluate('fetch("/api/__csrf_probe", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" }).then(r => r.status)'),
+      404,
+      'a same-origin browser POST must pass the write-origin gate and reach route dispatch',
+    );
 
     await click('#user-btn');
     await sleep(600);
@@ -236,6 +241,83 @@ async function main() {
     await click('#disclaimer-modal .disclaimer-accept-btn');
     await sleep(250);
     assert.equal(await evaluate('document.getElementById("disclaimer-modal").classList.contains("show")'), false);
+
+    // Background media must live in IndexedDB by id; autosave only references
+    // that id instead of duplicating a base64 data URL into localStorage/disk.
+    const backgroundProbe = JSON.parse(await evaluate(`(async () => {
+      try {
+        const id = 'qa-bg-idb-image';
+        const canvas = document.createElement('canvas');
+        canvas.width = 8;
+        canvas.height = 8;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffcc00';
+        ctx.fillRect(0, 0, 8, 8);
+        const dataUrl = canvas.toDataURL('image/png');
+        const blob = customBackgroundDataUrlToBlob(dataUrl);
+        await putCustomBackgroundBlob(id, blob, { name: 'qa.png', mime: 'image/png', size: blob.size });
+        await putCustomBackgroundBlob('qa-bg-orphan', blob, { name: 'orphan.png', mime: 'image/png', size: blob.size });
+        setCustomBackgroundMedia({ type: 'image', id: id, name: 'qa.png', mime: 'image/png', size: blob.size });
+        await garbageCollectCustomBackgroundBlobs();
+        const orphanAfterCleanup = await getCustomBackgroundBlob('qa-bg-orphan');
+        const currentAfterCleanup = await getCustomBackgroundBlob(id);
+        await new Promise(function (resolve) { setTimeout(resolve, 400); });
+        let payload = {};
+        try { payload = JSON.parse(localStorage.getItem('minetune-current-fx-autosave-v1') || '{}'); } catch (_) { }
+        const stored = payload && payload.backgroundMedia;
+        const firstResolved = customBgImageObjectId === id && /^blob:/.test(customBgImageObjectUrl);
+        beginCustomBackgroundRuntimeFallback();
+        setCustomBackgroundMedia({
+          type: 'image',
+          src: dataUrl,
+          name: 'runtime.png',
+          mime: 'image/png',
+          size: blob.size,
+          runtimeOnly: true,
+        });
+        await new Promise(function (resolve) { setTimeout(resolve, 250); });
+        let runtimePayload = {};
+        try { runtimePayload = JSON.parse(localStorage.getItem('minetune-current-fx-autosave-v1') || '{}'); } catch (_) { }
+        const runtimeStored = runtimePayload && runtimePayload.backgroundMedia;
+        const runtimeActive = !!(fx.backgroundMedia && fx.backgroundMedia.runtimeOnly === true && fx.backgroundMedia.src === dataUrl);
+        setCustomBackgroundMedia({ type: 'image', id: id, name: 'qa.png', mime: 'image/png', size: blob.size });
+        releaseCustomBackgroundImageCache();
+        applyCustomBackground();
+        await new Promise(function (resolve) { setTimeout(resolve, 400); });
+        const secondResolved = customBgImageObjectId === id && /^blob:/.test(customBgImageObjectUrl);
+        const layer = document.getElementById('custom-bg');
+        const cssImage = layer ? layer.style.getPropertyValue('--custom-bg-image') : '';
+        return JSON.stringify({
+          firstResolved: firstResolved,
+          secondResolved: secondResolved,
+          orphanDeleted: !orphanAfterCleanup,
+          currentKept: !!currentAfterCleanup,
+          storedType: stored && stored.type,
+          storedId: stored && stored.id,
+          storedHasSrc: !!(stored && stored.src),
+          hasDataImage: /data:image/i.test(JSON.stringify(payload)),
+          runtimeActive: runtimeActive,
+          runtimeStoredId: runtimeStored && runtimeStored.id,
+          runtimeHasDataImage: /data:image/i.test(JSON.stringify(runtimePayload)),
+          cssBlob: /blob:/.test(cssImage),
+        });
+      } catch (error) {
+        return JSON.stringify({ error: String(error && error.stack || error) });
+      }
+    })()`));
+    assert.equal(backgroundProbe.error, undefined, 'background IDB probe failed: ' + backgroundProbe.error);
+    assert.equal(backgroundProbe.firstResolved, true, 'uploaded image reference must resolve from IndexedDB');
+    assert.equal(backgroundProbe.secondResolved, true, 'image reference must resolve again after cache release');
+    assert.equal(backgroundProbe.orphanDeleted, true, 'IDB maintenance must remove unreferenced background blobs');
+    assert.equal(backgroundProbe.currentKept, true, 'IDB maintenance must keep the active background blob');
+    assert.equal(backgroundProbe.storedType, 'image');
+    assert.equal(backgroundProbe.storedId, 'qa-bg-idb-image');
+    assert.equal(backgroundProbe.storedHasSrc, false, 'autosave must reference the image without embedding its data URL');
+    assert.equal(backgroundProbe.hasDataImage, false, 'autosave must not contain a base64 background media payload');
+    assert.equal(backgroundProbe.runtimeActive, true, 'a failed-persistence upload may still render for the current session');
+    assert.equal(backgroundProbe.runtimeStoredId, 'qa-bg-idb-image', 'a runtime-only upload must keep the last durable background reference');
+    assert.equal(backgroundProbe.runtimeHasDataImage, false, 'a runtime-only upload must not write its data URL into autosave');
+    assert.equal(backgroundProbe.cssBlob, true, 'the background layer must use the resolved blob URL');
 
     const unexpected = exceptions.filter((text) => text && !/Failed to construct 'URL'/.test(text));
     assert.deepEqual(unexpected, [], 'renderer exceptions: ' + unexpected.join('\n'));

@@ -87,7 +87,6 @@ test('shortcut writer replaces stale targets and leaves correct or missing short
   const functionSource = namedFunctionSource(mainText, 'repairExistingAppShortcut');
   assert.ok(functionSource, 'expected repairExistingAppShortcut()');
   const shortcutPath = 'C:\\Users\\user\\Desktop\\MineTune.lnk';
-  const iconPath = 'D:\\New\\MineTune\\resources\\app\\build\\icon.ico';
   const newExe = 'D:\\New\\MineTune\\MineTune.exe';
   const newDir = path.dirname(newExe);
   let shortcutExists = true;
@@ -99,7 +98,7 @@ test('shortcut writer replaces stale targets and leaves correct or missing short
   };
   const writes = [];
   const sandbox = {
-    fs: { existsSync: (file) => (file === shortcutPath ? shortcutExists : file === iconPath) },
+    fs: { existsSync: (file) => (file === shortcutPath ? shortcutExists : false) },
     path,
     shell: {
       readShortcutLink: (file) => {
@@ -113,7 +112,6 @@ test('shortcut writer replaces stale targets and leaves correct or missing short
     },
     process,
     APP_NAME: 'MineTune',
-    APP_ICON_ICO: iconPath,
     APP_USER_MODEL_ID: 'com.minetune.desktop',
     console,
   };
@@ -128,20 +126,29 @@ test('shortcut writer replaces stale targets and leaves correct or missing short
     args: '--keep',
     cwd: newDir,
     description: 'Existing shortcut',
-    icon: iconPath,
+    icon: newExe,
     iconIndex: 0,
     appUserModelId: 'com.minetune.desktop',
     toastActivatorClsid: '{12345678-1234-1234-1234-1234567890AB}',
   });
 
-  link = { ...link, target: newExe };
+  link = { ...link, target: newExe, icon: newExe, iconIndex: 0 };
   assert.equal(sandbox.run(shortcutPath, newExe, newDir), false);
   assert.equal(writes.length, 1);
+
+  link = { ...link, icon: 'C:\\Users\\user\\AppData\\Local\\Programs\\MineTune\\resources\\app.asar\\build\\icon.ico' };
+  assert.equal(sandbox.run(shortcutPath, newExe, newDir), true, 'a stale asar icon must be repaired even when the target matches');
+  assert.equal(writes.length, 2);
+  assert.equal(writes[1].details.icon, newExe);
+
+  link = { ...link, icon: 'C:\\Users\\user\\Pictures\\mine.ico', iconIndex: 2 };
+  assert.equal(sandbox.run(shortcutPath, newExe, newDir), false, 'user-customized shortcut icons must not be overwritten');
+  assert.equal(writes.length, 2);
 
   shortcutExists = false;
   link = { ...link, target: 'D:\\Old\\MineTune\\MineTune.exe' };
   assert.equal(sandbox.run(shortcutPath, newExe, newDir), false);
-  assert.equal(writes.length, 1);
+  assert.equal(writes.length, 2);
 });
 
 test('installer only quarantines legacy uninstallers and trusts owned relocated installs', () => {

@@ -1,6 +1,11 @@
 function makeShelfManager() {
   var group = null;
   var cards = [];          // [{canvas, ctx, texture, mesh, item, index, slot}]
+  var shelfHitPoints = [
+    new THREE.Vector3(), new THREE.Vector3(),
+    new THREE.Vector3(), new THREE.Vector3()
+  ];
+  var shelfPickOrder = [];
   var allItems = [];
   var renderedStart = -1;
   var SHELF_VISIBLE_RADIUS = 5;
@@ -690,12 +695,11 @@ void main(){ vec4 t = texture2D(uDotTex, gl_PointCoord); if (t.a < 0.02) discard
     var params = card.mesh.geometry && card.mesh.geometry.parameters || {};
     var hw = (params.width || 1.7) / 2;
     var hh = (params.height || 0.85) / 2;
-    var pts = [
-      new THREE.Vector3(-hw, -hh, 0),
-      new THREE.Vector3(hw, -hh, 0),
-      new THREE.Vector3(hw, hh, 0),
-      new THREE.Vector3(-hw, hh, 0),
-    ];
+    var pts = shelfHitPoints;
+    pts[0].set(-hw, -hh, 0);
+    pts[1].set(hw, -hh, 0);
+    pts[2].set(hw, hh, 0);
+    pts[3].set(-hw, hh, 0);
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     card.mesh.updateMatrixWorld(true);
     for (var i = 0; i < pts.length; i++) {
@@ -714,7 +718,9 @@ void main(){ vec4 t = texture2D(uDotTex, gl_PointCoord); if (t.a < 0.02) discard
 
   function pickCardAtScreen(sx, sy, pad) {
     if (!cards.length || !group || !group.visible) return null;
-    var ordered = cards.slice().sort(function (a, b) { return (b.mesh.renderOrder || 0) - (a.mesh.renderOrder || 0); });
+    shelfPickOrder.length = 0;
+    for (var oi = 0; oi < cards.length; oi++) shelfPickOrder.push(cards[oi]);
+    var ordered = shelfPickOrder.sort(function (a, b) { return (b.mesh.renderOrder || 0) - (a.mesh.renderOrder || 0); });
     for (var i = 0; i < ordered.length; i++) {
       var uv = screenHitCard(ordered[i], sx, sy, pad == null ? 72 : pad);
       if (uv) return { card: ordered[i], uv: uv, screenPick: true };
@@ -743,13 +749,15 @@ void main(){ vec4 t = texture2D(uDotTex, gl_PointCoord); if (t.a < 0.02) discard
     },
     getMode: function () { return mode; },
     update: function (dt) {
+      // The shelf hover cue also drives the visual guide and the idle overlay,
+      // so its decay must continue even while the shelf group is disabled.
+      var cueVis = tickShelfHoverCue(dt);
       if (!group) return;
       // PSP 滚动平滑
       centerSmooth += (centerTarget - centerSmooth) * 0.16;
       if (Math.abs(centerSmooth - centerTarget) < 0.001) centerSmooth = centerTarget;
       var px = pointerParallax.x, py = pointerParallax.y;
       var appRevealed = !document.body.classList.contains('splash-active');
-      var cueVis = tickShelfHoverCue(dt);
       // v8: shelf 自动可见度 — 启动页期间不显示；侧栏只在右侧停留时淡入。
       var targetVis;
       if (!appRevealed) {

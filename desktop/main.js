@@ -275,8 +275,12 @@ function cacheSettingsConfigPath() {
 
 function defaultCacheRootPath() {
   const dDrive = 'D:\\';
+  // Keep the stable product identity here (not the per-run QA/runtime name):
+  // the main app and internal beta must not delete each other's default cache.
+  const cacheDirName = String(APP_METADATA.runtimeName || APP_PACKAGE_INFO.productName || APP_NAME || 'MineTune')
+    .replace(/[\\/:*?"<>|]+/g, '_').trim() + 'Cache';
   return fs.existsSync(dDrive)
-    ? path.join(dDrive, 'MineTuneCache')
+    ? path.join(dDrive, cacheDirName)
     : path.join(app.getPath('userData'), 'cache');
 }
 
@@ -2541,7 +2545,9 @@ function ensureDesktopShortcut() {
       cwd: path.dirname(target),
       args: '',
       description: `${APP_NAME} desktop music player`,
-      icon: fs.existsSync(APP_ICON_ICO) ? APP_ICON_ICO : target,
+      // Shortcut icons are resolved by the Windows shell, which cannot read
+      // files inside app.asar. The packaged executable already embeds the icon.
+      icon: target,
       iconIndex: 0,
       appUserModelId: APP_USER_MODEL_ID,
     };
@@ -2550,7 +2556,12 @@ function ensureDesktopShortcut() {
       try {
         const existing = shell.readShortcutLink(shortcutPath);
         if (existing && path.resolve(existing.target || '') === path.resolve(target) && String(existing.args || '') === '') {
-          return { ok: true, path: shortcutPath, existing: true };
+          const currentIcon = String(existing.icon || '');
+          // Only migrate the known stale pre-asar-fix icon path. A custom icon
+          // chosen by the user must survive automatic shortcut maintenance.
+          if (!/\.asar(?:[\\/]|$)/i.test(currentIcon)) {
+            return { ok: true, path: shortcutPath, existing: true };
+          }
         }
       } catch (_) {}
       shell.writeShortcutLink(shortcutPath, 'replace', shortcut);
@@ -2615,6 +2626,21 @@ function isTrustedQQLoginUrl(targetUrl) {
   } catch (_) {
     return false;
   }
+}
+
+function installTopLevelNavigationGuard(win, isAllowedUrl, options) {
+  if (!win || win.isDestroyed()) return;
+  const allowExternal = !options || options.openExternal !== false;
+  const guard = (event, url, isInPlace, isMainFrame) => {
+    if (isMainFrame === false) return;
+    let allowed = false;
+    try { allowed = typeof isAllowedUrl === 'function' && !!isAllowedUrl(url); } catch (_) { }
+    if (allowed) return;
+    event.preventDefault();
+    if (allowExternal && isSafeExternalHttpsUrl(url)) shell.openExternal(url).catch(() => {});
+  };
+  win.webContents.on('will-navigate', guard);
+  win.webContents.on('will-redirect', guard);
 }
 
 function qqLoginCompletionFromCookie(cookieText) {
@@ -2777,6 +2803,7 @@ async function openNeteaseMusicLoginWindow(owner) {
       }
       return { action: 'deny' };
     });
+    installTopLevelNavigationGuard(loginWindow, isTrustedNeteaseLoginUrl);
 
     loginWindow.webContents.on('did-finish-load', () => {
       checkCookies();
@@ -2941,6 +2968,8 @@ async function openQQMusicLoginWindow(owner, options) {
         warmupWindow.on('closed', () => {
           warmupWindow = null;
         });
+        installTopLevelNavigationGuard(warmupWindow, isTrustedQQLoginUrl, { openExternal: false });
+        warmupWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
         warmupWindow.webContents.on('did-finish-load', checkCookies);
         warmupWindow.loadURL('https://y.qq.com/n/ryqq/player')
           .catch((e) => console.warn('QQ login warmup navigation failed:', e.message));
@@ -2972,6 +3001,7 @@ async function openQQMusicLoginWindow(owner, options) {
 
     const installQQLoginWindowHandlers = (win, isRoot) => {
       if (!win || win.isDestroyed()) return;
+      installTopLevelNavigationGuard(win, isTrustedQQLoginUrl);
       win.webContents.setWindowOpenHandler(({ url }) => {
         if (isTrustedQQLoginUrl(url)) {
           return {
@@ -5339,7 +5369,10 @@ function repairExistingAppShortcut(shortcutPath, exeFile, installDir) {
       const oldTarget = path.resolve(existing.target);
       const newTarget = path.resolve(exeFile);
       if (process.platform === 'win32' ? oldTarget.toLowerCase() === newTarget.toLowerCase() : oldTarget === newTarget) {
-        return false;
+        const currentIcon = String(existing.icon || '');
+        // Leave user-customized icons alone; only replace the known broken
+        // asar-internal icon path from older builds.
+        if (!/\.asar(?:[\\/]|$)/i.test(currentIcon)) return false;
       }
     }
     const shortcut = {
@@ -5347,7 +5380,7 @@ function repairExistingAppShortcut(shortcutPath, exeFile, installDir) {
       args: existing && typeof existing.args === 'string' ? existing.args : '',
       cwd: installDir,
       description: existing && existing.description ? existing.description : `${APP_NAME} desktop music player`,
-      icon: fs.existsSync(APP_ICON_ICO) ? APP_ICON_ICO : exeFile,
+      icon: exeFile,
       iconIndex: 0,
       appUserModelId: APP_USER_MODEL_ID,
     };
@@ -5786,11 +5819,10 @@ async function createWindowOnce() {
     if (isSafeExternalHttpsUrl(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
-  win.webContents.on('will-navigate', (event, url) => {
-    if (isTrustedMainDocumentUrl(url)) return;
-    event.preventDefault();
-    if (isSafeExternalHttpsUrl(url)) shell.openExternal(url).catch(() => {});
-  });
+  // Cover both renderer-initiated navigations and server-side redirects so a
+  // redirect can never load an untrusted document into the preload-enabled
+  // main window (will-redirect fires for main-frame redirects only here).
+  installTopLevelNavigationGuard(win, isTrustedMainDocumentUrl);
   win.webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame) => {
     if (!isMainFrame || isInPlace || !isTrustedMainDocumentUrl(url)) return;
     win.__minetuneTrustedMainDocumentReady = null;

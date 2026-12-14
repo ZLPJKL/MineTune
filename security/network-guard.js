@@ -2,6 +2,9 @@
 
 const dns = require('dns');
 const net = require('net');
+let undici = null;
+try { undici = require('undici'); } catch (_) { }
+const CAN_PIN_OUTBOUND_FETCH = !!(undici && typeof undici.Agent === 'function' && typeof undici.fetch === 'function');
 
 // Addresses that must never be reachable through the app's server-side media
 // proxies. This blocks loopback, private networks, link-local/cloud metadata,
@@ -62,7 +65,7 @@ async function lookupAddresses(hostname, lookupImpl) {
     .filter(Boolean);
 }
 
-async function validateOutboundUrl(value, options = {}) {
+async function resolveValidatedOutboundUrl(value, options = {}) {
   let url;
   try {
     url = value instanceof URL ? new URL(value.href) : new URL(String(value || ''));
@@ -95,7 +98,59 @@ async function validateOutboundUrl(value, options = {}) {
       throw outboundError('OUTBOUND_URL_TARGET_PRIVATE');
     }
   }
-  return url;
+  return { url, addresses: addresses.slice() };
+}
+
+async function validateOutboundUrl(value, options = {}) {
+  return (await resolveValidatedOutboundUrl(value, options)).url;
+}
+
+function createPinnedDispatcher(hostname, addresses) {
+  if (!undici || typeof undici.Agent !== 'function' || !Array.isArray(addresses) || !addresses.length) return null;
+  const expectedHost = stripHostname(hostname);
+  const pinned = addresses
+    .map((address) => ({ address: String(address || ''), family: net.isIP(String(address || '')) }))
+    .filter((entry) => entry.address && entry.family);
+  if (!pinned.length) return null;
+  return new undici.Agent({
+    connect: {
+      lookup(name, options, callback) {
+        if (stripHostname(name) !== expectedHost) {
+          const error = outboundError('OUTBOUND_PINNED_HOST_MISMATCH');
+          callback(error);
+          return;
+        }
+        if (options && options.all) callback(null, pinned);
+        else callback(null, pinned[0].address, pinned[0].family);
+      },
+    },
+  });
+}
+
+const pinnedDispatcherPool = new Map();
+const MAX_PINNED_DISPATCHERS = 16;
+function getPinnedDispatcher(hostname, addresses) {
+  if (!Array.isArray(addresses) || !addresses.length) return null;
+  const normalizedHost = stripHostname(hostname);
+  const addressKey = addresses.map((address) => String(address || '')).sort().join(',');
+  const key = normalizedHost + '|' + addressKey;
+  let entry = pinnedDispatcherPool.get(key);
+  if (!entry) {
+    const agent = createPinnedDispatcher(hostname, addresses);
+    if (!agent) return null;
+    entry = { agent };
+    pinnedDispatcherPool.set(key, entry);
+  } else {
+    pinnedDispatcherPool.delete(key);
+    pinnedDispatcherPool.set(key, entry);
+  }
+  while (pinnedDispatcherPool.size > MAX_PINNED_DISPATCHERS) {
+    const oldestKey = pinnedDispatcherPool.keys().next().value;
+    const oldest = pinnedDispatcherPool.get(oldestKey);
+    pinnedDispatcherPool.delete(oldestKey);
+    if (oldest && oldest.agent) oldest.agent.close().catch(() => {});
+  }
+  return entry.agent;
 }
 
 function redirectMayChangeMethod(status) {
@@ -103,13 +158,27 @@ function redirectMayChangeMethod(status) {
 }
 
 async function safeFetch(input, init = {}, options = {}) {
-  const fetchImpl = options.fetchImpl || fetch;
   const maxRedirects = Math.max(0, Math.min(10, Number(options.maxRedirects) || 5));
-  let url = await validateOutboundUrl(input, { lookup: options.lookup, httpsOnly: options.httpsOnly });
+  const testFetchImpl = typeof options.testFetchImpl === 'function' ? options.testFetchImpl : null;
+  if (testFetchImpl && options.allowUnpinnedFetch !== true) {
+    throw outboundError('OUTBOUND_DNS_PINNING_REQUIRED');
+  }
+  if (!testFetchImpl && !CAN_PIN_OUTBOUND_FETCH) {
+    throw outboundError('OUTBOUND_DNS_PINNING_UNAVAILABLE');
+  }
+  const usePinnedFetch = !testFetchImpl;
+  const fetchImpl = testFetchImpl || (undici && undici.fetch);
+  let resolved = await resolveValidatedOutboundUrl(input, { lookup: options.lookup, httpsOnly: options.httpsOnly });
+  let url = resolved.url;
+  let addresses = resolved.addresses;
   let requestInit = Object.assign({}, init, { redirect: 'manual' });
   const method = String(requestInit.method || 'GET').toUpperCase();
   for (let redirects = 0; ; redirects += 1) {
-    const response = await fetchImpl(url.href, requestInit);
+    const dispatcher = usePinnedFetch ? getPinnedDispatcher(url.hostname, addresses) : null;
+    if (usePinnedFetch && !dispatcher) throw outboundError('OUTBOUND_DNS_PINNING_UNAVAILABLE');
+    const response = await fetchImpl(url.href, dispatcher
+      ? Object.assign({}, requestInit, { dispatcher })
+      : requestInit);
     const status = Number(response.status) || 0;
     const isRedirect = status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
     if (!isRedirect) return response;
@@ -133,11 +202,12 @@ async function safeFetch(input, init = {}, options = {}) {
       // request body to a new origin on a method-changing redirect.
       throw outboundError('OUTBOUND_REDIRECT_METHOD_UNSUPPORTED');
     }
-    const validated = await validateOutboundUrl(next, { lookup: options.lookup, httpsOnly: options.httpsOnly });
-    if (url.protocol === 'https:' && validated.protocol === 'http:') {
+    const nextResolved = await resolveValidatedOutboundUrl(next, { lookup: options.lookup, httpsOnly: options.httpsOnly });
+    if (url.protocol === 'https:' && nextResolved.url.protocol === 'http:') {
       throw outboundError('OUTBOUND_REDIRECT_DOWNGRADE');
     }
-    url = validated;
+    url = nextResolved.url;
+    addresses = nextResolved.addresses;
     requestInit = Object.assign({}, requestInit, { redirect: 'manual' });
   }
 }
@@ -145,6 +215,7 @@ async function safeFetch(input, init = {}, options = {}) {
 module.exports = {
   isBlockedAddress,
   validateOutboundUrl,
+  createPinnedDispatcher,
   safeFetch,
   outboundError,
 };

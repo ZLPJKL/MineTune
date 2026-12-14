@@ -320,6 +320,16 @@ class QishuiAuthRuntime {
     });
     this.window.setMenuBarVisibility(false);
     this.window.webContents.setUserAgent(UA);
+    const isAllowedAssetNavigation = (value) => String(value || '').startsWith(this.assetBase);
+    this.window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    this.window.webContents.on('will-navigate', (event, url) => {
+      if (isAllowedAssetNavigation(url)) return;
+      event.preventDefault();
+    });
+    this.window.webContents.on('will-redirect', (event, url, isInPlace, isMainFrame) => {
+      if (isMainFrame === false || isAllowedAssetNavigation(url)) return;
+      event.preventDefault();
+    });
     this.window.on('close', event => {
       if (this.destroying) return;
       event.preventDefault();

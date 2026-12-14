@@ -2,9 +2,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
+const { fetch: undiciFetch } = require('undici');
 const {
   isBlockedAddress,
   validateOutboundUrl,
+  createPinnedDispatcher,
   safeFetch,
 } = require('../security/network-guard');
 
@@ -90,7 +93,7 @@ test('safeFetch revalidates redirects and refuses https downgrade', async () => 
     return fakeResponse(302, 'http://127.0.0.1/private');
   };
   await rejectsWithCode(
-    safeFetch('http://93.184.216.34/start', {}, { fetchImpl: privateRedirect }),
+    safeFetch('http://93.184.216.34/start', {}, { testFetchImpl: privateRedirect, allowUnpinnedFetch: true }),
     'OUTBOUND_URL_TARGET_PRIVATE',
   );
   assert.deepEqual(calls, ['http://93.184.216.34/start']);
@@ -101,8 +104,38 @@ test('safeFetch revalidates redirects and refuses https downgrade', async () => 
     return fakeResponse(302, 'http://93.184.216.34/plain');
   };
   await rejectsWithCode(
-    safeFetch('https://93.184.216.34/start', {}, { fetchImpl: downgrade }),
+    safeFetch('https://93.184.216.34/start', {}, { testFetchImpl: downgrade, allowUnpinnedFetch: true }),
     'OUTBOUND_REDIRECT_DOWNGRADE',
   );
   assert.deepEqual(downgradeCalls, ['https://93.184.216.34/start']);
+});
+
+test('safeFetch requires an explicit test-only opt-in before bypassing DNS pinning', async () => {
+  let called = false;
+  await rejectsWithCode(
+    safeFetch('http://93.184.216.34/start', {}, {
+      testFetchImpl: async () => {
+        called = true;
+        return new Response('unexpected');
+      },
+    }),
+    'OUTBOUND_DNS_PINNING_REQUIRED',
+  );
+  assert.equal(called, false);
+});
+
+test('pinned dispatcher connects only to the pre-validated addresses', async () => {
+  const server = http.createServer((req, res) => res.end('host=' + req.headers.host));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const dispatcher = createPinnedDispatcher('pin-test.invalid', ['127.0.0.1']);
+  assert.ok(dispatcher, 'a pinned undici dispatcher must be available');
+  try {
+    const response = await undiciFetch(`http://pin-test.invalid:${port}/media`, { dispatcher });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), `host=pin-test.invalid:${port}`);
+  } finally {
+    await dispatcher.close().catch(() => {});
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

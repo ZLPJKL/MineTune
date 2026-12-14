@@ -29,3 +29,13 @@ test('empty low-energy tracks produce an explicit empty map', () => {
   assert.deepEqual(map.kicks, []);
   assert.deepEqual(map.cameraBeats, []);
 });
+
+test('a mid-stream sample-rate change is rejected instead of corrupting beat timing', () => {
+  assert.equal(analyzer.nextAnalysisSampleRate(0, 44100), 44100);
+  assert.equal(analyzer.nextAnalysisSampleRate(44100, 44100), 44100);
+  assert.equal(analyzer.nextAnalysisSampleRate(44100, 0), 44100);
+  assert.throws(
+    () => analyzer.nextAnalysisSampleRate(44100, 48000),
+    (error) => error && error.code === 'DJ_ANALYSIS_SAMPLE_RATE_CHANGED',
+  );
+});

@@ -279,10 +279,24 @@ function urlWithParams(baseUrl, params) {
   return u.toString();
 }
 
+function qishuiRequireRelativeApiPath(apiPath) {
+  const invalid = () => {
+    const error = new Error('QISHUI_API_PATH_INVALID');
+    error.code = 'QISHUI_API_PATH_INVALID';
+    return error;
+  };
+  const value = String(apiPath == null ? '' : apiPath);
+  if (!value || value[0] !== '/' || value.startsWith('//') || /[\\?#]/.test(value)) throw invalid();
+  if (/[\u0000-\u001f\u007f]/.test(value)) throw invalid();
+  let decoded = value;
+  try { decoded = decodeURIComponent(value); } catch (_) { throw invalid(); }
+  if (decoded.startsWith('//') || /[\\?#]/.test(decoded)) throw invalid();
+  if (decoded.split('/').some(part => part === '.' || part === '..')) throw invalid();
+  return value;
+}
+
 function qishuiPcUrl(apiPath, params) {
-  const target = /^https?:\/\//i.test(apiPath)
-    ? apiPath
-    : (QISHUI_WEB_PC_API_BASE + apiPath);
+  const target = QISHUI_WEB_PC_API_BASE + qishuiRequireRelativeApiPath(apiPath);
   return urlWithParams(target, params || {});
 }
 
@@ -1691,10 +1705,11 @@ function qishuiWebHeaders(cookieText, opts) {
 
 async function qishuiWebRequestJson(apiPath, params, cookieText, opts) {
   opts = opts || {};
+  apiPath = qishuiRequireRelativeApiPath(apiPath);
   const bases = Array.isArray(opts.bases) && opts.bases.length ? opts.bases : QISHUI_WEB_API_BASES;
   let lastErr = null;
   for (const base of bases) {
-    const target = /^https?:\/\//i.test(apiPath) ? apiPath : (String(base || '').replace(/\/+$/, '') + apiPath);
+    const target = String(base || '').replace(/\/+$/, '') + apiPath;
     const targetUrl = urlWithParams(target, qishuiWebCommonParams(params, opts));
     try {
       const json = await requestJson(targetUrl, {

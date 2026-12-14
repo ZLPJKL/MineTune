@@ -1,5 +1,16 @@
 applyDiyMode(diyPlayerMode, { save: false });
 bindFxPanel();
+if (typeof migrateLegacyBackgroundMediaToIndexedDb === 'function' || typeof garbageCollectCustomBackgroundBlobs === 'function') {
+  Promise.resolve()
+    .then(function () {
+      return typeof migrateLegacyBackgroundMediaToIndexedDb === 'function' ? migrateLegacyBackgroundMediaToIndexedDb() : false;
+    })
+    .catch(function (error) { console.warn('[BackgroundMedia] migration failed:', error); })
+    .then(function () {
+      return typeof garbageCollectCustomBackgroundBlobs === 'function' ? garbageCollectCustomBackgroundBlobs() : 0;
+    })
+    .catch(function (error) { console.warn('[BackgroundMedia] cleanup failed:', error); });
+}
 applySavedLyricPaletteState();
 bindQualityControl();
 bindAudioOutputControls();

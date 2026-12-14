@@ -214,18 +214,45 @@ function toggleBottomControlsFromHandle() {
   revealBottomControls(900);
 }
 
+var controlsPointerRectsCache = { at: 0, key: '', rects: null };
+function controlsPointerRects(bar, fxPanel, fxFab, fxPanelActive, mini) {
+  var now = performance.now();
+  var key = (fxPanelActive ? '1' : '0') + '|' + (miniQueueOpen ? '1' : '0') + '|' + (diyPlayerMode ? '1' : '0');
+  if (controlsPointerRectsCache.rects && controlsPointerRectsCache.key === key && now - controlsPointerRectsCache.at < 50) {
+    return controlsPointerRectsCache.rects;
+  }
+  var rects = {
+    bar: bar.getBoundingClientRect(),
+    handle: null,
+    mini: null,
+    fxPanel: null,
+    fxFab: null
+  };
+  var handle = document.getElementById('bottom-handle');
+  if (handle) rects.handle = handle.getBoundingClientRect();
+  if (miniQueueOpen && mini) rects.mini = mini.getBoundingClientRect();
+  if (diyPlayerMode) {
+    if (fxPanelActive && fxPanel) rects.fxPanel = fxPanel.getBoundingClientRect();
+    if (fxFab) rects.fxFab = fxFab.getBoundingClientRect();
+  }
+  controlsPointerRectsCache = { at: now, key: key, rects: rects };
+  return rects;
+}
 function updateControlsAutoHideFromPointer(x, y) {
   if (document.body.classList.contains('home-controls-locked')) return;
   if (isBottomControlsSuppressedForShelf()) return;
   var bar = document.getElementById('bottom-bar');
   if (!bar || !bar.classList.contains('visible')) return;
   if (!controlsAutoHide) { setControlsHidden(false); return; }
+  var fxPanel = document.getElementById('fx-panel');
+  var fxFab = document.getElementById('fx-fab');
+  var fxPanelActive = !!(fxPanel && (fxPanel.classList.contains('peek') || fxPanel.classList.contains('show')));
+  var mini = document.getElementById('mini-queue-popover');
+  var pointerRects = controlsPointerRects(bar, fxPanel, fxFab, fxPanelActive, mini);
   if (diyPlayerMode) {
-    var fxPanel = document.getElementById('fx-panel');
-    var fxFab = document.getElementById('fx-fab');
-    var fr = fxPanel ? fxPanel.getBoundingClientRect() : null;
-    var br = fxFab ? fxFab.getBoundingClientRect() : null;
-    var overFxPanel = fxPanel && (fxPanel.classList.contains('peek') || fxPanel.classList.contains('show')) && fr && x >= fr.left - 18 && x <= fr.right + 18 && y >= fr.top - 18 && y <= fr.bottom + 18;
+    var fr = pointerRects.fxPanel;
+    var br = pointerRects.fxFab;
+    var overFxPanel = fxPanelActive && fr && x >= fr.left - 18 && x <= fr.right + 18 && y >= fr.top - 18 && y <= fr.bottom + 18;
     var overFxFab = br && x >= br.left - 18 && x <= br.right + 18 && y >= br.top - 18 && y <= br.bottom + 18;
     if (overFxPanel || overFxFab) {
       scheduleControlsHide(80);
@@ -233,13 +260,11 @@ function updateControlsAutoHideFromPointer(x, y) {
     }
   }
   controlsLastMoveAt = performance.now();
-  var rect = bar.getBoundingClientRect();
-  var handle = document.getElementById('bottom-handle');
-  var hr = handle ? handle.getBoundingClientRect() : null;
+  var rect = pointerRects.bar;
+  var hr = pointerRects.handle;
   var overHandle = hr && x >= hr.left - 18 && x <= hr.right + 18 && y >= hr.top - 12 && y <= hr.bottom + 14;
   var overBar = x >= rect.left - 18 && x <= rect.right + 18 && y >= rect.top - 18 && y <= rect.bottom + 14;
-  var mini = document.getElementById('mini-queue-popover');
-  var miniRect = mini ? mini.getBoundingClientRect() : null;
+  var miniRect = pointerRects.mini;
   var overMini = miniQueueOpen && miniRect && x >= miniRect.left - 16 && x <= miniRect.right + 16 && y >= miniRect.top - 16 && y <= miniRect.bottom + 16;
   if (overHandle) wakeBottomHandle();
   if (overBar || overMini || overHandle) revealBottomControls(overHandle ? 900 : 520);

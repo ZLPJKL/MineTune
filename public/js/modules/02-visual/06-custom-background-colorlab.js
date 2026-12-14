@@ -17,14 +17,25 @@ function normalizeCustomBackgroundMedia(value) {
   if (value.type === 'album' || value.type === 'cover') return { type: 'album' };
   var type = value.type === 'video' ? 'video' : (value.type === 'image' ? 'image' : '');
   if (type === 'image') {
+    var imageId = String(value.id || '').trim();
     var imageSrc = normalizeCustomBackgroundImage(value.src || value.url || '');
-    return imageSrc ? { type: 'image', src: imageSrc } : null;
+    if (!imageSrc && !imageId) return null;
+    var image = {
+      type: 'image',
+      id: imageId,
+      src: imageSrc,
+      name: String(value.name || '').slice(0, 120),
+      mime: String(value.mime || '').slice(0, 80),
+      size: Math.max(0, Number(value.size) || 0)
+    };
+    if (value.runtimeOnly === true) image.runtimeOnly = true;
+    return image;
   }
   if (type === 'video') {
     var src = String(value.src || '').trim();
     var id = String(value.id || '').trim();
     if (!id && !/^data:video\/(mp4|webm|quicktime);base64,/i.test(src) && !/^https?:\/\//i.test(src)) return null;
-    return {
+    var video = {
       type: 'video',
       id: id,
       src: src,
@@ -32,6 +43,8 @@ function normalizeCustomBackgroundMedia(value) {
       mime: String(value.mime || '').slice(0, 80),
       size: Math.max(0, Number(value.size) || 0)
     };
+    if (value.runtimeOnly === true) video.runtimeOnly = true;
+    return video;
   }
   return null;
 }
@@ -48,7 +61,19 @@ function customBackgroundMediaLabel(media) {
 var CUSTOM_BG_DB_NAME = 'minetune-custom-background-v1';
 var CUSTOM_BG_STORE = 'media';
 var customBgObjectUrl = '';
+var customBgImageObjectUrl = '';
+var customBgImageObjectId = '';
+var customBgImageLoadId = '';
+var customBgImageFailedId = '';
+var customBgImageFailedAt = 0;
+var customBgImageRetryTimer = 0;
+var customBgImageRetryCount = 0;
+var customBgImageErrorNotifiedId = '';
+var customBgImageLoadToken = 0;
+var customBackgroundStoreToken = 0;
 var customBgApplyToken = 0;
+var customBackgroundProtectedBlobIds = Object.create(null);
+var customBackgroundRuntimeFallback = null;
 function openCustomBackgroundDb() {
   return new Promise(function (resolve, reject) {
     if (!window.indexedDB) { reject(new Error('indexedDB unavailable')); return; }
@@ -79,6 +104,168 @@ async function getCustomBackgroundBlob(id) {
     req.onerror = function () { reject(req.error || new Error('indexedDB get failed')); };
     tx.oncomplete = function () { db.close(); };
   });
+}
+async function deleteCustomBackgroundBlob(id) {
+  if (!id) return false;
+  var db = await openCustomBackgroundDb();
+  return new Promise(function (resolve) {
+    var tx = db.transaction(CUSTOM_BG_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_BG_STORE).delete(id);
+    tx.oncomplete = function () { db.close(); resolve(true); };
+    tx.onerror = function () { db.close(); resolve(false); };
+    tx.onabort = function () { db.close(); resolve(false); };
+  });
+}
+function protectCustomBackgroundBlob(id) {
+  id = String(id || '');
+  if (!id) return;
+  customBackgroundProtectedBlobIds[id] = (customBackgroundProtectedBlobIds[id] || 0) + 1;
+}
+function unprotectCustomBackgroundBlob(id) {
+  id = String(id || '');
+  if (!id) return;
+  var count = (customBackgroundProtectedBlobIds[id] || 0) - 1;
+  if (count > 0) customBackgroundProtectedBlobIds[id] = count;
+  else delete customBackgroundProtectedBlobIds[id];
+}
+function cancelPendingCustomBackgroundUpload() {
+  customBackgroundStoreToken += 1;
+}
+async function garbageCollectCustomBackgroundBlobs() {
+  var keepId = '';
+  if (!(fx && fx.backgroundAlbumCover === true)) {
+    var media = normalizeCustomBackgroundMedia(fx && (fx.backgroundMedia || fx.backgroundImage));
+    if (media && media.id && (media.type === 'image' || media.type === 'video')) keepId = String(media.id);
+  }
+  try {
+    var db = await openCustomBackgroundDb();
+    return await new Promise(function (resolve) {
+      var tx = db.transaction(CUSTOM_BG_STORE, 'readwrite');
+      var store = tx.objectStore(CUSTOM_BG_STORE);
+      var keysRequest = store.getAllKeys();
+      var removed = 0;
+      keysRequest.onsuccess = function () {
+        var keys = keysRequest.result || [];
+        for (var i = 0; i < keys.length; i++) {
+          var key = String(keys[i]);
+          if (key === keepId || customBackgroundProtectedBlobIds[key]) continue;
+          store.delete(keys[i]);
+          removed += 1;
+        }
+      };
+      tx.oncomplete = function () { db.close(); resolve(removed); };
+      tx.onerror = function () { db.close(); resolve(0); };
+      tx.onabort = function () { db.close(); resolve(0); };
+    });
+  } catch (err) {
+    console.warn('background media cleanup failed:', err);
+    return 0;
+  }
+}
+function customBackgroundDataUrlToBlob(dataUrl) {
+  var text = String(dataUrl || '');
+  var comma = text.indexOf(',');
+  if (comma < 1) throw new Error('invalid background data URL');
+  var header = text.slice(0, comma);
+  var match = /^data:([^;,]+)?(;base64)?$/i.exec(header);
+  if (!match || !match[2]) throw new Error('unsupported background data URL');
+  var binary = atob(text.slice(comma + 1));
+  var bytes = new Uint8Array(binary.length);
+  for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: match[1] || 'application/octet-stream' });
+}
+function persistentCustomBackgroundMedia(media) {
+  media = normalizeCustomBackgroundMedia(media);
+  if (!media) return null;
+  if (media.type === 'image' && media.id) {
+    return {
+      type: 'image',
+      id: media.id,
+      name: media.name || '',
+      mime: media.mime || '',
+      size: media.size || 0
+    };
+  }
+  if (media.type === 'video' && media.id) {
+    return {
+      type: 'video',
+      id: media.id,
+      name: media.name || '',
+      mime: media.mime || '',
+      size: media.size || 0
+    };
+  }
+  if (media.runtimeOnly) return null;
+  return media;
+}
+function beginCustomBackgroundRuntimeFallback() {
+  if (customBackgroundRuntimeFallback) return;
+  if (!fx) return;
+  if (fx.backgroundAlbumCover === true) {
+    customBackgroundRuntimeFallback = { albumCover: true };
+    return;
+  }
+  var media = normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage);
+  if (!media || (media.type !== 'image' && media.type !== 'video')) return;
+  // A runtime-only upload must never overwrite the last durable reference.
+  // Keep its id/URL, but do not persist a legacy base64 media again.
+  if (!media.id && !(media.src && /^https?:\/\//i.test(media.src))) return;
+  var persisted = persistentCustomBackgroundMedia(media);
+  if (persisted) customBackgroundRuntimeFallback = { media: persisted };
+}
+function clearCustomBackgroundRuntimeFallback() {
+  customBackgroundRuntimeFallback = null;
+}
+var customBackgroundLegacyMigrationStarted = false;
+async function migrateLegacyBackgroundMediaToIndexedDb() {
+  if (customBackgroundLegacyMigrationStarted) return false;
+  customBackgroundLegacyMigrationStarted = true;
+  var media = normalizeCustomBackgroundMedia(fx && (fx.backgroundMedia || fx.backgroundImage));
+  if (!media || media.id || (media.type !== 'image' && media.type !== 'video')) return false;
+  if (!/^data:(?:image|video)\//i.test(media.src || '')) return false;
+  var dataUrl = media.src;
+  var blob;
+  try {
+    blob = customBackgroundDataUrlToBlob(dataUrl);
+  } catch (err) {
+    console.warn('legacy background media migration skipped:', err);
+    return false;
+  }
+  if (!blob || !blob.size) return false;
+  var id = 'bg-' + media.type + '-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  protectCustomBackgroundBlob(id);
+  var keepStoredBlob = false;
+  try {
+    try {
+      await putCustomBackgroundBlob(id, blob, {
+        name: media.name || '',
+        mime: blob.type || media.mime || '',
+        size: blob.size
+      });
+    } catch (err) {
+      console.warn('legacy background media migration failed:', err);
+      return false;
+    }
+    var current = normalizeCustomBackgroundMedia(fx && (fx.backgroundMedia || fx.backgroundImage));
+    if (!current || current.id || current.type !== media.type || current.src !== dataUrl) return false;
+    fx.backgroundMedia = {
+      type: media.type,
+      id: id,
+      name: media.name || '',
+      mime: blob.type || media.mime || '',
+      size: blob.size
+    };
+    fx.backgroundImage = '';
+    keepStoredBlob = true;
+    if (typeof updateCustomBackgroundControls === 'function') updateCustomBackgroundControls();
+    if (typeof saveLyricLayout === 'function') saveLyricLayout({ user: false, force: true, reason: 'backgroundMediaMigrate' });
+    return true;
+  } finally {
+    unprotectCustomBackgroundBlob(id);
+    if (!keepStoredBlob) {
+      try { await deleteCustomBackgroundBlob(id); } catch (_) { }
+    }
+  }
 }
 var colorLabState = { picker: null, id: '', h: 0, s: 1, v: 1, dragging: false };
 var COLOR_LAB_PRESETS = [

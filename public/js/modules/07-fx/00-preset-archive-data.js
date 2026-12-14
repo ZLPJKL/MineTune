@@ -708,6 +708,7 @@ function applySavedLyricPaletteState() {
 function applyFxArchiveSnapshot(snapshot) {
   var data = normalizeFxArchiveSnapshot(snapshot);
   if (!data) return false;
+  if (typeof cancelPendingCustomBackgroundUpload === 'function') cancelPendingCustomBackgroundUpload();
   var targetPreset = data.preset;
   Object.keys(data).forEach(function (key) {
     if (key === 'visualPresetSchema' || key === 'preset') return;
@@ -717,6 +718,7 @@ function applyFxArchiveSnapshot(snapshot) {
   if (fx.backgroundAlbumCover === true) {
     fx.backgroundMedia = null;
     fx.backgroundImage = '';
+    if (typeof clearCustomBackgroundRuntimeFallback === 'function') clearCustomBackgroundRuntimeFallback();
   }
   normalizeDevelopmentLockedFxState();
   setPreset(targetPreset, { silent: true, preserveCamera: false, skipTransition: false, noSave: true, commitPlaybackPreset: true });

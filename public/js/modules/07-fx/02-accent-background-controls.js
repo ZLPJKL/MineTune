@@ -107,6 +107,85 @@ function customBackgroundActiveMedia() {
   }
   return media;
 }
+function releaseCustomBackgroundImageCache() {
+  customBgImageLoadToken += 1;
+  if (customBgImageRetryTimer) {
+    clearTimeout(customBgImageRetryTimer);
+    customBgImageRetryTimer = 0;
+  }
+  if (customBgImageObjectUrl) {
+    try { URL.revokeObjectURL(customBgImageObjectUrl); } catch (_) { }
+  }
+  customBgImageObjectUrl = '';
+  customBgImageObjectId = '';
+  customBgImageLoadId = '';
+  customBgImageFailedId = '';
+  customBgImageFailedAt = 0;
+  customBgImageRetryCount = 0;
+  customBgImageErrorNotifiedId = '';
+}
+function failCustomBackgroundImageLoad(id, error) {
+  if (error) console.warn('background image load failed:', error);
+  customBgImageLoadId = '';
+  customBgImageFailedId = id;
+  customBgImageFailedAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+  if (customBgImageErrorNotifiedId !== id) {
+    customBgImageErrorNotifiedId = id;
+    if (typeof showToast === 'function') showToast('背景图片读取失败，请重新选择');
+  }
+  if (customBgImageRetryCount < 3 && !customBgImageRetryTimer) {
+    customBgImageRetryTimer = setTimeout(function () {
+      customBgImageRetryTimer = 0;
+      var active = customBackgroundActiveMedia();
+      if (!active || active.type !== 'image' || active.src || active.id !== id) return;
+      customBgImageRetryCount += 1;
+      resolveCustomBackgroundImage(active, true);
+    }, 2500);
+  }
+}
+function resolveCustomBackgroundImage(media, forceRetry) {
+  if (!media || media.type !== 'image' || !media.id || media.src) return;
+  var id = media.id;
+  var now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+  if (customBgImageObjectUrl && customBgImageObjectId === id) return;
+  if (customBgImageLoadId === id) return;
+  if (!forceRetry && customBgImageFailedId === id && now - customBgImageFailedAt < 3000) return;
+  if (customBgImageRetryTimer) {
+    clearTimeout(customBgImageRetryTimer);
+    customBgImageRetryTimer = 0;
+  }
+  if (customBgImageFailedId !== id) {
+    customBgImageFailedAt = 0;
+    customBgImageRetryCount = 0;
+  }
+  if (customBgImageErrorNotifiedId && customBgImageErrorNotifiedId !== id) customBgImageErrorNotifiedId = '';
+  customBgImageFailedId = '';
+  customBgImageLoadId = id;
+  var token = ++customBgImageLoadToken;
+  getCustomBackgroundBlob(id).then(function (blob) {
+    if (token !== customBgImageLoadToken || customBgImageLoadId !== id) return;
+    customBgImageLoadId = '';
+    var active = customBackgroundActiveMedia();
+    if (!active || active.type !== 'image' || active.src || active.id !== id) return;
+    if (!blob) {
+      failCustomBackgroundImageLoad(id);
+      return;
+    }
+    if (customBgImageObjectUrl) {
+      try { URL.revokeObjectURL(customBgImageObjectUrl); } catch (_) { }
+    }
+    customBgImageObjectUrl = URL.createObjectURL(blob);
+    customBgImageObjectId = id;
+    customBgImageFailedId = '';
+    customBgImageFailedAt = 0;
+    customBgImageRetryCount = 0;
+    customBgImageErrorNotifiedId = '';
+    if (typeof updateCustomBackgroundControls === 'function') updateCustomBackgroundControls();
+  }).catch(function (err) {
+    if (token !== customBgImageLoadToken) return;
+    failCustomBackgroundImageLoad(id, err);
+  });
+}
 function applyCustomBackgroundCropVars(root, layer) {
   var cropX = customBackgroundCropNumber('backgroundMediaCropX', fxDefaults.backgroundMediaCropX == null ? 50 : fxDefaults.backgroundMediaCropX, 0, 100);
   var cropY = customBackgroundCropNumber('backgroundMediaCropY', fxDefaults.backgroundMediaCropY == null ? 50 : fxDefaults.backgroundMediaCropY, 0, 100);
@@ -126,7 +205,17 @@ function applyCustomBackground() {
   var rgb = hexToRgb(color);
   var albumMode = typeof customBackgroundUsesAlbumCover === 'function' && customBackgroundUsesAlbumCover();
   var media = customBackgroundActiveMedia();
-  var image = media && media.type === 'image' ? media.src : '';
+  var imageId = media && media.type === 'image' ? (media.id || '') : '';
+  if (customBgImageObjectUrl && (!imageId || customBgImageObjectId !== imageId)) {
+    releaseCustomBackgroundImageCache();
+  } else if (!imageId && customBgImageLoadId) {
+    releaseCustomBackgroundImageCache();
+  }
+  var image = media && media.type === 'image' ? (media.src || '') : '';
+  if (media && media.type === 'image' && !image && imageId) {
+    if (customBgImageObjectUrl && customBgImageObjectId === imageId) image = customBgImageObjectUrl;
+    else resolveCustomBackgroundImage(media);
+  }
   var hasVideo = !!(media && media.type === 'video');
   var opacity = clampRange(fx.backgroundOpacity == null ? 1 : Number(fx.backgroundOpacity), 0, 1);
   var windowOpacity = clampRange(fx.windowBackgroundOpacity == null ? fxDefaults.windowBackgroundOpacity : Number(fx.windowBackgroundOpacity), 0, 1);
@@ -215,8 +304,13 @@ function updateCustomBackgroundMediaPreview(media) {
   preview.style.removeProperty('background-image');
   preview.dataset.kind = '';
   if (!media) return;
-  if (media.type === 'image' && media.src) {
-    preview.style.backgroundImage = 'url("' + cssImageUrl(media.src) + '")';
+  var previewImageSrc = '';
+  if (media.type === 'image') {
+    previewImageSrc = media.src || '';
+    if (!previewImageSrc && media.id && customBgImageObjectId === media.id) previewImageSrc = customBgImageObjectUrl;
+  }
+  if (media.type === 'image' && previewImageSrc) {
+    preview.style.backgroundImage = 'url("' + cssImageUrl(previewImageSrc) + '")';
     preview.dataset.kind = media.album ? 'COV' : 'IMG';
   } else if (media.type === 'video') {
     preview.dataset.kind = 'VID';
@@ -296,6 +390,8 @@ function setBackgroundGlassOpacity(value, silent) {
   if (!silent) showToast('\u6bdb\u73bb\u7483\u900f\u660e: ' + Math.round(fx.backgroundGlassOpacity * 100) + '%');
 }
 function setCustomBackgroundAlbumCover(enabled, silent) {
+  customBackgroundStoreToken += 1;
+  clearCustomBackgroundRuntimeFallback();
   fx.backgroundAlbumCover = enabled === true;
   if (fx.backgroundAlbumCover) {
     fx.backgroundMedia = null;
@@ -347,7 +443,11 @@ function applyCustomBackgroundCropSnapshot(snapshot) {
 }
 function customBackgroundCropMediaSrc(media) {
   if (!media) return '';
-  if (media.type === 'image') return media.src || '';
+  if (media.type === 'image') {
+    if (media.src) return media.src;
+    if (media.id && customBgImageObjectId === media.id && customBgImageObjectUrl) return customBgImageObjectUrl;
+    return '';
+  }
   if (media.type === 'video') {
     var activeVideo = document.getElementById('custom-bg-video');
     var activeSrc = activeVideo && (activeVideo.currentSrc || activeVideo.getAttribute('src')) || '';
@@ -478,13 +578,13 @@ function openCustomBackgroundCropModal() {
     lastY: 0
   };
   var src = customBackgroundCropMediaSrc(media);
-  if (media.type === 'video' && !src && media.id) {
+  if (!src && media.id) {
     getCustomBackgroundBlob(media.id).then(function (blob) {
       if (!customBackgroundCropModalState || customBackgroundCropModalState.media !== media || !blob) return;
       releaseCustomBackgroundCropModalObjectUrl();
       customBackgroundCropModalObjectUrl = URL.createObjectURL(blob);
       setCustomBackgroundCropModalSource(media, customBackgroundCropModalObjectUrl);
-    }).catch(function () { showToast('\u80cc\u666f\u89c6\u9891\u8bfb\u53d6\u5931\u8d25'); });
+    }).catch(function () { showToast(media.type === 'image' ? '\u80cc\u666f\u56fe\u7247\u8bfb\u53d6\u5931\u8d25' : '\u80cc\u666f\u89c6\u9891\u8bfb\u53d6\u5931\u8d25'); });
   } else {
     setCustomBackgroundCropModalSource(media, src);
   }
@@ -524,6 +624,8 @@ function openCustomBackgroundCropModalSoon() {
   }, 80);
 }
 function setCustomBackgroundImage(src, silent) {
+  customBackgroundStoreToken += 1;
+  clearCustomBackgroundRuntimeFallback();
   var image = normalizeCustomBackgroundImage(src);
   fx.backgroundImage = image;
   fx.backgroundMedia = image ? { type: 'image', src: image } : null;
@@ -536,13 +638,15 @@ function clearCustomBackgroundImage() {
   setCustomBackgroundImage('');
 }
 function setCustomBackgroundMedia(media, silent) {
+  customBackgroundStoreToken += 1;
   media = normalizeCustomBackgroundMedia(media);
   if (media && media.type === 'album') {
     setCustomBackgroundAlbumCover(true, silent);
     return;
   }
+  if (!media || !media.runtimeOnly) clearCustomBackgroundRuntimeFallback();
   fx.backgroundMedia = media;
-  fx.backgroundImage = media && media.type === 'image' ? media.src : '';
+  fx.backgroundImage = media && media.type === 'image' && !media.runtimeOnly ? media.src : '';
   fx.backgroundAlbumCover = false;
   updateCustomBackgroundControls();
   saveLyricLayout({ user: true, reason: 'backgroundMedia' });
@@ -553,10 +657,12 @@ function readBackgroundImageFile(file) {
     showToast('请选择图片文件');
     return;
   }
+  var uploadToken = ++customBackgroundStoreToken;
   var reader = new FileReader();
   reader.onload = function (e) {
     var img = new Image();
     img.onload = function () {
+      if (uploadToken !== customBackgroundStoreToken) return;
       var maxSide = 2200;
       var iw = img.naturalWidth || img.width || 1;
       var ih = img.naturalHeight || img.height || 1;
@@ -572,8 +678,68 @@ function readBackgroundImageFile(file) {
       if (!/^data:image\/webp/i.test(out)) {
         try { out = cv.toDataURL('image/jpeg', 0.86); } catch (err2) { out = String(e.target.result || ''); }
       }
-      setCustomBackgroundImage(out);
-      openCustomBackgroundCropModalSoon();
+      if (!out) {
+        showToast('背景图片读取失败');
+        return;
+      }
+      var blob;
+      try {
+        blob = customBackgroundDataUrlToBlob(out);
+      } catch (blobError) {
+        console.warn('background image encode failed:', blobError);
+      }
+      if (blob && blob.size) {
+        var id = 'bg-image-' + Date.now() + '-' + Math.random().toString(16).slice(3);
+        protectCustomBackgroundBlob(id);
+        putCustomBackgroundBlob(id, blob, {
+          name: file.name || '',
+          mime: blob.type || file.type || '',
+          size: blob.size
+        }).then(function () {
+          if (uploadToken !== customBackgroundStoreToken) {
+            unprotectCustomBackgroundBlob(id);
+            deleteCustomBackgroundBlob(id).catch(function () { });
+            return;
+          }
+          setCustomBackgroundMedia({
+            type: 'image',
+            id: id,
+            name: file.name || '',
+            mime: blob.type || file.type || '',
+            size: blob.size
+          });
+          unprotectCustomBackgroundBlob(id);
+          openCustomBackgroundCropModalSoon();
+        }).catch(function (storeError) {
+          console.warn('background image store failed:', storeError);
+          unprotectCustomBackgroundBlob(id);
+          deleteCustomBackgroundBlob(id).catch(function () { });
+          if (uploadToken !== customBackgroundStoreToken) return;
+          beginCustomBackgroundRuntimeFallback();
+          setCustomBackgroundMedia({
+            type: 'image',
+            src: out,
+            name: file.name || '',
+            mime: file.type || '',
+            size: file.size || 0,
+            runtimeOnly: true
+          });
+          openCustomBackgroundCropModalSoon();
+          showToast('背景图片无法持久保存，本次运行有效');
+        });
+      } else {
+        beginCustomBackgroundRuntimeFallback();
+        setCustomBackgroundMedia({
+          type: 'image',
+          src: out,
+          name: file.name || '',
+          mime: file.type || '',
+          size: file.size || 0,
+          runtimeOnly: true
+        });
+        openCustomBackgroundCropModalSoon();
+        showToast('背景图片无法持久保存，本次运行有效');
+      }
     };
     img.onerror = function () { showToast('背景图片读取失败'); };
     img.src = e.target.result;
@@ -586,20 +752,41 @@ function readBackgroundVideoFile(file) {
     showToast('请选择视频文件');
     return;
   }
+  var uploadToken = ++customBackgroundStoreToken;
   var id = 'bg-video-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+  protectCustomBackgroundBlob(id);
   putCustomBackgroundBlob(id, file, { name: file.name || '', mime: file.type || '', size: file.size || 0 }).then(function () {
+    if (uploadToken !== customBackgroundStoreToken) {
+      unprotectCustomBackgroundBlob(id);
+      deleteCustomBackgroundBlob(id).catch(function () { });
+      return;
+    }
     setCustomBackgroundMedia({ type: 'video', id: id, name: file.name || '', mime: file.type || '', size: file.size || 0 });
+    unprotectCustomBackgroundBlob(id);
     openCustomBackgroundCropModalSoon();
   }).catch(function (err) {
     console.warn('background video store failed:', err);
+    unprotectCustomBackgroundBlob(id);
+    deleteCustomBackgroundBlob(id).catch(function () { });
+    if (uploadToken !== customBackgroundStoreToken) return;
     if ((file.size || 0) > 18 * 1024 * 1024) {
       showToast('视频较大，当前环境无法保存，请换小一点的视频');
       return;
     }
     var reader = new FileReader();
     reader.onload = function (e) {
-      setCustomBackgroundMedia({ type: 'video', src: String(e.target.result || ''), name: file.name || '', mime: file.type || '', size: file.size || 0 });
+      if (uploadToken !== customBackgroundStoreToken) return;
+      beginCustomBackgroundRuntimeFallback();
+      setCustomBackgroundMedia({
+        type: 'video',
+        src: String(e.target.result || ''),
+        name: file.name || '',
+        mime: file.type || '',
+        size: file.size || 0,
+        runtimeOnly: true
+      });
       openCustomBackgroundCropModalSoon();
+      showToast('背景视频无法持久保存，本次运行有效');
     };
     reader.onerror = function () { showToast('背景视频读取失败'); };
     reader.readAsDataURL(file);

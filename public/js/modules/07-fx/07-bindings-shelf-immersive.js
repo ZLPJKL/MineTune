@@ -513,6 +513,8 @@ function toggleFxPanel(force) {
   setPeek(el, true, 'fx');
 }
 function resetFx() {
+  if (typeof cancelPendingCustomBackgroundUpload === 'function') cancelPendingCustomBackgroundUpload();
+  if (typeof clearCustomBackgroundRuntimeFallback === 'function') clearCustomBackgroundRuntimeFallback();
   var savedCam = fx.cam;
   var savedGesturePlayerActions = fx.gesturePlayerActions;
   var savedGestureHandOverlay = fx.gestureHandOverlay;

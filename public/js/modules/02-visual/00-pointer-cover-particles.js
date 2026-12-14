@@ -14,11 +14,30 @@ var particlePointerQuat = new THREE.Quaternion();
 var particlePointerFrame = { dirty: false, ndcX: 0, ndcY: 0 };
 var CLICK_THRESHOLD = 6;  // 像素, 拖动 > 6px 视为 drag
 var UI_HIT_SELECTOR = '#search-area,#upload-panel,#top-right,#fullscreen-diy-zone,#fx-panel,#fx-fab,#fx-fab-hide-btn,#playlist-panel,#bottom-bar,#thumb-wrap,#empty-home,#visual-guide,#trial-banner,#source-fallback-notice,.modal-mask,#toast,#ai-depth-chip,#beat-chip,#drop-overlay';
+var pointerUiHitCache = { x: NaN, y: NaN, at: 0, hit: false };
 
 function isPointerOverUi(e) {
   if (!e) return false;
-  var el = document.elementFromPoint(e.clientX, e.clientY);
-  return !!(el && el.closest && el.closest(UI_HIT_SELECTOR));
+  var target = e.target;
+  if (target && target !== window && target !== document && target !== document.documentElement && target.closest) {
+    try { return !!target.closest(UI_HIT_SELECTOR); } catch (_) { }
+  }
+  var x = Number(e.clientX), y = Number(e.clientY);
+  if (isFinite(x) && isFinite(y)) {
+    var now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    if (pointerUiHitCache.x === x && pointerUiHitCache.y === y && now - pointerUiHitCache.at < 80) {
+      return pointerUiHitCache.hit;
+    }
+    var el = document.elementFromPoint(x, y);
+    var hit = !!(el && el.closest && el.closest(UI_HIT_SELECTOR));
+    pointerUiHitCache.x = x;
+    pointerUiHitCache.y = y;
+    pointerUiHitCache.at = now;
+    pointerUiHitCache.hit = hit;
+    return hit;
+  }
+  var fallbackEl = document.elementFromPoint(e.clientX, e.clientY);
+  return !!(fallbackEl && fallbackEl.closest && fallbackEl.closest(UI_HIT_SELECTOR));
 }
 
 function particleLocalPointFromNdc(ndcX, ndcY, out) {

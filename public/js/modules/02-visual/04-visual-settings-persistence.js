@@ -771,11 +771,16 @@ function saveLyricLayout(opts) {
     var presetForSave = startupVisualPreviewActive && !playing && currentIdx < 0
       ? playbackVisualPreset
       : clampRange(Number(fx.preset) || 0, 0, presetMeta.length - 1);
-    var saveBackgroundAlbumCover = fx.backgroundAlbumCover === true;
-    var saveBackgroundMedia = saveBackgroundAlbumCover ? null : normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage);
+    var runtimeFallback = typeof customBackgroundRuntimeFallback !== 'undefined' ? customBackgroundRuntimeFallback : null;
+    var saveBackgroundAlbumCover = fx.backgroundAlbumCover === true || !!(runtimeFallback && runtimeFallback.albumCover === true);
+    var rawBackgroundMedia = saveBackgroundAlbumCover ? null : normalizeCustomBackgroundMedia(fx.backgroundMedia || fx.backgroundImage);
+    var saveBackgroundMedia = rawBackgroundMedia ? persistentCustomBackgroundMedia(rawBackgroundMedia) : null;
+    if (!saveBackgroundAlbumCover && rawBackgroundMedia && rawBackgroundMedia.runtimeOnly && runtimeFallback && runtimeFallback.media) {
+      saveBackgroundMedia = persistentCustomBackgroundMedia(runtimeFallback.media);
+    }
     var saveBackgroundImage = saveBackgroundAlbumCover
       ? ''
-      : (saveBackgroundMedia && saveBackgroundMedia.type === 'image'
+      : (rawBackgroundMedia && rawBackgroundMedia.type === 'image'
         ? ''
         : normalizeCustomBackgroundImage(fx.backgroundImage));
     var autosavePayload = {
@@ -870,7 +875,7 @@ function saveLyricLayout(opts) {
       backgroundColorCustom: fx.backgroundColorMode === 'custom' || !!fx.backgroundColorCustom,
       backgroundImage: saveBackgroundImage,
       backgroundMedia: saveBackgroundMedia,
-      backgroundAlbumCover: fx.backgroundAlbumCover === true,
+      backgroundAlbumCover: saveBackgroundAlbumCover,
       backgroundMediaCropX: clampRange(fx.backgroundMediaCropX == null ? fxDefaults.backgroundMediaCropX : Number(fx.backgroundMediaCropX), 0, 100),
       backgroundMediaCropY: clampRange(fx.backgroundMediaCropY == null ? fxDefaults.backgroundMediaCropY : Number(fx.backgroundMediaCropY), 0, 100),
       backgroundMediaZoom: clampRange(fx.backgroundMediaZoom == null ? fxDefaults.backgroundMediaZoom : Number(fx.backgroundMediaZoom), 1, 2.8),
