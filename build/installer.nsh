@@ -183,8 +183,8 @@
 !macroend
 
 ; The custom directory page is clipped by the same short page template, so the
-; installer goes straight to the progress page and uses the default install
-; directory (D:\MineTune, or C:\MineTune).
+; installer goes straight to the progress page and uses the preferred install
+; directory (first available D-Z drive, else %LOCALAPPDATA%\Programs\MineTune).
 
 !ifndef BUILD_UNINSTALLER
 Function MineTuneFinishShow

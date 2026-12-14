@@ -23,7 +23,7 @@ MineTune 是本地桌面应用，不包含自建的用户账号体系，也不�
 - `.cookie`、`.qq-cookie`、`.qishui-cookie` 等登录凭据
 - `.qishui-token`、`.qishui-qr-login.json` 等令牌与设备标识
 - `node_modules/`
-- Electron 打包产物（`dist/`、`dist-internal-beta/`）
+- Electron 打包产物（`dist/`、`dist-*/`）
 - 用户上传的本地音乐文件
 - 用户账号信息、Cookie、Token、二维码登录状态
 
@@ -33,7 +33,7 @@ MineTune 是本地桌面应用，不包含自建的用户账号体系，也不�
 
 ## 关于软件内更新
 
-本二创版本已关闭软件内更新检查，不会向原作者仓库或任何更新服务器发起版本查询。
+软件内更新检查只查询本仓库 `ZLPJKL/MineTune` 的 GitHub Releases，不会查询原作者仓库或其他更新服务器。更新信息只用于提示新版本并打开对应发布页，不在客户端内下载或应用安装包。
 
 ## 免责声明
 

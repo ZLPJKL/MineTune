@@ -30,7 +30,10 @@
 | `npm run check` | 快速静态自检（不启动 Electron，约 10 秒） |
 | `npm run check:full` | 完整自检：静态检查 + 离屏 Electron 渲染冒烟 + 真实主进程启动恢复检查（约 1 分钟） |
 | `npm run check:lyrics-hit` | 桌面歌词命中区实测：真实 Electron 窗口里验证锁定态不下发 shape、解锁态下发歌词文字周围的加宽带/提示矩形（远处舞台必须穿透）可开始拖动、鼠标移动不刷 IPC |
+| `npm run check:installer` | 安装流程检查：全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查 |
+| `npm run test:e2e` | 隔离用户目录的 Electron 端到端冒烟 |
 | `npm run build:win` | 生成 NSIS 安装包到 `dist/` |
+| `npm run build:win:portable` | 生成便携版到 `dist/` |
 | `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/` |
 
 注意：如果当前终端设置了 `ELECTRON_RUN_AS_NODE=1`，Electron 会退化成纯 Node，`npm run check:full` 与打包后的冒烟会失败。运行前先清除该变量：
@@ -76,7 +79,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
 - **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中覆盖安装 → 卸载 → 目录/注册表/缓存/个人配置检查"，测试用 `D:\MineTuneQA` 隔离，结束后恢复真实缓存。
-- **安装界面只使用系统标准页面**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），任何按对话框单位排版的布局都会被裁掉。现在安装器直接进入标准进度页/完成页，卸载器使用标准欢迎页；安装目录固定为默认路径（`D:\MineTune`，无 D 盘则 `C:\MineTune`），不再自绘控件坐标。
+- **安装界面只使用系统标准页面**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），任何按对话框单位排版的布局都会被裁掉。现在安装器直接进入标准进度页/完成页，卸载器使用标准欢迎页；安装目录不再提供界面改写，默认按 D–Z 顺序选第一个存在的盘，没有则回退到 `%LOCALAPPDATA%\Programs\MineTune`，不再自绘控件坐标。
 
 ## 本次整理记录
 
@@ -95,7 +98,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 7. **重复旧函数清理**
    `00-preset-archive-data.js` 有 8 个、`06-custom-background-colorlab.js` 有 1 个被后定义覆盖的旧函数，永远不可达；已删除（约 3.4 KB，无行为变化）。
 8. **改名 MineTune**
-   代码、配置、安装器、界面文案统一改名；新增免责声明（`DISCLAIMER.md` + 应用内弹窗）；关闭软件内更新检查。
+   代码、配置、安装器、界面文案统一改名；新增免责声明（`DISCLAIMER.md` + 应用内弹窗）。当时关闭过软件内更新检查；后续版本已重新开启，仅查询本仓库 GitHub Releases。
 9. **删除登录彩蛋门禁**
    移除登录彩蛋解锁界面、桌面端 `login-easter-egg-gate.js`、服务端 423 拦截、相关 IPC 与 CSS（约 16 KB 样式），登录按钮现在直接打开登录面板。
 
@@ -124,6 +127,6 @@ $env:ELECTRON_RUN_AS_NODE = $null
 ## CI 与发布自动化
 
 
-- `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run build:win`，生成 `SHA256SUMS.txt` 并上传到同名 GitHub Release。
+- `.github/workflows/release.yml`：推送 `v*` tag 时在 `windows-latest` 上执行 `npm test`、`npm run check`、构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
 - 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。
