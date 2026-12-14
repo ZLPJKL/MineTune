@@ -5,7 +5,8 @@
 // Loads public/desktop-lyrics.html in a real Electron window with a stub
 // overlay bridge, then verifies:
 //   1. a locked window never installs a clipping shape (and clears it once),
-//   2. an unlocked window installs rects for the text (plus hint/close pill),
+//   2. an unlocked window installs rects for the whole stage (plus hint/close
+//      pill) and can start a drag from empty stage space, not just the text,
 //   3. pointer moves that keep the hint hidden do not spam IPC,
 //   4. the hint region is refreshed after its entrance transition.
 //
@@ -55,16 +56,33 @@ const IN_PAGE_SCRIPT = `(async () => {
   check(lockedShapeCalls.every((args) => Array.isArray(args[0]) && args[0].length === 0), 'locked pushes must only send an empty shape');
   check(lockedShapeCalls.length <= 1, 'the shape clear must be sent once, got ' + lockedShapeCalls.length);
 
-  // 2. Unlocked: rects come back for the text line.
+  // 2. Unlocked: the stage rect comes back and covers the whole grab area.
   reset();
   window.applyState({ clickThrough: false });
   await wait(60);
   const unlocked = window.__calls.shape[window.__calls.shape.length - 1];
-  check(!!unlocked && Array.isArray(unlocked[0]) && unlocked[0].length >= 1, 'unlocked window must install at least the text rect');
+  check(!!unlocked && Array.isArray(unlocked[0]) && unlocked[0].length >= 1, 'unlocked window must install at least the stage rect');
   if (unlocked && Array.isArray(unlocked[0]) && unlocked[0].length) {
     const rect = unlocked[0][0];
-    check(rect.width > 1 && rect.height > 1, 'text rect must have a positive size');
+    const stageRect = document.getElementById('stage').getBoundingClientRect();
+    check(rect.width > 1 && rect.height > 1, 'stage rect must have a positive size');
+    check(rect.width >= stageRect.width, 'stage rect must cover the whole stage, got ' + rect.width + ' < ' + stageRect.width);
   }
+
+  // 2b. Unlocked: dragging from empty stage space (away from the text) must
+  //     start a drag and emit a move. The hit area used to be text-only, which
+  //     made the unlocked overlay feel impossible to drag.
+  reset();
+  const stageEl = document.getElementById('stage');
+  const stageArea = stageEl.getBoundingClientRect();
+  const px = Math.round(stageArea.left + 12);
+  const py = Math.round(stageArea.top + 12);
+  stageEl.dispatchEvent(new PointerEvent('pointerdown', { clientX: px, clientY: py, button: 0, buttons: 1, pointerId: 1, screenX: px + 100, screenY: py + 100, bubbles: true }));
+  stageEl.dispatchEvent(new PointerEvent('pointermove', { clientX: px + 20, clientY: py + 10, button: 0, buttons: 1, pointerId: 1, screenX: px + 130, screenY: py + 110, bubbles: true }));
+  stageEl.dispatchEvent(new PointerEvent('pointerup', { clientX: px + 20, clientY: py + 10, button: 0, buttons: 0, pointerId: 1, screenX: px + 130, screenY: py + 110, bubbles: true }));
+  await wait(20);
+  check(window.__calls.drag.some((args) => args[0] === true), 'dragging from empty stage space must start a drag');
+  check(window.__calls.move.length >= 1, 'dragging from empty stage space must move the window, got ' + window.__calls.move.length);
 
   // 3. Pointer moves with a hidden hint must not reach IPC at all.
   window.hideInteractionHint();
@@ -132,7 +150,7 @@ async function main() {
     app.exit(1);
     return;
   }
-  console.log('[OK] desktop lyrics hit region: locked windows stay unshaped, unlocked windows publish text/hint rects, pointer moves stay silent.');
+  console.log('[OK] desktop lyrics hit region: locked windows stay unshaped, unlocked windows publish the stage/hint rects and drag from anywhere in the stage, pointer moves stay silent.');
   app.exit(0);
 }
 

@@ -18,7 +18,7 @@
 | `npm test` | 运行 `tests/*.test.js` 全部单元/静态回归测试 |
 | `npm run check` | 快速静态自检（不启动 Electron，约 10 秒） |
 | `npm run check:full` | 完整自检：静态检查 + 离屏 Electron 渲染冒烟 + 真实主进程启动恢复检查（约 1 分钟） |
-| `npm run check:lyrics-hit` | 桌面歌词命中区实测：真实 Electron 窗口里验证锁定态不下发 shape、解锁态下发文字/提示矩形、鼠标移动不刷 IPC |
+| `npm run check:lyrics-hit` | 桌面歌词命中区实测：真实 Electron 窗口里验证锁定态不下发 shape、解锁态下发整个舞台/提示矩形并能从空白处开始拖动、鼠标移动不刷 IPC |
 | `npm run build:win` | 生成 NSIS 安装包到 `dist/` |
 | `npm run build:win:dir` | 只生成免安装目录 `dist/win-unpacked/` |
 
@@ -53,7 +53,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
 - **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。
-- **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，且关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
+- **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，并覆盖整个歌词舞台（解锁后从任意位置都能拖动，避免"只有文字附近能拖"看起来像拖不动）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
 - **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
 - **完整桌面模式的退出入口**：Esc 由主进程负责——桌面模式激活时注册全局 `Escape`，并用焦点窗口的 `before-input-event` 兜底；退出后必须注销，否则会一直抢占系统的 Esc。桌面控制器里另有可见的"退出桌面模式"按钮，与热键、fx 面板共用 `setWallpaperModeFromUi(false)`；渲染层不要再重复接管 Esc。
 - **系统媒体会话（SMTC）**：媒体浮层和硬件媒体键走 Windows 的 System Media Transport Controls。渲染层 `05-playback/19-media-session.js` 通过 `navigator.mediaSession` 发布元数据与播放状态，并注册 play/pause/next/prev/stop/seek；主进程必须保留 `MediaSessionService` 与 `HardwareMediaKeyHandling` 两个 Chromium 特性，否则页面有 `mediaSession` 但 Windows 不会登记会话。渲染层报告可用后，主进程会注销 `globalShortcut` 的三个媒体键（在此之前它们会从所有播放器手里抢键）；只有在渲染层报告不可用时才继续用全局快捷键兜底。
