@@ -2092,8 +2092,7 @@ async function trimAppMemoryNow(reason) {
     appMemoryTrimInFlight = false;
     // While the player stays in the background, keep re-trimming: Chromium
     // re-touches pages after a trim, and a one-shot trim otherwise drifts back
-    // up within half a minute. 30s keeps the reported footprint near the floor
-    // without a noticeable cost.
+    // up within half a minute. 5s keeps the reported footprint near the floor.
     if (backgroundTrimKeepaliveTimer) {
       clearTimeout(backgroundTrimKeepaliveTimer);
       backgroundTrimKeepaliveTimer = null;
@@ -2104,7 +2103,7 @@ async function trimAppMemoryNow(reason) {
         if (!mainWindow || mainWindow.isDestroyed()) return;
         if (!mainWindow.isMinimized() && mainWindow.isVisible()) return;
         trimAppMemoryNow('background-keepalive').catch(() => {});
-      }, 10000);
+      }, 5000);
     }
   }
 }

@@ -71,7 +71,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **桌面歌词窗口可能"建了但没显示"**：透明无边框窗口在启动阶段不保证触发 `ready-to-show`，因此可见性不能只押在它上面。主进程在 `did-finish-load`、每次状态推送和 2.5s 看门狗里都会检查并补 `showInactive()`；渲染层启动 1.6s 后也会再同步一次。看到 `[DesktopLyrics] window was still hidden at …` 属于正常自愈日志。
 - **桌面歌词位置记忆**：用户拖动后的窗口位置存在用户目录 `desktop-lyrics-bounds.json`。只由真实拖动路径（`minetune-desktop-lyrics-move-by`）写入；启动定位和滑杆定位都是程序性移动，不能当作偏好保存（Windows 上无边框窗口的 `move` 事件对程序性定位也会触发，不能拿它当用户拖动依据）。每次创建时校验位置仍落在已连接显示器内；改动"桌面歌词高度"滑杆会清除这份记忆，让滑杆重新接管。
 - **桌面歌词高度滑杆的两端**：歌词窗口比文字高（上方要留提示药丸和入场动画的空间），文字在窗口内垂直居中。如果要求窗口整体留在屏幕内，"高度"滑杆在顶端/底端就会有一段拖了没反应的死区。因此 `constrainDesktopLyricsBounds()` 对桌面歌词开放 `verticalSlack`（允许窗口上下各探出半个窗口高），让文字中心真正能到达 0.08～0.92 的屏幕高度；拖动保存的位置同样按这个规则校验。
-- **后台内存压缩跳过正在显示的部分**：自动压缩（后台每 10 秒的 keepalive、进入后台时的自动触发）会跳过当前可见窗口的渲染进程（桌面歌词、壁纸等）和音频服务，避免它们被清出工作集后又立刻重载；GPU 进程、主进程、最小化的主窗口渲染进程以及网络/视频采集等其余 Utility 服务仍参与自动压缩，以控制总内存。手动"压缩内存"仍然处理全部进程。
+- **后台内存压缩跳过正在显示的部分**：自动压缩（后台每 5 秒的 keepalive、进入后台时的自动触发）会跳过当前可见窗口的渲染进程（桌面歌词、壁纸等）和音频服务，避免它们被清出工作集后又立刻重载；GPU 进程、主进程、最小化的主窗口渲染进程以及网络/视频采集等其余 Utility 服务仍参与自动压缩，以控制总内存。手动"压缩内存"仍然处理全部进程。
 - **QA 实例必须独占 Chromium sessionData**：两个 Electron 实例共用同一个 `sessionData`（默认 `D:\MineTuneCache\chromium\MineTune`）时 profile 会被锁住，浏览器级服务（媒体会话/SMTC）会静默失效，表现为"页内一切正常但 Windows 看不到会话"。用 `MINETUNE_STARTUP_QA_USER_DATA` + `MINETUNE_STARTUP_QA_VISIBLE` + `MINETUNE_STARTUP_QA_CACHE_ROOT` 起独立实例再验证。
 - **卸载删不掉文件时保留重试入口**：`RMDir /r` 遇到被占用或被安全软件拦截的文件会静默失败。卸载器现在会先备份 `Uninstall MineTune.exe` 与 `.minetune-install-root`，删除失败时把它们放回、提示原因并**不删除卸载注册项**，避免出现"应用和功能里没有了、文件还在"；关闭占用后重试即可。卸载会**始终清理缓存**（`D:\MineTuneCache`、`%APPDATA%\MineTune\cache`、`%LOCALAPPDATA%\MineTune`），`%APPDATA%\MineTune` 里的个人配置与登录状态保留。
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。

@@ -1054,6 +1054,9 @@ function checkBackgroundTrimScopeGuard() {
     || !/manualTrim \? collectAppTrimPids\(\) : collectBackgroundTrimPids\(\)/.test(mainText)) {
     fail('explicit manual trims must still collect every app process');
   }
+  if (!/backgroundTrimKeepaliveTimer = setTimeout\([\s\S]{0,400}?\}, 5000\);/.test(mainText)) {
+    fail('background trim keepalive must run every 5 seconds');
+  }
   console.log('[OK] Automatic background trims leave visible windows and the audio service alone; hidden renderers, the GPU, the core and other utilities are still trimmed, and manual trims clean everything.');
 }
 
