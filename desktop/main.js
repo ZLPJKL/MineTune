@@ -2044,7 +2044,7 @@ function collectBackgroundTrimPids() {
       const type = String(row.type || '').toLowerCase();
       const pid = Math.round(Number(row.pid));
       // The audio service is in use for as long as music plays; emptying it
-      // every 10s just makes it fault its buffers straight back in. Other
+      // every 5s just makes it fault its buffers straight back in. Other
       // utilities (network/video capture) stay in the periodic trim set.
       const serviceName = String(row.serviceName || row.name || '').toLowerCase();
       if (type === 'utility' && serviceName.indexOf('audio') !== -1) excluded.add(pid);
@@ -2070,10 +2070,13 @@ async function trimAppMemoryNow(reason) {
     return { ok: false, skipped: true, reason: 'foreground-visible' };
   }
   const manualTrim = trimReason === 'manual' || trimReason === 'manual-force';
-  // Automatic trims only touch unused parts: hidden window renderers and the
-  // core. Visible windows, the GPU compositor and always-running utility
-  // services are left alone so they are not evicted and reloaded every 10s.
-  // Explicit manual trims still include everything.
+  if (!manualTrim && (memoryAutoState.appTrimEnabled === false || memoryAutoState.backgroundTrimEnabled === false)) {
+    return { ok: false, skipped: true, reason: 'disabled' };
+  }
+  // Automatic trims skip visible windows and the audio service. Hidden window
+  // renderers, the GPU compositor, the core and the other utility services are
+  // still trimmed every 5s to keep the total footprint bounded. Explicit
+  // manual trims include everything.
   const trimPids = manualTrim ? collectAppTrimPids() : collectBackgroundTrimPids();
   if (!trimPids.length) {
     return { ok: false, skipped: true, reason: 'nothing-idle' };
