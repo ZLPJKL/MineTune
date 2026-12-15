@@ -65,7 +65,9 @@
 !ifndef BUILD_UNINSTALLER
   Var MineTuneExplicitInstallDir
   Var MineTuneUserPickedDir
+  !ifdef allowToChangeInstallationDirectory
   Var MineTuneDirCheckOnly
+  !endif
   Var MineTuneDirCheckResult
   Var MineTuneOldInstallUnsafe
   Var MineTuneQuarantinePath
@@ -792,10 +794,12 @@ Function MineTuneValidateInstallDir
   ${If} $0 < $2
   ${OrIf} $1 != "\${MINETUNE_INSTALL_DIR_NAME}"
   ${AndIf} $1 != "\${MINETUNE_INSTALL_DIR_NAME_LOWER}"
-    ${If} $MineTuneDirCheckOnly == "1"
-      StrCpy $MineTuneDirCheckResult "1"
-      Return
-    ${EndIf}
+    !ifdef allowToChangeInstallationDirectory
+      ${If} $MineTuneDirCheckOnly == "1"
+        StrCpy $MineTuneDirCheckResult "1"
+        Return
+      ${EndIf}
+    !endif
     ${If} ${Silent}
       SetErrorLevel 2
       Quit
@@ -824,10 +828,12 @@ Function MineTuneValidateInstallDir
     Goto valid
   ${EndIf}
 
-  ${If} $MineTuneDirCheckOnly == "1"
-    StrCpy $MineTuneDirCheckResult "2"
-    Return
-  ${EndIf}
+  !ifdef allowToChangeInstallationDirectory
+    ${If} $MineTuneDirCheckOnly == "1"
+      StrCpy $MineTuneDirCheckResult "2"
+      Return
+    ${EndIf}
+  !endif
   ${If} ${Silent}
     SetErrorLevel 2
     Quit
