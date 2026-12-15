@@ -6,6 +6,8 @@ const http = require('node:http');
 const { fetch: undiciFetch } = require('undici');
 const {
   isBlockedAddress,
+  isFakeProxyIpv4,
+  isProviderMediaCdnHostname,
   validateOutboundUrl,
   createPinnedDispatcher,
   safeFetch,
@@ -71,6 +73,87 @@ test('DNS answers are checked for every resolved address', async () => {
   await rejectsWithCode(
     validateOutboundUrl('https://media.example/audio', { lookup: async () => [] }),
     'OUTBOUND_URL_HOST_UNRESOLVED',
+  );
+});
+
+test('official provider CDN hosts may use TUN fake-IP answers while other hosts stay blocked', async () => {
+  assert.equal(isBlockedAddress('198.18.0.219'), true, 'the generic blocklist must still include the fake-IP range');
+  assert.equal(isFakeProxyIpv4('198.18.0.219'), true);
+  assert.equal(isFakeProxyIpv4('198.19.255.254'), true);
+  assert.equal(isFakeProxyIpv4('198.20.0.1'), false);
+  assert.equal(isFakeProxyIpv4('198.17.255.254'), false);
+  assert.equal(isFakeProxyIpv4('127.0.0.1'), false);
+  assert.equal(isProviderMediaCdnHostname('m7.music.126.net'), true);
+  assert.equal(isProviderMediaCdnHostname('ws.stream.qqmusic.qq.com'), true);
+  assert.equal(isProviderMediaCdnHostname('v26-web.douyinvod.com'), true);
+  assert.equal(isProviderMediaCdnHostname('p3.douyinpic.com'), true);
+  assert.equal(isProviderMediaCdnHostname('fs.w.kugou.com'), true);
+  assert.equal(isProviderMediaCdnHostname('audio-cf.spotifycdn.com'), true);
+  assert.equal(isProviderMediaCdnHostname('music.126.net.evil.example'), false);
+  assert.equal(isProviderMediaCdnHostname('notmusic.126.net'), false);
+
+  const fakeLookup = async () => [{ address: '198.18.0.219', family: 4 }];
+  for (const url of [
+    'https://m7.music.126.net/media.mp3',
+    'https://ws.stream.qqmusic.qq.com/media.flac',
+    'https://v26-web.douyinvod.com/media.m4a',
+    'https://p3.douyinpic.com/media.jpg',
+    'https://fs.w.kugou.com/media.mp3',
+    'https://audio-cf.spotifycdn.com/media.mp3',
+  ]) {
+    assert.equal((await validateOutboundUrl(url, { lookup: fakeLookup })).hostname, new URL(url).hostname);
+  }
+  await rejectsWithCode(
+    validateOutboundUrl('https://media.example/audio.mp3', { lookup: fakeLookup }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+  );
+  await rejectsWithCode(
+    validateOutboundUrl('https://m7.music.126.net.evil.example/audio.mp3', { lookup: fakeLookup }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+  );
+  await rejectsWithCode(
+    validateOutboundUrl('https://notmusic.126.net/audio.mp3', { lookup: fakeLookup }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+  );
+  await rejectsWithCode(
+    validateOutboundUrl('https://198.18.0.219/audio.mp3'),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+    'an IP literal in the fake-IP range must never count as an allowed CDN host',
+  );
+  await rejectsWithCode(
+    validateOutboundUrl('https://m7.music.126.net/audio.mp3', {
+      lookup: async () => [{ address: '198.18.0.219', family: 4 }, { address: '10.0.0.7', family: 4 }],
+    }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+  );
+  await rejectsWithCode(
+    validateOutboundUrl('https://m7.music.126.net/audio.mp3', {
+      lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+    }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
+  );
+});
+
+test('safeFetch accepts fake-IP answers only for an official provider media CDN hostname', async () => {
+  let requested = '';
+  const fakeLookup = async () => [{ address: '198.18.0.219', family: 4 }];
+  const response = await safeFetch('https://m7.music.126.net/track.mp3', {}, {
+    lookup: fakeLookup,
+    testFetchImpl: async (url) => {
+      requested = url;
+      return new Response('probe', { status: 206 });
+    },
+    allowUnpinnedFetch: true,
+  });
+  assert.equal(response.status, 206);
+  assert.equal(requested, 'https://m7.music.126.net/track.mp3');
+  await rejectsWithCode(
+    safeFetch('https://media.example/track.mp3', {}, {
+      lookup: fakeLookup,
+      testFetchImpl: async () => new Response('unexpected', { status: 200 }),
+      allowUnpinnedFetch: true,
+    }),
+    'OUTBOUND_URL_TARGET_PRIVATE',
   );
 });
 

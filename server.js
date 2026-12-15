@@ -1454,6 +1454,11 @@ function classifyNeteasePlaybackRestriction(lastData, loginInfo) {
   }
   return playbackRestriction('netease', 'url_unavailable', '网易云没有返回可播放地址，可能是版权、会员或地区限制', loggedIn ? 'switch_source' : 'login', { code, fee });
 }
+function probeFailuresOnlyNetwork(probeFailures) {
+  return Array.isArray(probeFailures)
+    && probeFailures.length > 0
+    && probeFailures.every((failure) => /:(?:network|timeout)$/i.test(String(failure || '')));
+}
 function classifyQQPlaybackRestriction(info, session) {
   const hasSession = typeof session === 'object' ? !!session.hasSession : !!session;
   const hasPlaybackKey = typeof session === 'object' ? !!session.hasPlaybackKey : hasSession;
@@ -4036,10 +4041,12 @@ async function handleQQSongUrl(mid, mediaMid, qualityPreference, playbackHints) 
       requestedQuality,
     };
   }
-  const restriction = classifyQQPlaybackRestriction(info, {
-    hasSession: !!(uin && musicKey),
-    hasPlaybackKey: !!(uin && playbackKey),
-  });
+  const restriction = probeFailuresOnlyNetwork(probeFailures)
+    ? playbackRestriction('qq', 'network_unavailable', 'QQ 音乐已返回音频地址，但下载探测失败，可能是网络或代理限制，请检查网络后重试。', 'retry', {})
+    : classifyQQPlaybackRestriction(info, {
+      hasSession: !!(uin && musicKey),
+      hasPlaybackKey: !!(uin && playbackKey),
+    });
   return {
     provider: 'qq',
     url: '',
@@ -4466,7 +4473,9 @@ async function resolveNeteaseDirectSongUrl(id, loginInfo, qualityPreference) {
     }
   }
   if (trialFallback) return trialFallback;
-  const restriction = classifyNeteasePlaybackRestriction(lastData, loginInfo);
+  const restriction = probeFailuresOnlyNetwork(probeFailures)
+    ? playbackRestriction('netease', 'network_unavailable', '网易云已返回音频地址，但下载探测失败，可能是网络或代理限制，请检查网络后重试。', 'retry', { code: lastData && lastData.code, fee: lastData && lastData.fee })
+    : classifyNeteasePlaybackRestriction(lastData, loginInfo);
   return {
     provider: 'netease',
     source: 'netease',

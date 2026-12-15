@@ -130,6 +130,15 @@ function playbackRestrictionNotice(song, data) {
       toast: '当前平台未登录'
     };
   }
+  if (category === 'network_unavailable') {
+    return {
+      category: category,
+      title: '音频连接失败',
+      body: message || (provider + ' 已获取音频地址，但连接音频服务器失败，可能是网络或代理限制，请检查网络后重试。'),
+      action: 'retry',
+      toast: '音频连接失败'
+    };
+  }
   if (category === 'provider_limited') {
     return {
       category: category,

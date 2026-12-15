@@ -39,6 +39,54 @@ const blocked = new net.BlockList();
   ['ff00::', 8],
 ].forEach(([address, prefix]) => blocked.addSubnet(address, prefix, 'ipv6'));
 
+// TUN proxy clients in fake-IP mode resolve every public hostname to the
+// RFC 2544 benchmark range. Only official provider media CDN hostnames may
+// opt into that range; arbitrary hosts, loopback and all other private ranges
+// stay blocked.
+const PROVIDER_MEDIA_CDN_SUFFIXES = [
+  // NetEase Cloud Music audio and cover CDN.
+  'music.126.net',
+  // QQ Music audio, cover and image CDN.
+  'qqmusic.qq.com',
+  'qqmusic.tc.qq.com',
+  'y.qq.com',
+  'y.gtimg.cn',
+  'qpic.cn',
+  // Qishui Music / Douyin / ByteDance media and static CDN.
+  'qishui.com',
+  'cdn-qishui.com',
+  'douyinvod.com',
+  'douyinpic.com',
+  'douyin.com',
+  'ixigua.com',
+  'douyinstatic.com',
+  'byteimg.com',
+  'bytecdn.cn',
+  'bytecdntp.com',
+  'bytednsdoc.com',
+  'bytetos.com',
+  'bytedance.com',
+  'byted.org',
+  'bytegoofy.com',
+  'byteacctimg.com',
+  'ibytedtos.com',
+  'pstatp.com',
+  'iesdouyin.com',
+  'snssdk.com',
+  'amemv.com',
+  'volccdn.com',
+  'zjcdn.com',
+  'ttwstatic.com',
+  'zijieapi.com',
+  'yhgfb-cn-static.com',
+  // Other supported music providers.
+  'kugou.com',
+  'spotify.com',
+  'spotifycdn.com',
+  'scdn.co',
+  'audio-ak-spotify-com.akamaized.net',
+];
+
 function outboundError(code, message) {
   const error = new Error(message || code);
   error.code = code;
@@ -54,6 +102,21 @@ function isBlockedAddress(address) {
   if (family === 4) return blocked.check(String(address), 'ipv4');
   if (family === 6) return blocked.check(String(address), 'ipv6');
   return true;
+}
+
+function isFakeProxyIpv4(address) {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(address || ''));
+  if (!match) return false;
+  const octets = match.slice(1).map((part) => Number(part));
+  return octets.every((part) => part >= 0 && part <= 255)
+    && octets[0] === 198
+    && (octets[1] === 18 || octets[1] === 19);
+}
+
+function isProviderMediaCdnHostname(hostname) {
+  const host = stripHostname(hostname);
+  if (!host) return false;
+  return PROVIDER_MEDIA_CDN_SUFFIXES.some((suffix) => host === suffix || host.endsWith('.' + suffix));
 }
 
 async function lookupAddresses(hostname, lookupImpl) {
@@ -93,8 +156,9 @@ async function resolveValidatedOutboundUrl(value, options = {}) {
     throw outboundError('OUTBOUND_URL_HOST_UNRESOLVED');
   }
   if (!addresses.length) throw outboundError('OUTBOUND_URL_HOST_UNRESOLVED');
+  const providerMediaHost = isProviderMediaCdnHostname(hostname);
   for (const address of addresses) {
-    if (isBlockedAddress(address)) {
+    if (isBlockedAddress(address) && !(providerMediaHost && isFakeProxyIpv4(address))) {
       throw outboundError('OUTBOUND_URL_TARGET_PRIVATE');
     }
   }
@@ -214,6 +278,8 @@ async function safeFetch(input, init = {}, options = {}) {
 
 module.exports = {
   isBlockedAddress,
+  isFakeProxyIpv4,
+  isProviderMediaCdnHostname,
   validateOutboundUrl,
   createPinnedDispatcher,
   safeFetch,
