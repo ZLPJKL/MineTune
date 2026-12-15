@@ -55,6 +55,8 @@ jobs:
         run: npm run test:e2e
 
       - name: Full Electron-aware checks
+        env:
+          MINETUNE_SKIP_GPU_QA: '1'
         run: npm run check:full
 
       - name: Build Windows installer

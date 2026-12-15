@@ -5027,6 +5027,10 @@ app.whenReady().then(async () => {
 
 function runElectronRuntimeCheck() {
   logStep('Electron runtime smoke check');
+  if (process.env.MINETUNE_SKIP_GPU_QA === '1') {
+    console.log('[SKIP] Electron runtime smoke check: GPU rendering QA is disabled for this run');
+    return;
+  }
   const electron = electronExecutable();
   if (!electron) fail('Electron executable not found. Run npm install first.');
 

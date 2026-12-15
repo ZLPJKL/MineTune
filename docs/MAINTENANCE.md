@@ -143,6 +143,6 @@ $env:ELECTRON_RUN_AS_NODE = $null
 ## CI 与发布自动化
 
 
-- `.github/workflows/release.yml`：推送 `v*` tag 时校验 tag 与 `package.json` 版本一致，在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`，然后构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。`check:lyrics-hit` 与安装生命周期 QA 仍在发版前本地执行。当 runner 无法创建 WebGL 上下文时，`check:full` 的 Electron runtime smoke check 会输出明确的 `[SKIP]` 而不是挂起；无 WebGL 启动降级由 `test:e2e` 覆盖。
+- `.github/workflows/release.yml`：推送 `v*` tag 时校验 tag 与 `package.json` 版本一致，在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`，然后构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。CI 通过 `MINETUNE_SKIP_GPU_QA=1` 跳过依赖 GPU 的 Electron runtime smoke check（该检查仍保留给本地发版前执行）；无 WebGL 启动降级由 `test:e2e` 覆盖，任何环境下 WebGL 上下文不可用时该检查也会明确 `[SKIP]` 而不是挂起。`check:lyrics-hit` 与安装生命周期 QA 仍在发版前本地执行。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
 - 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。设置 `MINETUNE_E2E_EXECUTABLE=dist\win-unpacked\MineTune.exe` 后，同一套断言会针对打包后的可执行文件再跑一遍，用于验证 asar 内的资源读取与模块加载。
