@@ -129,8 +129,14 @@ async function main() {
       assert.equal(hit, true, 'missing clickable element: ' + selector);
     };
     const pressH = async () => {
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72, nativeVirtualKeyCode: 72 });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'h', code: 'KeyH', windowsVirtualKeyCode: 72, nativeVirtualKeyCode: 72 });
+      // Hosted Windows runners do not guarantee an active desktop window, so
+      // dispatch on the page directly instead of depending on OS focus.
+      await evaluate(`(() => {
+        const target = document.body;
+        const init = { key: 'h', code: 'KeyH', keyCode: 72, which: 72, bubbles: true, cancelable: true };
+        target.dispatchEvent(new KeyboardEvent('keydown', init));
+        target.dispatchEvent(new KeyboardEvent('keyup', init));
+      })()`);
     };
 
     await send('Runtime.enable');
