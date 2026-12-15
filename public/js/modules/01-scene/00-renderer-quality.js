@@ -174,7 +174,50 @@ function getRenderLoadTier() {
   if (cssPixels >= 3200000 || renderPixels >= 3600000) return 1;
   return 0;
 }
-var renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
+function createFallbackRenderer() {
+  var canvas = document.createElement('canvas');
+  var pixelRatio = Math.max(1, Number(window.devicePixelRatio) || 1);
+  return {
+    __minetuneFallback: true,
+    domElement: canvas,
+    capabilities: {
+      isWebGL2: false,
+      maxTextureSize: 4096,
+      getMaxAnisotropy: function () { return 1; }
+    },
+    info: {
+      memory: { geometries: 0, textures: 0 },
+      render: { calls: 0, triangles: 0 }
+    },
+    renderLists: { dispose: function () { } },
+    setClearColor: function () { },
+    setPixelRatio: function (value) {
+      value = Number(value);
+      if (value > 0) pixelRatio = value;
+    },
+    getPixelRatio: function () { return pixelRatio; },
+    setSize: function (width, height, updateStyle) {
+      width = Math.max(0, Number(width) || 0);
+      height = Math.max(0, Number(height) || 0);
+      canvas.width = Math.max(1, Math.round(width * pixelRatio));
+      canvas.height = Math.max(1, Math.round(height * pixelRatio));
+      if (updateStyle !== false) {
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+      }
+    },
+    render: function () { },
+    compile: function () { },
+    initTexture: function () { }
+  };
+}
+var renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
+} catch (webglError) {
+  renderer = createFallbackRenderer();
+  console.warn('MineTune: WebGL unavailable, continuing without the 3D stage.', webglError);
+}
 renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(getRenderPixelRatio());
 renderer.setSize(innerWidth, innerHeight);
