@@ -256,6 +256,66 @@ FunctionEnd
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+; Preserve the Chromium profile (safeStorage oscrypt key + disclaimer localStorage) BEFORE
+; the old uninstaller cleanup deletes the selectable cache directory during an update.
+Function MineTunePreserveLegacyChromiumProfile
+  Delete "$TEMP\minetune-preserve-chromium-profile.ps1"
+  FileOpen $9 "$TEMP\minetune-preserve-chromium-profile.ps1" w
+  IfErrors preserveProfileDone
+  FileWrite $9 "$\r$\n"
+  FileWrite $9 "$$ErrorActionPreference = 'SilentlyContinue'$\r$\n"
+  FileWrite $9 "$$appName = '${MINETUNE_INSTALL_DIR_NAME}'$\r$\n"
+  FileWrite $9 "$$appData = Join-Path $$env:APPDATA $$appName$\r$\n"
+  FileWrite $9 "$$target = Join-Path $$appData 'chromium-profile'$\r$\n"
+  FileWrite $9 "if (Test-Path -LiteralPath (Join-Path $$target 'Local State')) { exit 0 }$\r$\n"
+  FileWrite $9 "$$roots = @()$\r$\n"
+  FileWrite $9 "try {$\r$\n"
+  FileWrite $9 "  $$settingsFile = Join-Path $$appData 'cache-settings.json'$\r$\n"
+  FileWrite $9 "  if (Test-Path -LiteralPath $$settingsFile) {$\r$\n"
+  FileWrite $9 "    $$settings = Get-Content -LiteralPath $$settingsFile -Raw -Encoding UTF8 | ConvertFrom-Json$\r$\n"
+  FileWrite $9 "    if ($$settings.rootPath) { $$roots += (Join-Path $$settings.rootPath 'chromium') }$\r$\n"
+  FileWrite $9 "  }$\r$\n"
+  FileWrite $9 "} catch { }$\r$\n"
+  FileWrite $9 "$$roots += (Join-Path $$appData 'cache-fallback\chromium')$\r$\n"
+  FileWrite $9 "$$roots += ('D:\' + $$appName + 'Cache\chromium')$\r$\n"
+  FileWrite $9 "foreach ($$root in $$roots) {$\r$\n"
+  FileWrite $9 "  $$profile = Join-Path $$root $$appName$\r$\n"
+  FileWrite $9 "  $$hasProfile = (Test-Path -LiteralPath (Join-Path $$profile 'Local State')) -or (Test-Path -LiteralPath (Join-Path $$profile 'Local Storage'))$\r$\n"
+  FileWrite $9 "  if (-not $$hasProfile) { continue }$\r$\n"
+  FileWrite $9 "  New-Item -ItemType Directory -Force -Path $$target | Out-Null$\r$\n"
+  FileWrite $9 "  foreach ($$entry in @('Local State','Local Storage','Network','Partitions','Preferences','IndexedDB','Session Storage','WebStorage','Shared Dictionary','DIPS','blob_storage')) {$\r$\n"
+  FileWrite $9 "    $$source = Join-Path $$profile $$entry$\r$\n"
+  FileWrite $9 "    if (-not (Test-Path -LiteralPath $$source)) { continue }$\r$\n"
+  FileWrite $9 "    $$destination = Join-Path $$target $$entry$\r$\n"
+  FileWrite $9 "    if (Test-Path -LiteralPath $$destination) { Remove-Item -LiteralPath $$destination -Recurse -Force }$\r$\n"
+  FileWrite $9 "    Copy-Item -LiteralPath $$source -Destination $$destination -Recurse -Force$\r$\n"
+  FileWrite $9 "  }$\r$\n"
+  FileWrite $9 "  break$\r$\n"
+  FileWrite $9 "}$\r$\n"
+  FileClose $9
+  nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\minetune-preserve-chromium-profile.ps1"`
+  Pop $0
+  Pop $1
+  Delete "$TEMP\minetune-preserve-chromium-profile.ps1"
+  preserveProfileDone:
+FunctionEnd
+!endif
+
+!ifndef BUILD_UNINSTALLER
+!include "getProcessInfo.nsh"
+Var pid
+!macro customCheckAppRunning
+  ; Run the default check first: it prompts for or terminates a still-running
+  ; old MineTune, so the Chromium profile files are no longer locked.
+  !insertmacro IS_POWERSHELL_AVAILABLE
+  !insertmacro _CHECK_APP_RUNNING
+  ; Must happen before uninstallOldVersion runs the old uninstaller, which
+  ; deletes the configurable cache directory (and previously our profile).
+  Call MineTunePreserveLegacyChromiumProfile
+!macroend
+!endif
+
+!ifndef BUILD_UNINSTALLER
 Function MineTuneGuiInit
   System::Call 'user32::SetWindowText(p $HWNDPARENT, t "安装 MineTune")'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 20, *i 0, i 4) i .r0'

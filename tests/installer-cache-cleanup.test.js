@@ -47,7 +47,8 @@ test('custom cache cleanup requires a per-directory marker before every recursiv
 test('the uninstaller probe handles UTF-8 settings and non-ASCII cache roots via UTF-16LE', {
   skip: process.platform !== 'win32',
 }, () => {
-  const line = installer.split(/\r?\n/).find(item => item.includes('nsExec::ExecToStack `powershell.exe'));
+  const cleanupStart = installer.indexOf('Function un.MineTuneRemoveCustomCache');
+  const line = installer.slice(cleanupStart).split(/\r?\n/).find(item => item.includes('nsExec::ExecToStack `powershell.exe'));
   assert.ok(line, 'custom cache cleanup command must exist');
   const start = line.indexOf('-Command "') + '-Command "'.length;
   const end = line.lastIndexOf('"`');

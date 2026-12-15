@@ -44,8 +44,8 @@ function applyMineTuneCacheSettings(snapshot) {
   setMineTuneCacheStorageText(
     'cache-storage-note',
     settings.restartRequired
-      ? '歌词缓存已切换；封面、网络、音频分片、节奏分析与 WE 静音场景将在重启后改用新目录。'
-      : '歌词缓存立即生效；封面、网络、音频分片、节奏分析与 WE 静音场景已使用此目录。'
+      ? '歌词缓存已切换；节奏分析与 WE 静音场景将在重启后改用新目录。Chromium 登录资料固定在安全目录，不随缓存目录移动。'
+      : '歌词缓存立即生效；节奏分析与 WE 静音场景已使用此目录。Chromium 登录资料固定在安全目录，不随缓存目录移动。'
   );
 }
 

@@ -122,6 +122,7 @@ const FULLSCREEN_VISIBILITY_CHECK_MS = 5000;
 const WINDOWS_WM_SYSCOMMAND = 0x0112;
 const WINDOWS_SC_MINIMIZE = 0xF020;
 const CACHE_SETTINGS_FILE = 'cache-settings.json';
+const CHROMIUM_PROFILE_DIR_NAME = 'chromium-profile';
 const DESKTOP_LYRICS_BOUNDS_FILE = 'desktop-lyrics-bounds.json';
 const LYRIC_CACHE_VERSION = 1;
 const LYRIC_CACHE_MAX_BYTES = 96 * 1024 * 1024;
@@ -310,11 +311,75 @@ function normalizeCacheSettings(value) {
   };
 }
 
-function chromiumSessionDataPath(settings) {
+function chromiumSessionDataPath() {
+  return path.join(STABLE_USER_DATA_PATH, CHROMIUM_PROFILE_DIR_NAME);
+}
+
+function legacyChromiumSessionDataPath(settings) {
   const chromiumRoot = settings && settings.chromiumPath
     ? settings.chromiumPath
     : normalizeCacheSettings(null).chromiumPath;
   return path.join(chromiumRoot, APP_NAME);
+}
+
+function legacyChromiumProfileExists(profilePath) {
+  try {
+    return fs.existsSync(path.join(profilePath, 'Local State'))
+      || fs.existsSync(path.join(profilePath, 'Local Storage'));
+  } catch (_) {
+    return false;
+  }
+}
+
+function copyLegacyChromiumProfileMissing(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+    if (fs.existsSync(to)) continue;
+    if (entry.isDirectory()) copyLegacyChromiumProfileMissing(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
+  }
+}
+
+// Electron's safeStorage key (Chromium's "Local State" oscrypt key) and the
+// disclaimer's localStorage both live in sessionData. Keep that profile in
+// stable userData: the installer may delete the configurable cache directory
+// on upgrade, which used to make every encrypted provider cookie unreadable
+// and made the disclaimer appear again after every update.
+function migrateLegacyChromiumSessionData() {
+  const target = chromiumSessionDataPath();
+  if (legacyChromiumProfileExists(target)) return false;
+  const candidates = [];
+  const addCandidate = (value) => {
+    if (!value) return;
+    const resolved = path.resolve(value);
+    if (resolved !== path.resolve(target) && !candidates.includes(resolved)) candidates.push(resolved);
+  };
+  try { addCandidate(legacyChromiumSessionDataPath(cacheSettings)); } catch (_) {}
+  try { addCandidate(legacyChromiumSessionDataPath(INITIAL_CACHE_SETTINGS)); } catch (_) {}
+  addCandidate(path.join(STABLE_USER_DATA_PATH, 'cache-fallback', 'chromium', APP_NAME));
+  for (const source of candidates) {
+    if (!legacyChromiumProfileExists(source)) continue;
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      if (!fs.existsSync(target)) {
+        try {
+          fs.renameSync(source, target);
+          console.log('[ChromiumProfile] moved legacy sessionData into stable userData');
+          return true;
+        } catch (error) {
+          if (error && error.code !== 'EXDEV' && error.code !== 'EPERM' && error.code !== 'ENOTEMPTY') throw error;
+        }
+      }
+      copyLegacyChromiumProfileMissing(source, target);
+      console.log('[ChromiumProfile] copied legacy sessionData into stable userData');
+      return true;
+    } catch (error) {
+      console.warn('[ChromiumProfile] legacy sessionData migration skipped:', error && error.message || error);
+    }
+  }
+  return false;
 }
 
 function readCacheSettings() {
@@ -384,7 +449,6 @@ function ensureCacheDirectories(settings) {
     const rootOwned = prepareCacheRoot(normalized.rootPath);
     ensureCacheDir(normalized.lyricsPath, rootOwned);
     ensureCacheDir(normalized.chromiumPath, rootOwned);
-    fs.mkdirSync(chromiumSessionDataPath(normalized), { recursive: true });
     ensureCacheDir(normalized.beatmapsPath, rootOwned);
     ensureCacheDir(normalized.nativePath, rootOwned);
     return normalized;
@@ -397,7 +461,6 @@ function ensureCacheDirectories(settings) {
     const rootOwned = prepareCacheRoot(fallback.rootPath);
     ensureCacheDir(fallback.lyricsPath, rootOwned);
     ensureCacheDir(fallback.chromiumPath, rootOwned);
-    fs.mkdirSync(chromiumSessionDataPath(fallback), { recursive: true });
     ensureCacheDir(fallback.beatmapsPath, rootOwned);
     ensureCacheDir(fallback.nativePath, rootOwned);
     return fallback;
@@ -431,7 +494,7 @@ async function directoryUsageBytes(directory) {
 async function cacheSettingsSnapshot() {
   const settings = normalizeCacheSettings(cacheSettings);
   const currentChromiumPath = app.getPath('sessionData');
-  const desiredChromiumPath = chromiumSessionDataPath(settings);
+  const desiredChromiumPath = chromiumSessionDataPath();
   const activeBeatmapsPath = process.env.MINETUNE_BEAT_CACHE_DIR || settings.beatmapsPath;
   const activeNativePath = NATIVE_HELPER_TEMP_PATH;
   const wallpaperEnginePath = path.join(settings.nativePath, 'wallpaper-engine-muted-package-cache');
@@ -507,10 +570,12 @@ async function pruneLyricCache() {
 
 let cacheSettings = INITIAL_CACHE_SETTINGS;
 try {
-  // `sessionData` owns Chromium cookies/storage/cache. `userData` stays on the
-  // stable roaming path so changing the cache directory never logs accounts out.
+  migrateLegacyChromiumSessionData();
+  fs.mkdirSync(chromiumSessionDataPath(), { recursive: true });
+  // Keep the Chromium profile (safeStorage key, localStorage, session cookies)
+  // in stable userData. Only regenerable caches use the selectable cache root.
   app.setPath('cache', cacheSettings.chromiumPath);
-  app.setPath('sessionData', chromiumSessionDataPath(cacheSettings));
+  app.setPath('sessionData', chromiumSessionDataPath());
   app.setPath('userData', STABLE_USER_DATA_PATH);
 } catch (error) {
   console.warn('[CacheSettings] Chromium cache path fallback:', error.message);
@@ -5290,7 +5355,7 @@ function migrateMisplacedAppOwnedFiles() {
     sources.push(resolved);
   };
   try { addSource(app.getPath('sessionData')); } catch (_) {}
-  addSource(chromiumSessionDataPath(cacheSettings));
+  try { addSource(legacyChromiumSessionDataPath(cacheSettings)); } catch (_) {}
 
   fs.mkdirSync(STABLE_USER_DATA_PATH, { recursive: true });
   APP_OWNED_MIGRATION_FILES.forEach((name) => {
@@ -5341,7 +5406,8 @@ function removeQishuiUserDataFiles() {
   const roots = [
     STABLE_USER_DATA_PATH,
     path.join(__dirname, '..'),
-    (() => { try { return chromiumSessionDataPath(cacheSettings); } catch (_) { return ''; } })(),
+    (() => { try { return chromiumSessionDataPath(); } catch (_) { return ''; } })(),
+    (() => { try { return legacyChromiumSessionDataPath(cacheSettings); } catch (_) { return ''; } })(),
   ].filter(Boolean);
   for (const root of Array.from(new Set(roots.map((item) => path.resolve(item))))) {
     let names = [];

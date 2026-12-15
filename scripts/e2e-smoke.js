@@ -83,6 +83,16 @@ async function main() {
       const list = await response.json();
       return list.find((item) => item.type === 'page' && /^http:\/\/127\.0\.0\.1:/.test(item.url)) || null;
     }, 25000, 'main page target');
+    await waitFor(
+      () => fs.existsSync(path.join(QA_DIR, 'chromium-profile', 'Local State')),
+      15000,
+      'stable Chromium profile'
+    );
+    assert.equal(
+      fs.existsSync(path.join(QA_DIR, 'cache', 'chromium', 'MineTune', 'Local State')),
+      false,
+      'Chromium sessionData must not stay in the cache directory'
+    );
 
     ws = new WebSocket(target.webSocketDebuggerUrl);
     let seq = 0;
