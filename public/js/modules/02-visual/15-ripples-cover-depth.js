@@ -190,9 +190,12 @@ async function ensureAIDepthPipeline() {
   aiDepthBusy = true;
   try {
     showAIDepthChip('加载 AI 深度模型 (首次需下载 50MB)…');
-    var mod = await import('https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2');
+    var mod = await import(new URL('vendor/transformers/transformers.js', document.baseURI).href);
     mod.env.allowLocalModels = false;
-    if (mod.env.backends && mod.env.backends.onnx && mod.env.backends.onnx.wasm) mod.env.backends.onnx.wasm.numThreads = 1;
+    if (mod.env.backends && mod.env.backends.onnx && mod.env.backends.onnx.wasm) {
+      mod.env.backends.onnx.wasm.numThreads = 1;
+      mod.env.backends.onnx.wasm.wasmPaths = new URL('vendor/transformers/', document.baseURI).href;
+    }
     aiDepthPipeline = await mod.pipeline('depth-estimation', 'Xenova/depth-anything-small-hf');
     aiDepthReady = true;
     return aiDepthPipeline;

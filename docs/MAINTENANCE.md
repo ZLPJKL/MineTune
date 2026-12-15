@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.11**（Tag `v1.3.11`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.11 Release 资产：`MineTune-1.3.11-Setup.exe`、`MineTune-1.3.11-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.12**（Tag `v1.3.12`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.12 Release 资产：`MineTune-1.3.12-Setup.exe`、`MineTune-1.3.12-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -66,7 +66,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版只查询本仓库 Release，更新按钮只跳转浏览器。
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
-- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。为可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）功能，`script-src` 额外允许锁定版本的 jsDelivr 并允许 `'wasm-unsafe-eval'`；不要进一步扩大到任意来源或 `'unsafe-eval'`。
+- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）运行文件固定版本放在 `public/vendor/mediapipe/` 与 `public/vendor/transformers/`，由同源静态资源提供；`script-src` 只需 `'self'`、`'unsafe-inline'` 与 `'wasm-unsafe-eval'`，不要再向第三方 CDN 放开脚本来源或加入 `'unsafe-eval'`。
 - **出站抓取在校验后锁定 IP**：`security/network-guard.js` 先校验协议、重定向、端口和所有 DNS 解析地址，再把已校验地址交给 `undici.Agent` 的 `connect.lookup`，后续 TCP 连接不会重新解析域名，避免 DNS 重绑定 TOCTOU。`undici` 是运行时依赖，缺失时外发请求会直接失败（`OUTBOUND_DNS_PINNING_UNAVAILABLE`），不会退回裸 `fetch`；测试只能通过 `testFetchImpl` + `allowUnpinnedFetch` 显式绕过。`/api/cover`、`/api/audio`、DJ 分析和播放 URL 探针都必须走这层校验；打包时不要移除 `undici`。
 - **写接口使用 POST 与来源校验**：`/api/logout`、`/api/qq/logout`、`/api/qishui/logout`、`/api/login/cookie`、`/api/qq/login/cookie`、收藏/喜欢、创建歌单、加歌、评论点赞等写接口只接受 POST（其他方法返回 405）。所有非 GET/HEAD/OPTIONS 的 `/api` 请求，如果没有 `X-MineTune-Token`/Bearer 令牌，就必须携带应用自己的 `Origin`；带 Cookie 但无 Origin 的写请求返回 403 `WRITE_ORIGIN_REQUIRED`。渲染层用同源 `fetch` 时会自动带 Origin，不要为了方便恢复 GET 写接口。
 - **请求与重媒体代理有硬上限**：请求体上限 8 MiB（413）；`/api/cover` 与 `/api/audio` 共享 4 个并发槽并允许排队 64 个，`/api/podcast/dj-beatmap` 并发 1、排队 4，超限返回 429 与 `Retry-After`；`/api/audio` 整条代理上限 1 GiB / 2 小时。等待中的客户端断开必须释放队列项；不要把限流放到鉴权之前。

@@ -43,7 +43,6 @@
     'js/modules/03-beat/03-local-beat-cache-modal.js',
     'js/modules/03-beat/04-beat-map-runtime.js',
     'js/modules/03-beat/05-cover-loading-crop.js',
-    'js/modules/03-beat/06-sonic-audio-monitor.js',
     'js/modules/04-shelf/00-layout-hover.js',
     'js/modules/04-shelf/01-manager-core.js',
     'js/modules/04-shelf/02-rebuild-panel-sync.js',
@@ -85,14 +84,12 @@
     'js/modules/07-fx/00-preset-archive-data.js',
     'js/modules/07-fx/01-lyric-color-controls.js',
     'js/modules/07-fx/02-accent-background-controls.js',
-    'js/modules/07-fx/03-wallpaper-engine-library.js',
     'js/modules/07-fx/03-cover-picker-fonts.js',
     'js/modules/07-fx/04-preset-grid-uniforms.js',
     'js/modules/07-fx/05-fx-panel-performance.js',
     'js/modules/07-fx/06-hotkeys.js',
     'js/modules/07-fx/07-bindings-shelf-immersive.js',
     'js/modules/07-fx/08-cache-storage-settings.js',
-    'js/modules/07-fx/09-console-workspace.js',
     'js/modules/08-account/00-update-preview.js',
     'js/modules/08-account/01-login-modal-utils.js',
     'js/modules/08-account/02-login-status.js',
@@ -109,6 +106,90 @@
     'js/modules/10-shell/06-startup-disclaimer.js',
     'js/modules/11-main-loop.js',
   ];
+
+  // Feature-specific modules stay out of the startup bundle and are loaded
+  // asynchronously when their UI is opened (and warmed up at idle after load).
+  const lazyModuleGroups = {
+    fxWorkspace: [
+      'js/modules/07-fx/09-console-workspace.js',
+      'js/modules/07-fx/03-wallpaper-engine-library.js',
+    ],
+    sonicMonitor: [
+      'js/modules/03-beat/06-sonic-audio-monitor.js',
+    ],
+  };
+  const lazyGroupPromises = Object.create(null);
+  const lazyScriptPromises = Object.create(null);
+  const lazyLoadedGroups = Object.create(null);
+
+  const loadLazyScript = function (modulePath) {
+    if (lazyScriptPromises[modulePath]) return lazyScriptPromises[modulePath];
+    lazyScriptPromises[modulePath] = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = modulePath;
+      script.async = false;
+      script.onload = function () { resolve(); };
+      script.onerror = function () {
+        delete lazyScriptPromises[modulePath];
+        if (script.parentNode) script.parentNode.removeChild(script);
+        reject(new Error('Failed to load lazy module: ' + modulePath));
+      };
+      (document.head || document.documentElement).appendChild(script);
+    });
+    return lazyScriptPromises[modulePath];
+  };
+
+  const loadLazyGroup = function (groupName) {
+    if (!Object.prototype.hasOwnProperty.call(lazyModuleGroups, groupName)) {
+      return Promise.reject(new Error('Unknown lazy module group: ' + groupName));
+    }
+    if (!lazyGroupPromises[groupName]) {
+      lazyGroupPromises[groupName] = lazyModuleGroups[groupName].reduce(function (chain, modulePath) {
+        return chain.then(function () { return loadLazyScript(modulePath); });
+      }, Promise.resolve()).then(function () {
+        lazyLoadedGroups[groupName] = true;
+        if (groupName === 'fxWorkspace') {
+          if (typeof organizeFxConsoleWorkspace === 'function') organizeFxConsoleWorkspace();
+          if (typeof initFxConsoleSearchAndHistory === 'function') initFxConsoleSearchAndHistory();
+        } else if (groupName === 'sonicMonitor') {
+          if (typeof bindSonicAudioMonitorControls === 'function') bindSonicAudioMonitorControls();
+        }
+      }).catch(function (error) {
+        delete lazyGroupPromises[groupName];
+        throw error;
+      });
+    }
+    return lazyGroupPromises[groupName];
+  };
+
+  window.MineTuneLazyModules = {
+    groups: Object.keys(lazyModuleGroups),
+    loadedGroups: lazyLoadedGroups,
+    loadGroup: loadLazyGroup,
+    load: function (groups) {
+      const list = Array.isArray(groups) ? groups : [groups];
+      return Promise.all(list.map(loadLazyGroup));
+    },
+  };
+
+  let lazyWarmupScheduled = false;
+  function scheduleLazyModuleWarmup() {
+    if (lazyWarmupScheduled) return;
+    lazyWarmupScheduled = true;
+    const warm = function () {
+      loadLazyGroup('fxWorkspace').catch(function () {});
+      loadLazyGroup('sonicMonitor').catch(function () {});
+    };
+    const schedule = function () {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(warm, { timeout: 3500 });
+      } else {
+        setTimeout(warm, 1800);
+      }
+    };
+    if (document.readyState === 'complete') schedule();
+    else window.addEventListener('load', function () { setTimeout(schedule, 600); }, { once: true });
+  }
 
   // Direct file:// pages (offline tests and diagnostics) cannot reach the
   // local HTTP bundle route, so keep the original concatenation fallback.
@@ -129,6 +210,7 @@
     } else {
       document.head.appendChild(fallbackScript);
     }
+    scheduleLazyModuleWarmup();
     return;
   }
 
@@ -144,4 +226,5 @@
     script.async = false;
     document.head.appendChild(script);
   }
+  scheduleLazyModuleWarmup();
 })();

@@ -427,14 +427,15 @@ async function startGestureControlInternal(epoch) {
         throw new Error(permissionGrant && permissionGrant.error || 'GESTURE_CAMERA_PERMISSION_GRANT_FAILED');
       }
     }
-    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3.1675466862/camera_utils.js');
-    await loadScriptOnce('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js');
+    var gestureVendorBase = new URL('vendor/mediapipe/', document.baseURI).href;
+    await loadScriptOnce(gestureVendorBase + 'camera_utils.js');
+    await loadScriptOnce(gestureVendorBase + 'hands.js');
     if (epoch !== gestureStartEpoch || fx.cam !== 'gesture') return false;
     gestureVideo = document.createElement('video');
     gestureVideo.playsInline = true; gestureVideo.muted = true;
     gestureVideo.style.display = 'none';
     document.body.appendChild(gestureVideo);
-    gestureHands = new Hands({ locateFile: function (f) { return 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/' + f; } });
+    gestureHands = new Hands({ locateFile: function (f) { return gestureVendorBase + f; } });
     // modelComplexity:1 比 0 更稳定, 但仍流畅. 提高 confidence 减少误检
     gestureHands.setOptions({ maxNumHands: 1, modelComplexity: gestureModelComplexity(), minDetectionConfidence: 0.58, minTrackingConfidence: 0.55 });
     gestureHands.onResults(function (res) {

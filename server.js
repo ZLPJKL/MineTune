@@ -242,6 +242,10 @@ const MIME = {
   '.jpg':  'image/jpeg',
   '.ico':  'image/x-icon',
   '.svg':  'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.data': 'application/octet-stream',
+  '.tflite': 'application/octet-stream',
+  '.binarypb': 'application/octet-stream',
 };
 
 // ---------- Cookie 持久化 ----------
@@ -458,9 +462,10 @@ function securityHeaders() {
     // worker-src must allow blob: because the tempo/BPM worker is created from
     // a Blob URL; 'self' never matches blob:, and the fallback chain would
     // otherwise resolve to script-src and kill beat analysis silently. The
-    // optional gesture/depth features load their documented scripts from
-    // jsDelivr and compile WebAssembly, so those two capabilities are explicit.
-    'Content-Security-Policy': "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    // Optional gesture/depth helpers ship pinned runtime files locally under
+    // /vendor and compile WebAssembly, so only same-origin scripts plus
+    // WebAssembly compilation are allowed.
+    'Content-Security-Policy': "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
   };
 }
 const INDEX_BUNDLE_IMMUTABLE = /\.asar(?:[\\/]|$)/i.test(__dirname);

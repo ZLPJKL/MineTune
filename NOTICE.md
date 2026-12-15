@@ -21,6 +21,8 @@ MineTune 使用了以下第三方项目或服务。各项目版权归其原作�
 - music-tempo
 - NeteaseCloudMusicApi
 - mpg123-decoder
+- MediaPipe (`@mediapipe/camera_utils@0.3.1675466862`、`@mediapipe/hands@0.4.1675469240`，Apache-2.0；运行文件固定版本随应用本地提供，见 `public/vendor/mediapipe/` 与 `public/vendor/transformers/LICENSE`)
+- Transformers.js (`@xenova/transformers@2.17.2`，Apache-2.0；浏览器运行文件与 WASM 随应用本地提供，见 `public/vendor/transformers/`；AI 深度模型权重仍从 Hugging Face 下载)
 
 ## Community Contributions（上游 Mineradio 的移植说明）
 

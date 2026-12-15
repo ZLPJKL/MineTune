@@ -974,19 +974,15 @@ function finishStageLyricResidentBuild(job) {
   var demandIndex = data.trackPendingPayload && data.trackPendingPayload.trackIndex != null
     ? Number(data.trackPendingPayload.trackIndex)
     : Number(data.trackTargetLineIndex);
-  if (!data.trackPendingPayload) trimStageLyricPersistentTrackRows(job.mesh, demandIndex);
-  else if (job.interactive && job.textOnly && stageLyricProgressPreviewActive()) {
-    // A long pointer drag can finish several now-stale text-only windows before
-    // the newest demand is ready. Keep the committed window plus the newest
-    // preview window, instead of retaining every row crossed by the pointer.
-    trimStageLyricPersistentTrackRows(job.mesh, demandIndex, {
-      interactive: true,
-      preserveTargetIndex: data.trackTargetLineIndex
-    });
-  }
-  // Keep extending the cheap text runway first.  Once it is complete,
-  // ensureStageLyricPersistentTrackRows schedules effects only for the visible
-  // window, so effect work can never split the continuous scrolling track.
+  // Bound the resident text window after every build. During an interactive
+  // preview keep the committed window as well as the newest pending demand so
+  // the visible scrolling corridor never loses its rows mid-drag.
+  trimStageLyricPersistentTrackRows(job.mesh, demandIndex, {
+    interactive: !!(job.interactive || stageLyricProgressPreviewActive()),
+    preserveTargetIndex: data.trackTargetLineIndex
+  });
+  // Once the target/viewport windows are complete, effects are built only for
+  // the visible window.
   ensureStageLyricPersistentTrackRows(job.mesh, demandIndex, {
     reason: 'persistent-track-continue',
     urgent: !!data.trackPendingPayload,
@@ -1000,6 +996,7 @@ function finishStageLyricResidentBuild(job) {
       residentStart: data.trackResidentStart,
       residentEnd: data.trackResidentEnd,
       residentPrimaryCount: data.trackResidentPrimaryCount,
+      evictedRows: Number(data.trackResidentEvicted) || 0,
       residentRows: data.rowLayers.length,
       lastAddedRows: added,
       lastBuildMs: Math.max(0, stageLyricNowMs() - job.startedAt)
@@ -1183,45 +1180,15 @@ function stageLyricPersistentTargetEffectsReady(mesh, targetIndex) {
   return stageLyricPersistentTargetRowsReady(mesh, targetIndex, { effects: true });
 }
 
-function stageLyricPersistentNextTextRunwayRange(data, targetIndex, rowMap) {
-  if (!data || !lyricsLines || !lyricsLines.length) return null;
-  var last = lyricsLines.length - 1;
-  targetIndex = Math.max(0, Math.min(last, Math.round(Number(targetIndex) || 0)));
-  rowMap = rowMap || stageLyricPersistentResidentRowMap(data);
-  var nextIndex = -1;
-  var previousIndex = -1;
-  for (var next = targetIndex; next <= last; next++) {
-    if (lyricLineDisplayTextAt(next) && !stageLyricPersistentLineRowsResident(data, next, rowMap)) {
-      nextIndex = next;
-      break;
-    }
-  }
-  for (var previous = targetIndex - 1; previous >= 0; previous--) {
-    if (lyricLineDisplayTextAt(previous) && !stageLyricPersistentLineRowsResident(data, previous, rowMap)) {
-      previousIndex = previous;
-      break;
-    }
-  }
-  if (nextIndex < 0 && previousIndex < 0) {
-    data.trackTextRunwayComplete = true;
-    data.trackTextRunwayReadyAt = stageLyricNowMs();
-    return null;
-  }
-  data.trackTextRunwayComplete = false;
-  var preferPrevious = data.trackTextRunwayDirection === 'previous';
-  var usePrevious = previousIndex >= 0 && (nextIndex < 0 || preferPrevious);
-  data.trackTextRunwayDirection = usePrevious ? 'next' : 'previous';
-  var chunkSize = normalizeLyricTranslationMode(fx && fx.lyricTranslationMode) === 'off' ? 36 : 24;
-  if (usePrevious) {
-    return {
-      start: Math.max(0, previousIndex - chunkSize + 1),
-      end: previousIndex
-    };
-  }
-  return {
-    start: nextIndex,
-    end: Math.min(last, nextIndex + chunkSize - 1)
-  };
+function stageLyricResidentViewportCenter(data, fallbackLineIndex) {
+  var last = lyricsLines && lyricsLines.length ? lyricsLines.length - 1 : 0;
+  var fallback = Math.max(0, Math.min(last, Math.round(Number(fallbackLineIndex) || 0)));
+  if (!data || !Array.isArray(data.rowLayers) || !data.rowLayers.length) return fallback;
+  var fallbackVirtual = lyricPrimaryVirtualIndex(fallback);
+  var rawOffset = isFinite(Number(data.trackScrollOffset)) ? Number(data.trackScrollOffset) : fallbackVirtual;
+  var displayedOffset = stageLyricResidentDisplayedScrollOffset(data, rawOffset);
+  if (!isFinite(Number(displayedOffset))) return fallback;
+  return lyricNearestPrimaryLineIndexForVirtual(displayedOffset, fallback);
 }
 
 function commitStageLyricPersistentPendingTarget(mesh) {
@@ -1246,10 +1213,14 @@ function ensureStageLyricPersistentTrackRows(mesh, targetIndex, options) {
     maxOffset = Math.max(maxOffset, Math.round(Number(offsets[oi]) || 0));
   }
   var interactivePreview = !!(options.interactive || stageLyricProgressPreviewActive());
-  // Normal playback keeps a long, text-only runway similar to the private
-  // build's continuous track, without paying its 200+ row startup cost.
+  // Keep a bounded, forward-biased text window around the target and around
+  // the line currently presented on screen.  Rows outside the retained
+  // window are recycled by trimStageLyricPersistentTrackRows below.
   var desiredStart = Math.max(0, targetIndex + minOffset - (interactivePreview ? 4 : 6));
   var desiredEnd = Math.min(last, targetIndex + maxOffset + (interactivePreview ? 10 : 24));
+  var viewCenter = stageLyricResidentViewportCenter(data, targetIndex);
+  var viewStart = Math.max(0, viewCenter + minOffset - (interactivePreview ? 4 : 6));
+  var viewEnd = Math.min(last, viewCenter + maxOffset + (interactivePreview ? 10 : 20));
   var visibleStart = Math.max(0, targetIndex + minOffset);
   var visibleEnd = Math.min(last, targetIndex + maxOffset);
   var targetMissing = !stageLyricPersistentLineRowsResident(data, targetIndex, residentRowMap);
@@ -1257,13 +1228,19 @@ function ensureStageLyricPersistentTrackRows(mesh, targetIndex, options) {
   for (var visibleIndex = visibleStart; visibleIndex <= visibleEnd; visibleIndex++) {
     if (lyricLineDisplayTextAt(visibleIndex) && !stageLyricPersistentLineRowsResident(data, visibleIndex, residentRowMap)) { firstVisibleMissing = visibleIndex; break; }
   }
-  var firstMissing = firstVisibleMissing;
-  if (firstMissing < 0) {
+  var firstWindowMissing = -1;
+  if (firstVisibleMissing < 0) {
     for (var i = desiredStart; i <= desiredEnd; i++) {
-      if (lyricLineDisplayTextAt(i) && !stageLyricPersistentLineRowsResident(data, i, residentRowMap)) { firstMissing = i; break; }
+      if (lyricLineDisplayTextAt(i) && !stageLyricPersistentLineRowsResident(data, i, residentRowMap)) { firstWindowMissing = i; break; }
     }
   }
-  if (firstMissing < 0) {
+  var firstViewMissing = -1;
+  if (firstVisibleMissing < 0 && firstWindowMissing < 0) {
+    for (var viewIndex = viewStart; viewIndex <= viewEnd; viewIndex++) {
+      if (lyricLineDisplayTextAt(viewIndex) && !stageLyricPersistentLineRowsResident(data, viewIndex, residentRowMap)) { firstViewMissing = viewIndex; break; }
+    }
+  }
+  if (firstVisibleMissing < 0 && firstWindowMissing < 0 && firstViewMissing < 0) {
     var firstEffectsMissing = -1;
     for (var effectIndex = visibleStart; effectIndex <= visibleEnd; effectIndex++) {
       if (lyricLineDisplayTextAt(effectIndex) && !stageLyricPersistentLineEffectsResident(data, effectIndex, residentRowMap)) {
@@ -1284,52 +1261,40 @@ function ensureStageLyricPersistentTrackRows(mesh, targetIndex, options) {
         interactive: interactivePreview
       });
     }
-    // Once the visible window is complete, keep extending the cheap text-only
-    // track in the background until the whole song is resident.  This restores
-    // the private build's one-piece scroll without paying for off-screen glow
-    // and readability layers.
-    if (!interactivePreview && !data.trackPendingPayload) {
-      var activeRunwayJob = stageLyricResidentBuild.job;
-      if (activeRunwayJob && activeRunwayJob.mesh === mesh) return true;
-      var runwayRange = stageLyricPersistentNextTextRunwayRange(data, targetIndex, residentRowMap);
-      if (runwayRange) {
-        return startStageLyricResidentBuild(mesh, targetIndex, runwayRange.start, runwayRange.end, {
-          reason: options.reason || 'persistent-track-full-text-runway',
-          textOnly: true,
-          interactive: false
-        });
-      }
-    }
-    trimStageLyricPersistentTrackRows(mesh, targetIndex);
+    data.trackTextRunwayComplete = true;
+    data.trackTextRunwayReadyAt = stageLyricNowMs();
+    trimStageLyricPersistentTrackRows(mesh, targetIndex, { interactive: interactivePreview });
     return true;
   }
+  data.trackTextRunwayComplete = false;
   if (options.urgent && !options.coalesced && stageLyricProgressPreviewActive()) {
     return scheduleStageLyricResidentDemand(mesh, targetIndex, options);
   }
   cancelStageLyricResidentDemand();
-  var buildStart = firstVisibleMissing >= 0 ? visibleStart : firstMissing;
+  var buildStart = firstVisibleMissing >= 0 ? visibleStart : (firstWindowMissing >= 0 ? firstWindowMissing : firstViewMissing);
   var buildEnd = firstVisibleMissing >= 0 ? visibleEnd : buildStart;
+  var buildWindowEnd = firstVisibleMissing >= 0 || firstWindowMissing >= 0 ? desiredEnd : viewEnd;
   var usable = 0;
   for (var initialIndex = buildStart; initialIndex <= buildEnd; initialIndex++) {
     if (lyricLineDisplayTextAt(initialIndex) && !stageLyricPersistentLineRowsResident(data, initialIndex, residentRowMap)) usable += 1;
   }
   var chunkLimit = interactivePreview ? Math.max(8, offsets.length) : Math.max(28, offsets.length);
-  if (!interactivePreview || firstVisibleMissing < 0) {
-    while (buildEnd < desiredEnd && usable < chunkLimit) {
+  if (firstVisibleMissing < 0 || firstWindowMissing >= 0) {
+    while (buildEnd < buildWindowEnd && usable < chunkLimit) {
       buildEnd += 1;
       if (lyricLineDisplayTextAt(buildEnd) && !stageLyricPersistentLineRowsResident(data, buildEnd, residentRowMap)) usable += 1;
     }
   }
-  buildEnd = Math.max(buildStart, Math.min(last, buildEnd));
+  buildEnd = Math.max(buildStart, Math.min(buildWindowEnd, buildEnd));
   var activeJob = stageLyricResidentBuild.job;
   if (activeJob && activeJob.mesh === mesh) {
     var activeCoversVisibleWindow = activeJob.start <= visibleStart && activeJob.end >= visibleEnd;
     if (firstVisibleMissing >= 0 && activeCoversVisibleWindow && (!interactivePreview || activeJob.textOnly)) return true;
-    if (firstVisibleMissing < 0 && !targetMissing) return true;
+    if (firstVisibleMissing < 0 && activeJob.textOnly && activeJob.start <= buildStart && activeJob.end >= buildEnd) return true;
     cancelStageLyricResidentBuild();
   }
   return startStageLyricResidentBuild(mesh, targetIndex, buildStart, buildEnd, {
-    reason: options.reason || (targetMissing ? 'persistent-track-demand' : 'persistent-track-ahead'),
+    reason: options.reason || (targetMissing ? 'persistent-track-demand' : 'persistent-track-window'),
     textOnly: true,
     interactive: interactivePreview
   });
@@ -1348,8 +1313,14 @@ function trimStageLyricPersistentTrackRows(mesh, targetIndex, options) {
     maxOffset = Math.max(maxOffset, Math.round(Number(offsets[oi]) || 0));
   }
   var interactive = options.interactive === true;
-  var keepStart = Math.max(0, targetIndex + minOffset - (interactive ? 3 : 6));
-  var keepEnd = Math.min(lyricsLines.length - 1, targetIndex + maxOffset + (interactive ? 5 : 24));
+  var last = lyricsLines.length - 1;
+  var viewCenter = stageLyricResidentViewportCenter(data, targetIndex);
+  var keepStart = Math.max(0, targetIndex + minOffset - (interactive ? 7 : 9));
+  var keepEnd = Math.min(last, targetIndex + maxOffset + (interactive ? 13 : 27));
+  var viewKeepStart = Math.max(0, viewCenter + minOffset - (interactive ? 6 : 8));
+  var viewKeepEnd = Math.min(last, viewCenter + maxOffset + (interactive ? 12 : 22));
+  var effectKeepStart = Math.max(0, targetIndex + minOffset - (interactive ? 3 : 6));
+  var effectKeepEnd = Math.min(last, targetIndex + maxOffset + (interactive ? 5 : 24));
   var preserveTargetIndex = Number(options.preserveTargetIndex);
   var preserveStart = Infinity;
   var preserveEnd = -Infinity;
@@ -1359,15 +1330,27 @@ function trimStageLyricPersistentTrackRows(mesh, targetIndex, options) {
     preserveEnd = Math.min(lyricsLines.length - 1, preserveTargetIndex + maxOffset + 2);
   }
   var releasedEffects = 0;
+  var releasedRows = 0;
   for (var i = 0; i < data.rowLayers.length; i++) {
     var row = data.rowLayers[i];
     var lineIndex = row && row.isTranslation
       ? (row.parentIndex != null ? Number(row.parentIndex) : Number(row.lineIndex))
       : Number(row && row.lineIndex);
     var roundedLineIndex = isFinite(lineIndex) ? Math.round(lineIndex) : null;
-    var keepForTarget = roundedLineIndex != null && roundedLineIndex >= keepStart && roundedLineIndex <= keepEnd;
+    var keepForTarget = roundedLineIndex != null && roundedLineIndex >= keepStart - 3 && roundedLineIndex <= keepEnd;
+    var keepForView = roundedLineIndex != null && roundedLineIndex >= viewKeepStart && roundedLineIndex <= viewKeepEnd;
     var keepForCommittedWindow = roundedLineIndex != null && roundedLineIndex >= preserveStart && roundedLineIndex <= preserveEnd;
-    var keepEffects = roundedLineIndex == null || keepForTarget || keepForCommittedWindow ||
+    var keepForEffectWindow = roundedLineIndex != null && roundedLineIndex >= effectKeepStart && roundedLineIndex <= effectKeepEnd;
+    var keepText = roundedLineIndex == null || keepForTarget || keepForView || keepForCommittedWindow ||
+      roundedLineIndex === targetIndex || roundedLineIndex === viewCenter;
+    if (!keepText) {
+      disposeStageLyricResidentRow(row);
+      data.rowLayers.splice(i, 1);
+      i -= 1;
+      releasedRows += 1;
+      continue;
+    }
+    var keepEffects = roundedLineIndex == null || keepForEffectWindow || keepForCommittedWindow ||
       roundedLineIndex === targetIndex || roundedLineIndex === preserveTargetIndex;
     if (keepEffects) continue;
     // Text rows are the continuous whole-song runway.  Only their expensive
@@ -1388,8 +1371,12 @@ function trimStageLyricPersistentTrackRows(mesh, targetIndex, options) {
       releasedEffects += 1;
     }
   }
+  if (releasedRows > 0) {
+    data.trackResidentEvicted = (Number(data.trackResidentEvicted) || 0) + releasedRows;
+    if (typeof pruneLyricQualityQueue === 'function') pruneLyricQualityQueue(typeof lyricQualityNowMs === 'function' ? lyricQualityNowMs() : Date.now());
+  }
   updateStageLyricPersistentResidentBounds(data);
-  return releasedEffects > 0;
+  return releasedEffects > 0 || releasedRows > 0;
 }
 
 function initializeStageLyricPersistentTrack(mesh, payload) {
@@ -2414,6 +2401,20 @@ function updateStageLyrics3D(dt) {
         motionBlend: previewMotionBlend,
         ease: contextIntro < 0.98 ? 0.19 : 0.135
       });
+      if (isCurrent && data.trackPersistent && typeof ensureStageLyricPersistentTrackRows === 'function') {
+        var viewportEnsureNow = stageLyricNowMs();
+        if (!(Number(data.trackViewportEnsureAt) > viewportEnsureNow)) {
+          data.trackViewportEnsureAt = viewportEnsureNow + 90;
+          var ensureLine = data.trackPendingPayload && data.trackPendingPayload.trackIndex != null
+            ? Number(data.trackPendingPayload.trackIndex)
+            : Number(data.trackTargetLineIndex);
+          if (!isFinite(ensureLine)) ensureLine = 0;
+          ensureStageLyricPersistentTrackRows(mesh, ensureLine, {
+            reason: 'persistent-track-viewport',
+            interactive: previewMotionLock
+          });
+        }
+      }
       if (data.textMat && data.textMat.uniforms.uSolar) {
         var solarTarget = stageLyrics.highBloom * shelfDetailLyricDim;
         var solarEase = shelfDetailOpen && data.textMat.uniforms.uSolar.value > solarTarget ? 0.26 : 0.12;

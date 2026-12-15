@@ -6,4 +6,8 @@
 *.md text eol=lf
 *.ico binary
 *.png binary
+*.wasm binary
+*.data binary
+*.tflite binary
+*.binarypb binary
 *.min.js text eol=lf

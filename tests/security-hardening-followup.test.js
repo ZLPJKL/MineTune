@@ -101,6 +101,17 @@ test('Qishui MFA script URLs are restricted to official HTTPS domains', () => {
   assert.match(html, /if \(!isAllowedVerifyScriptUrl\(url\)\)/);
 });
 
+test('Qishui verification window keeps webSecurity enabled while allowing official API CORS', () => {
+  const auth = read('qishui-auth-v6.js');
+  assert.match(auth, /webSecurity: true/);
+  assert.doesNotMatch(auth, /webSecurity:\s*false/);
+  assert.match(auth, /Access-Control-Allow-Headers/);
+  assert.match(auth, /Access-Control-Allow-Methods/);
+  assert.match(auth, /Access-Control-Allow-Credentials/);
+  const html = read('qishui-auth-v6/security_host.html');
+  assert.doesNotMatch(html, /crossOrigin\s*=\s*['"]anonymous['"]/);
+});
+
 test('Qishui API helpers reject absolute and path-traversal apiPath values', () => {
   const api = read('qishui-api.js');
   const guardSource = namedFunctionSource(api, 'qishuiRequireRelativeApiPath');

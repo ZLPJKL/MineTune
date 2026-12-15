@@ -733,4 +733,5 @@ if (typeof window !== 'undefined') {
   window.toggleSonicAudioMonitorPanel = toggleSonicAudioMonitorPanel;
   window.refreshSonicAudioMonitorUi = refreshSonicAudioMonitorUi;
   document.addEventListener('DOMContentLoaded', bindSonicAudioMonitorControls);
+  if (document.readyState !== 'loading') bindSonicAudioMonitorControls();
 }

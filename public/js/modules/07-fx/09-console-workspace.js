@@ -503,7 +503,7 @@ function organizeFxConsoleWorkspace() {
     console.warn('[FxConsole] residual controls:', residual.length);
   }
   oldRoots.forEach(function (node) {
-    if (node && node.isConnected && node.parentNode === panel && node !== toolbar && !node.classList.contains('fx-tab-page')) node.remove();
+    if (node && node.isConnected && node.parentNode === panel && node !== toolbar) node.remove();
   });
   toolbar.querySelector('#fx-panel-tabs').addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('[data-fx-tab]') : null;

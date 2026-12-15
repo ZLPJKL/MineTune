@@ -371,11 +371,14 @@ function parseCombinedIndexModules() {
   const match = loader.match(/const modulePaths = \[([\s\S]*?)\];/);
   if (!match) fail('modulePaths not found in public/js/index-loader.js');
   const modulePaths = [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-  const combined = modulePaths
+  const lazyMatch = loader.match(/const lazyModuleGroups\s*=\s*\{([\s\S]*?)\n  \};/);
+  if (!lazyMatch) fail('lazyModuleGroups not found in public/js/index-loader.js');
+  const lazyPaths = [...lazyMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+  const combined = modulePaths.concat(lazyPaths)
     .map(modulePath => fs.readFileSync(path.join(publicDir, modulePath), 'utf8'))
     .join('\n');
   new Function(combined);
-  console.log(`[OK] Combined classic script parses. Modules: ${modulePaths.length}.`);
+  console.log(`[OK] Combined classic script parses. Startup modules: ${modulePaths.length}; lazy modules: ${lazyPaths.length}.`);
 }
 
 function scanForbiddenMarkers() {
@@ -1315,8 +1318,10 @@ function checkLyricScrollPerformanceGuard() {
     !/function stageLyricResidentDisplayedScrollOffset/.test(stageText) ||
     !/var displayedScrollOffset = stageLyricResidentDisplayedScrollOffset/.test(stageText) ||
     !/primeStageLyricResidentRowTransform\(data, row, transformSnapshot\)/.test(stageText) ||
-    !/function stageLyricPersistentNextTextRunwayRange/.test(stageText) ||
-    !/persistent-track-full-text-runway/.test(stageText) ||
+    !/function stageLyricResidentViewportCenter/.test(stageText) ||
+    !/persistent-track-viewport/.test(stageText) ||
+    !/data\.rowLayers\.splice\(i, 1\)/.test(stageText) ||
+    !/trackResidentEvicted/.test(stageText) ||
     !/var previewMotionLock = opts\.previewMotionLock === true/.test(rowText) ||
     !/var pendingPayload = data\.trackPersistent && data\.trackPendingPayload/.test(rowText) ||
     !/var targetLineIndex = pendingTargetLineIndex != null/.test(rowText) ||
@@ -1541,7 +1546,7 @@ function checkLyricScrollPerformanceGuard() {
   ) {
     fail('space/button pause resume must use a fast paused-audio path and defer graph maintenance off the input frame');
   }
-  console.log('[OK] Lyric scrolling keeps one persistent whole-song text runway, bounded effect layers, realtime continuous drag, and warm lyric activation.');
+  console.log('[OK] Lyric scrolling keeps one persistent bounded text window, recycles off-screen rows, keeps bounded effect layers, realtime continuous drag, and warm lyric activation.');
 }
 
 function checkPersistentCacheStorageGuard() {
@@ -3927,7 +3932,7 @@ app.whenReady().then(async () => {
           let minActiveScale = Infinity;
           let minimumForwardRunway = Infinity;
           let adjacentTargetsReady = 0;
-          let wholeSongResident = false;
+          let boundedResident = false;
           const glowRasterSamples = [];
           function inspectActiveGlowRaster(row, target) {
             const lineMask = row && row.lineMask;
@@ -4100,22 +4105,28 @@ app.whenReady().then(async () => {
             maxSameTrackOutgoing = Math.max(maxSameTrackOutgoing, sameTrackOutgoing);
             if (stageLyrics.current !== root || root.id !== rootId) return { ok: false, reason: 'persistent root replaced', target, rootId, currentId: stageLyrics.current && stageLyrics.current.id };
           }
-          const wholeTrackDeadline = performance.now() + 7000;
-          while (performance.now() < wholeTrackDeadline) {
+          const boundedTrackDeadline = performance.now() + 2600;
+          while (performance.now() < boundedTrackDeadline) {
             updateStageLyrics3D(1 / 60);
             await new Promise(resolve => requestAnimationFrame(resolve));
             const data = root.userData && root.userData.lyric;
-            wholeSongResident = !!(
-              data && data.trackTextRunwayComplete &&
-              Number(data.trackResidentPrimaryCount) === window.lyricsLines.length
-            );
             const uploadStats = window.__minetuneLyricUploadBudgetStats || {};
             maxUploadConsumed = Math.max(maxUploadConsumed, Number(uploadStats.consumed) || 0, Number(uploadStats.maxConsumed) || 0);
-            if (wholeSongResident) break;
+            if (data && data.trackTextRunwayComplete && !data.trackPendingPayload && !stageLyricResidentBuild.job) break;
           }
           const finalResidentData = root.userData && root.userData.lyric;
           maxResidentPrimary = Math.max(maxResidentPrimary, Number(finalResidentData && finalResidentData.trackResidentPrimaryCount) || 0);
           maxResidentRows = Math.max(maxResidentRows, Number(finalResidentData && finalResidentData.rowLayers && finalResidentData.rowLayers.length) || 0);
+          const maxResidentPrimaryAllowed = 64;
+          const evictedPrimaryRows = Number(finalResidentData && finalResidentData.trackResidentEvicted) || 0;
+          boundedResident = !!(
+            finalResidentData &&
+            finalResidentData.trackTextRunwayComplete &&
+            Number(finalResidentData.trackResidentPrimaryCount) > 0 &&
+            maxResidentPrimary <= maxResidentPrimaryAllowed &&
+            maxResidentPrimary < window.lyricsLines.length &&
+            evictedPrimaryRows > 0
+          );
           const trackKeyBeforeRefresh = root.userData.lyric.trackKey;
           window.lyricsLines[40].text += ' refreshed-middle';
           invalidateStageLyricPayloadForNewLyrics('qa-middle-refresh');
@@ -4137,7 +4148,7 @@ app.whenReady().then(async () => {
             // Long active/translation rows now fit the real left/right screen
             // corridor. Continuity QA must allow that intentional shrink while
             // still rejecting unreadable collapse below half scale.
-            ok: maxSameTrackOutgoing === 0 && maxUploadConsumed <= 1 && maxIndexLag === 0 && wholeSongResident && maxResidentPrimary === window.lyricsLines.length && maxLogicalRowWidth > 2048 && maxGlyphWorldDrift <= 0.035 && minActiveScale >= 0.50 && minimumForwardRunway >= 20 && adjacentTargetsReady >= 3 && glowRasterPairOk,
+            ok: maxSameTrackOutgoing === 0 && maxUploadConsumed <= 1 && maxIndexLag === 0 && boundedResident && maxResidentPrimary <= maxResidentPrimaryAllowed && maxLogicalRowWidth > 2048 && maxGlyphWorldDrift <= 0.035 && minActiveScale >= 0.50 && minimumForwardRunway >= 20 && adjacentTargetsReady >= 3 && glowRasterPairOk,
             rootId,
             maxSameTrackOutgoing,
             maxUploadConsumed,
@@ -4150,7 +4161,9 @@ app.whenReady().then(async () => {
             minActiveScale,
             minimumForwardRunway,
             adjacentTargetsReady,
-            wholeSongResident,
+            boundedResident,
+            maxResidentPrimaryAllowed,
+            evictedPrimaryRows,
             glowRasterPairOk,
             longGlowRaster,
             shortGlowRaster
@@ -4596,7 +4609,7 @@ app.whenReady().then(async () => {
           return {
             ok: !previewDroppedBeforeReady && textCommitMs <= 1400 && effectsReady && continuousScrollOk &&
               stageLyrics.current === root && root.id === rootId && sameTrackOutgoing === 0 &&
-              maxUploadConsumed <= 1 && maxResidentPrimaryDuringDrag <= window.lyricsLines.length && Number(data.trackResidentPrimaryCount) <= window.lyricsLines.length,
+              maxUploadConsumed <= 1 && maxResidentPrimaryDuringDrag <= 80 && Number(data.trackResidentPrimaryCount) <= 80,
             rootId,
             finalTarget,
             committedTarget: Number(data.trackTargetLineIndex),

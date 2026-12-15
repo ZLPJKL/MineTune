@@ -12,7 +12,7 @@
 
 MineTune 是一款 Windows 桌面沉浸式音乐播放器：搜索播放、歌词舞台、粒子视觉、3D 歌单架与完整桌面模式组合成一个更接近现场感的私人音乐空间。本项目基于 **Mineradio 2.2.0** 源码，保留原有全部核心体验，并做了命名、稳定性与工程流程上的整理。
 
-**当前版本：1.3.11**（Tag `v1.3.11`） · **下载：** [Releases · MineTune v1.3.11](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.11)（`MineTune-1.3.11-Setup.exe` / `MineTune-1.3.11-Portable.exe` 与 SHA-256 校验文件）
+**当前版本：1.3.12**（Tag `v1.3.12`） · **下载：** [Releases · MineTune v1.3.12](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.12)（`MineTune-1.3.12-Setup.exe` / `MineTune-1.3.12-Portable.exe` 与 SHA-256 校验文件）
 
 > 软件内更新检查只查询本仓库 Releases，不会拉取原作者仓库；更新结果只用于提示新版本并打开对应发布页，不在客户端内下载安装包。安装包仅在本仓库发布，未做代码签名，SmartScreen 可能提示；其他第三方“MineTune 下载站”均非本项目渠道。
 

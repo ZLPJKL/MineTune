@@ -99,6 +99,9 @@ function setPeek(el, on, key) {
       }, 180);
     }
     if (key === 'fx') {
+      if (window.MineTuneLazyModules && typeof window.MineTuneLazyModules.loadGroup === 'function') {
+        window.MineTuneLazyModules.loadGroup('fxWorkspace').catch(function () {});
+      }
       var fabOn = document.getElementById('fx-fab');
       if (fabOn) fabOn.classList.add('active');
     }

@@ -172,6 +172,7 @@ class QishuiAuthRuntime {
     this.mfaInFlight = false;
     this.mfaNetworkLog = [];
     this.qrGeneration = 0;
+    this.corsOrigins = new Map();
   }
 
   async initialize() {
@@ -249,32 +250,73 @@ class QishuiAuthRuntime {
       { urls: [OFFICIAL_BDMS_URL] },
       (_details, callback) => callback({ redirectURL: this.assetBase + 'bdms.js' }),
     );
+    // Keep webSecurity enabled for the verification window. The local
+    // security_host page still calls the official HTTPS APIs with XHR, so add
+    // explicit CORS headers (including preflight) only for official domains
+    // and remember the local origin for credentialed requests.
+    const officialApiUrls = [
+      'https://api.qishui.com/*',
+      'https://verify.zijieapi.com/*',
+      'https://auth.zijieapi.com/*',
+      'https://*.qishui.com/*',
+      'https://*.zijieapi.com/*',
+    ];
+    const setHeader = (headers, name, value) => {
+      for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === name.toLowerCase()) delete headers[key];
+      }
+      headers[name] = [value];
+    };
     authSession.webRequest.onHeadersReceived(
-      { urls: ['https://api.qishui.com/*', 'https://verify.zijieapi.com/*', 'https://auth.zijieapi.com/*'] },
+      { urls: officialApiUrls },
       (details, callback) => {
         const headers = { ...(details.responseHeaders || {}) };
-        headers['Access-Control-Allow-Origin'] = ['*'];
-        headers['Access-Control-Expose-Headers'] = ['*'];
+        const cors = this.corsOrigins.get(details.id);
+        const origin = cors && cors.origin ? cors.origin : '*';
+        setHeader(headers, 'Access-Control-Allow-Origin', origin);
+        setHeader(headers, 'Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+        setHeader(headers, 'Access-Control-Allow-Headers', cors && cors.headers ? cors.headers : '*');
+        setHeader(headers, 'Access-Control-Expose-Headers', '*');
+        if (origin !== '*') setHeader(headers, 'Access-Control-Allow-Credentials', 'true');
+        if (details.method === 'OPTIONS') setHeader(headers, 'Access-Control-Max-Age', '600');
         callback({ responseHeaders: headers });
       },
     );
     authSession.webRequest.onBeforeSendHeaders(
-      { urls: ['https://api.qishui.com/passport/*'] },
+      { urls: officialApiUrls },
       (details, callback) => {
-        this.lastPassportRequest = {
-          method: details.method,
-          url: details.url,
-          requestHeaders: details.requestHeaders,
-        };
+        const requestHeaders = details.requestHeaders || {};
+        const origin = requestHeaders.Origin || requestHeaders.origin;
+        if (/^http:\/\/127\.0\.0\.1:\d+$/.test(String(origin || ''))) {
+          const requestedHeaders = requestHeaders['Access-Control-Request-Headers']
+            || requestHeaders['access-control-request-headers']
+            || '';
+          this.corsOrigins.set(details.id, { origin: String(origin), headers: String(requestedHeaders || '*') });
+        }
+        if (details.url.startsWith(API_BASE + '/passport/')) {
+          this.lastPassportRequest = {
+            method: details.method,
+            url: details.url,
+            requestHeaders: details.requestHeaders,
+          };
+        }
         callback({ requestHeaders: details.requestHeaders });
       },
     );
     const mfaUrls = ['https://api.qishui.com/passport/*', 'https://verify.zijieapi.com/passport/*'];
-    authSession.webRequest.onCompleted({ urls: mfaUrls }, details => {
+    const isMfaUrl = (value) => mfaUrls.some((pattern) => {
+      const prefix = pattern.replace(/\*$/, '');
+      return String(value || '').startsWith(prefix);
+    });
+    authSession.webRequest.onCompleted({ urls: officialApiUrls }, details => {
+      this.corsOrigins.delete(details.id);
+      if (!isMfaUrl(details.url)) return;
       this.mfaNetworkLog.push({ at: Date.now(), method: details.method, endpoint: this.safeEndpoint(details.url), statusCode: details.statusCode });
       if (this.mfaNetworkLog.length > 100) this.mfaNetworkLog.shift();
     });
-    authSession.webRequest.onErrorOccurred({ urls: mfaUrls }, details => {
+    authSession.webRequest.onErrorOccurred({ urls: officialApiUrls }, details => {
+      this.corsOrigins.delete(details.id);
+      if (!isMfaUrl(details.url)) return;
       this.mfaNetworkLog.push({ at: Date.now(), method: details.method, endpoint: this.safeEndpoint(details.url), error: details.error });
       if (this.mfaNetworkLog.length > 100) this.mfaNetworkLog.shift();
     });
@@ -314,7 +356,7 @@ class QishuiAuthRuntime {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        webSecurity: false,
+        webSecurity: true,
         backgroundThrottling: false,
       },
     });

@@ -50,6 +50,7 @@ const body = {
 };
 const documentStub = {
   hidden: false,
+  baseURI: 'http://127.0.0.1/',
   body,
   activeElement: null,
   querySelector() { return null; },
@@ -68,6 +69,7 @@ const documentStub = {
 };
 const context = {
   console,
+  URL,
   Promise,
   Math,
   Date,

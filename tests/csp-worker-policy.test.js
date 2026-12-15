@@ -40,13 +40,46 @@ test('the app CSP allows the blob worker the beat analyser builds', async () => 
   assert.equal(response.status, 200);
   const csp = response.headers.get('content-security-policy') || '';
   assert.match(csp, /script-src 'self' 'unsafe-inline'/, 'script-src must keep allowing same-origin and inline scripts');
-  assert.match(csp, /script-src[^;]*https:\/\/cdn\.jsdelivr\.net/, 'optional AI helpers must be loadable from their documented CDN');
+  assert.doesNotMatch(csp, /cdn\.jsdelivr\.net/, 'runtime code must not come from third-party CDNs');
   assert.match(csp, /script-src[^;]*'wasm-unsafe-eval'/, 'MediaPipe and ONNX helpers compile WebAssembly');
 
   const workerSrc = /worker-src([^;]+)/.exec(csp);
   assert.ok(workerSrc, "CSP must declare worker-src; otherwise it falls back to script-src and 'self' never matches blob:");
   assert.match(workerSrc[1], /'self'/, 'worker-src must allow same-origin workers');
   assert.match(workerSrc[1], /blob:/, 'the tempo worker is created from a Blob URL, so worker-src needs blob:');
+});
+
+test('optional AI and gesture runtimes are vendored locally with WebAssembly MIME', async () => {
+  const gesture = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'js', 'modules', '10-shell', '00-gesture-control.js'), 'utf8');
+  const depth = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'js', 'modules', '02-visual', '15-ripples-cover-depth.js'), 'utf8');
+  assert.doesNotMatch(gesture, /https:\/\/cdn\.jsdelivr\.net/);
+  assert.match(gesture, /vendor\/mediapipe\//);
+  assert.match(gesture, /locateFile:\s*function \(f\)\s*\{\s*return gestureVendorBase \+ f;/);
+  assert.doesNotMatch(depth, /https:\/\/cdn\.jsdelivr\.net/);
+  assert.match(depth, /vendor\/transformers\/transformers\.js/);
+  assert.match(depth, /wasmPaths = new URL\('vendor\/transformers\/', document\.baseURI\)\.href/);
+
+  const required = [
+    'vendor/transformers/transformers.js',
+    'vendor/transformers/ort-wasm-simd.wasm',
+    'vendor/transformers/ort-wasm.wasm',
+    'vendor/mediapipe/camera_utils.js',
+    'vendor/mediapipe/hands.js',
+    'vendor/mediapipe/hands.binarypb',
+    'vendor/mediapipe/hands_solution_packed_assets.data',
+    'vendor/mediapipe/hands_solution_wasm_bin.wasm',
+    'vendor/mediapipe/hands_solution_simd_wasm_bin.wasm',
+  ];
+  for (const relative of required) {
+    assert.ok(fs.existsSync(path.resolve(__dirname, '..', 'public', relative)), 'missing vendored file: ' + relative);
+  }
+  const runtime = await fetch(baseUrl + '/vendor/transformers/transformers.js');
+  assert.equal(runtime.status, 200);
+  assert.match(runtime.headers.get('content-type') || '', /application\/javascript/);
+  const wasm = await fetch(baseUrl + '/vendor/transformers/ort-wasm-simd.wasm');
+  assert.equal(wasm.status, 200);
+  assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+  await wasm.arrayBuffer();
 });
 
 test('the tempo worker still uses a Blob URL, so the CSP contract stays required', () => {
@@ -66,6 +99,9 @@ test('index modules load as one ordered, revalidated bundle instead of serial sy
   assert.ok(match, 'index-loader must keep the ordered module manifest');
   const modulePaths = [...match[1].matchAll(/'([^']+)'/g)].map((item) => item[1]);
   assert.ok(modulePaths.length > 100);
+  assert.ok(!modulePaths.includes('js/modules/07-fx/09-console-workspace.js'));
+  assert.ok(!modulePaths.includes('js/modules/07-fx/03-wallpaper-engine-library.js'));
+  assert.ok(!modulePaths.includes('js/modules/03-beat/06-sonic-audio-monitor.js'));
 
   const url = baseUrl + '/js/minetune-index-bundle.js';
   const response = await fetch(url);
@@ -82,6 +118,29 @@ test('index modules load as one ordered, revalidated bundle instead of serial sy
 
   const revalidated = await fetch(url, { headers: { 'If-None-Match': etag } });
   assert.equal(revalidated.status, 304);
+});
+
+test('optional feature modules are split into lazy chunks outside the startup bundle', async () => {
+  const publicDir = path.resolve(__dirname, '..', 'public');
+  const loader = fs.readFileSync(path.join(publicDir, 'js', 'index-loader.js'), 'utf8');
+  assert.match(loader, /window\.MineTuneLazyModules =/);
+  assert.match(loader, /loadLazyGroup\('fxWorkspace'\)/);
+  assert.match(loader, /loadLazyGroup\('sonicMonitor'\)/);
+  const lazyMatch = loader.match(/const lazyModuleGroups\s*=\s*\{([\s\S]*?)\n  \};/);
+  assert.ok(lazyMatch, 'lazy module groups must be declared in index-loader');
+  const lazyPaths = [...lazyMatch[1].matchAll(/'([^']+)'/g)].map((item) => item[1]);
+  for (const relative of lazyPaths) {
+    assert.ok(fs.existsSync(path.join(publicDir, relative)), 'missing lazy module: ' + relative);
+  }
+  const bundle = await fetch(baseUrl + '/js/minetune-index-bundle.js').then((response) => response.text());
+  assert.doesNotMatch(bundle, /function organizeFxConsoleWorkspace\(/);
+  assert.doesNotMatch(bundle, /function initializeWallpaperEngineLibrary\(/);
+  assert.doesNotMatch(bundle, /function stepSonicAudioMonitor\(/);
+  for (const relative of lazyPaths) {
+    const response = await fetch(baseUrl + '/' + relative);
+    assert.equal(response.status, 200, 'lazy module must be served: ' + relative);
+    assert.match(response.headers.get('content-type') || '', /javascript/);
+  }
 });
 
 test('static assets use a content hash ETag so asar mtimes cannot keep stale files', async () => {
