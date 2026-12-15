@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.10**（Tag `v1.3.10`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.10 Release 资产：`MineTune-1.3.10-Setup.exe`、`MineTune-1.3.10-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.11**（Tag `v1.3.11`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.11 Release 资产：`MineTune-1.3.11-Setup.exe`、`MineTune-1.3.11-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -88,7 +88,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
 - **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中同路径覆盖 → 运行中换目录覆盖并清理旧目录 → 移动/改名后自愈并重装清理 → 不带 `/D` 复用已有安装目录 → 运行中卸载 → 目录/快捷方式/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA`、独立用户目录和缓存备份，结束后恢复真实安装的注册表、快捷方式与缓存。验证旧版本升级可用 `-PreviousSetup <旧版 Setup>`。
 - **NSIS 路径检测的寄存器陷阱**：安装器的路径辅助函数（Trim/Normalize/Adopted）会改写 `$1`–`$4`。`MineTuneOldInstallPathNeedsQuarantine` 和 `MineTuneExistingInstallPathCanBeAdopted` 必须把中间值放进专用 `Var` 或栈里，不能直接依赖调用方的临时寄存器；否则旧安装会被统统判成“不安全”，导致旧卸载器被跳过、旧目录残留，默认目录也无法复用已有安装。
-- **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → D–Z 第一个可用盘 → `%LOCALAPPDATA%\Programs\MineTune`。
+- **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → D–Z 第一个可用盘 → `%LOCALAPPDATA%\Programs\MineTune`。在目录页只选择盘符（如 `D:\` 或 `D:`）时，`.onVerifyInstDir` 会立即把路径补全为该盘下的 `MineTune` 文件夹；安装时自动创建该文件夹。
 
 ## 移动安装目录
 

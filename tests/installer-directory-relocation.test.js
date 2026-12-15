@@ -64,6 +64,18 @@ test('installer restores native directory selection while keeping the dedicated-
   assert.ok(installerText.indexOf('!macro customPageAfterChangeDir') > installerText.indexOf('Function MineTuneValidateInstallDir'));
 });
 
+test('directory verification expands a drive root to the dedicated app folder', () => {
+  const verify = nsisFunctionSource(installerText, '.onVerifyInstDir');
+  assert.ok(verify, 'expected .onVerifyInstDir callback');
+  assert.match(verify, /MineTuneDirVerifyGuard/);
+  assert.match(verify, /Call MineTuneNormalizeInstallDir/);
+  assert.match(verify, /GetDlgItem \$1 \$0 1019/);
+  assert.match(verify, /user32::GetFocus/);
+  assert.match(verify, /SendMessage \$1 \$\{WM_SETTEXT\} 0 "STR:\$INSTDIR"/);
+  assert.match(installerText, /AllowRootDirInstall true/);
+  assert.match(installerText, /\$\{If\} \$0 == 2[\s\S]*\$\{ElseIf\} \$0 == 3[\s\S]*\$\{AndIf\} \$3 == "\\"/);
+});
+
 test('uninstaller accepts owned folders after relocation/rename', () => {
   assert.match(installerText, /A moved\/renamed install still carries the ownership marker/);
   assert.match(installerText, /Push "\$0"\s+Call un\.MineTuneInstallDirLooksOwned/);

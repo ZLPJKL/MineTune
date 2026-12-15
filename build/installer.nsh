@@ -37,6 +37,12 @@
 !include nsDialogs.nsh
 !include WinMessages.nsh
 
+; Let the directory page accept a drive root long enough for .onVerifyInstDir
+; to expand it to the dedicated MineTune folder below the selected drive.
+!ifndef BUILD_UNINSTALLER
+  AllowRootDirInstall true
+!endif
+
 !ifndef MINETUNE_INSTALL_DIR_NAME
   !define MINETUNE_INSTALL_DIR_NAME "MineTune"
 !endif
@@ -76,6 +82,7 @@
   Var MineTuneAdoptPath
   Var MineTuneAdoptNormalized
   Var MineTuneAdoptResult
+  Var MineTuneDirVerifyGuard
 !else
   Var MineTuneDeleteAppData
   Var MineTuneCustomCacheRoot
@@ -500,6 +507,58 @@ Function MineTuneNormalizeInstallDir
   ${EndIf}
   Exch $0
 FunctionEnd
+
+; NSIS calls .onVerifyInstDir whenever the directory page validates a path,
+; including immediately after the Browse dialog returns. When only a drive
+; root was picked (for example D:\ or D:), expand it to the dedicated
+; MineTune folder right away so the visible path never stays at the drive
+; root. Manual edits keep their normal flow and are normalized on leave.
+!ifndef BUILD_UNINSTALLER
+Function .onVerifyInstDir
+  ${If} $MineTuneDirVerifyGuard == "1"
+    Return
+  ${EndIf}
+
+  StrLen $0 "$INSTDIR"
+  StrCpy $1 ""
+  ${If} $0 == 2
+    StrCpy $2 "$INSTDIR" 1 1
+    ${If} $2 == ":"
+      StrCpy $1 "1"
+    ${EndIf}
+  ${ElseIf} $0 == 3
+    StrCpy $2 "$INSTDIR" 1 1
+    StrCpy $3 "$INSTDIR" 1 2
+    ${If} $2 == ":"
+    ${AndIf} $3 == "\"
+      StrCpy $1 "1"
+    ${EndIf}
+  ${EndIf}
+  ${If} $1 != "1"
+    Return
+  ${EndIf}
+
+  FindWindow $0 "#32770" "" $HWNDPARENT
+  ${If} $0 == 0
+    Return
+  ${EndIf}
+  GetDlgItem $1 $0 1019
+  ${If} $1 == 0
+    Return
+  ${EndIf}
+  System::Call 'user32::GetFocus() p.r2'
+  ${If} $2 == $1
+    Return
+  ${EndIf}
+
+  StrCpy $MineTuneDirVerifyGuard "1"
+  Push "$INSTDIR"
+  Call MineTuneNormalizeInstallDir
+  Pop $INSTDIR
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:$INSTDIR"
+  StrCpy $MineTuneDirVerifyGuard "0"
+FunctionEnd
+!endif
 
 Function MineTuneTrimInstallDir
   Exch $0
