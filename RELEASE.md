@@ -2,7 +2,7 @@
 
 ## 本二创项目的发布边界
 
-- 当前版本：**1.3.15**（Tag `v1.3.15`，基于上游 Mineradio 2.2.0 源码）。
+- 当前版本：**1.3.16**（Tag `v1.3.16`，基于上游 Mineradio 2.2.0 源码）。
 - 许可证：**GPL-3.0-only**，详见 `LICENSE`；原作者与项目地址见 `DISCLAIMER.md`。
 - **本项目仅在本仓库 GitHub Release 发布未签名安装包 `MineTune-<version>-Setup.exe`、便携版 `MineTune-<version>-Portable.exe`、`SHA256SUMS.txt` 与源码归档**，不提供网盘下载入口；第三方下载站均非本项目渠道。
 - 软件内更新检查只查询本仓库 `ZLPJKL/MineTune` 的 Releases，不会向上游仓库发起版本查询；更新入口只打开对应发布页，不在客户端内下载安装包。

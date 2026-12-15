@@ -85,23 +85,49 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
   assert.equal(isFakeProxyIpv4('127.0.0.1'), false);
   assert.equal(isProviderMediaCdnHostname('m7.music.126.net'), true);
   assert.equal(isProviderMediaCdnHostname('ws.stream.qqmusic.qq.com'), true);
+  assert.equal(isProviderMediaCdnHostname('aqqmusic.tc.qq.com'), true);
+  assert.equal(isProviderMediaCdnHostname('y.qq.com'), true);
+  assert.equal(isProviderMediaCdnHostname('y.gtimg.cn'), true);
   assert.equal(isProviderMediaCdnHostname('v26-web.douyinvod.com'), true);
   assert.equal(isProviderMediaCdnHostname('p3.douyinpic.com'), true);
-  assert.equal(isProviderMediaCdnHostname('fs.w.kugou.com'), true);
-  assert.equal(isProviderMediaCdnHostname('audio-cf.spotifycdn.com'), true);
+  assert.equal(isProviderMediaCdnHostname('p1.byteimg.com'), true);
   assert.equal(isProviderMediaCdnHostname('music.126.net.evil.example'), false);
   assert.equal(isProviderMediaCdnHostname('notmusic.126.net'), false);
+  assert.equal(isProviderMediaCdnHostname('2937web.cdn-qishui.com'), false);
+  assert.equal(isProviderMediaCdnHostname('cdn-qishui.com'), false);
+  assert.equal(isProviderMediaCdnHostname('www.ixigua.com'), false);
+  assert.equal(isProviderMediaCdnHostname('fs.w.kugou.com'), false);
+  assert.equal(isProviderMediaCdnHostname('audio-cf.spotifycdn.com'), false);
+  assert.equal(isProviderMediaCdnHostname('qpic.cn'), false);
+  assert.equal(isProviderMediaCdnHostname('music.tc.qq.com'), false);
 
   const fakeLookup = async () => [{ address: '198.18.0.219', family: 4 }];
   for (const url of [
     'https://m7.music.126.net/media.mp3',
     'https://ws.stream.qqmusic.qq.com/media.flac',
+    'https://aqqmusic.tc.qq.com/media.m4a',
+    'https://y.qq.com/music/photo_new/cover.jpg',
+    'https://y.gtimg.cn/music/photo_new/cover.jpg',
     'https://v26-web.douyinvod.com/media.m4a',
     'https://p3.douyinpic.com/media.jpg',
-    'https://fs.w.kugou.com/media.mp3',
-    'https://audio-cf.spotifycdn.com/media.mp3',
+    'https://p1.byteimg.com/media.jpg',
   ]) {
     assert.equal((await validateOutboundUrl(url, { lookup: fakeLookup })).hostname, new URL(url).hostname);
+  }
+  for (const url of [
+    'https://2937web.cdn-qishui.com/asset.js',
+    'https://cdn-qishui.com/asset.js',
+    'https://www.ixigua.com/media.mp4',
+    'https://fs.w.kugou.com/media.mp3',
+    'https://audio-cf.spotifycdn.com/media.mp3',
+    'https://qpic.cn/media.jpg',
+    'https://music.tc.qq.com/media.mp3',
+  ]) {
+    await rejectsWithCode(
+      validateOutboundUrl(url, { lookup: fakeLookup }),
+      'OUTBOUND_URL_TARGET_PRIVATE',
+      'removed or unnecessary domain must not inherit the fake-IP allowance: ' + url,
+    );
   }
   await rejectsWithCode(
     validateOutboundUrl('https://media.example/audio.mp3', { lookup: fakeLookup }),
