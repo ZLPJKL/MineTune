@@ -2970,10 +2970,16 @@ function checkUninstallRemovalGuard() {
   const cacheAt = installerText.indexOf('RMDir /r "D:\\${MINETUNE_INSTALL_DIR_NAME}Cache"', macroStart);
   const appDataBranchAt = installerText.indexOf('${If} $MineTuneDeleteAppData == "1"', macroStart);
   const cacheRemovedAlways = cacheAt > macroStart && appDataBranchAt > cacheAt;
-  if (!keepsRetryArtifacts || !keepsEntryOnFailure || !cacheCleanup || !cacheRemovedAlways) {
+  const uninstallInitAt = installerText.indexOf('!macro customUnInit');
+  const keepPersonalDefaultAt = installerText.indexOf('StrCpy $MineTuneDeleteAppData "0"', uninstallInitAt);
+  const deletePersonalEnvAt = installerText.indexOf('ReadEnvStr $0 "MINETUNE_UNINSTALL_DELETE_APPDATA"', uninstallInitAt);
+  const keepsLoginOnUpgrade = uninstallInitAt >= 0
+    && keepPersonalDefaultAt > uninstallInitAt
+    && deletePersonalEnvAt > keepPersonalDefaultAt;
+  if (!keepsRetryArtifacts || !keepsEntryOnFailure || !cacheCleanup || !cacheRemovedAlways || !keepsLoginOnUpgrade) {
     fail('uninstall must keep the uninstaller, marker and registry entry when files cannot be removed, and delete the beat cache with personal data');
   }
-  console.log('[OK] Failed removal keeps a retry path and personal-data removal covers the beat cache.');
+  console.log('[OK] Failed removal keeps a retry path, silent/upgrade uninstall defaults to keeping personal login data, and personal-data removal covers the beat cache.');
 }
 
 function checkInternalBetaPackagingGuard() {

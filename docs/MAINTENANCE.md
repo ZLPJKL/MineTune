@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.12**（Tag `v1.3.12`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.12 Release 资产：`MineTune-1.3.12-Setup.exe`、`MineTune-1.3.12-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.13**（Tag `v1.3.13`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.13 Release 资产：`MineTune-1.3.13-Setup.exe`、`MineTune-1.3.13-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -72,7 +72,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **请求与重媒体代理有硬上限**：请求体上限 8 MiB（413）；`/api/cover` 与 `/api/audio` 共享 4 个并发槽并允许排队 64 个，`/api/podcast/dj-beatmap` 并发 1、排队 4，超限返回 429 与 `Retry-After`；`/api/audio` 整条代理上限 1 GiB / 2 小时。等待中的客户端断开必须释放队列项；不要把限流放到鉴权之前。
 - **背景媒体统一以 id 存 IndexedDB**：图片和视频上传成功后把 Blob 写入 `minetune-custom-background-v1`，自动存档只写 `{type,id,name,mime,size}`，不写 data URL；IDB 写入失败时标记为 `runtimeOnly` 并明确提示，本次运行可继续显示，但自动存档仍保留上一次可持久背景引用（没有旧引用时才丢弃临时媒体），重启后回退到旧背景。旧存档中的 base64 图片/视频会在启动后迁移到 IndexedDB，然后强制保存一次只含引用的存档；应用背景时要等待 IDB 取回 Blob。启动迁移完成后会清理未引用且不在上传保护中的 Blob，被取消的上传/迁移会删除自己刚写入的 Blob。图片读取失败会提示、冷却重试，自动重试最多 3 次；重置视觉或应用预设会取消尚在进行的背景上传。不要恢复“直接保存 base64 背景”的路径。
 - **登录与主窗口的顶层导航有守卫**：主窗口、网易云、QQ（含预热窗口）和汽水验证窗口都同时拦截 `will-navigate` 与 `will-redirect` 的顶层跳转；汽水 MFA 只允许加载白名单内的官方 HTTPS 验证脚本。修改登录窗口时不要退回只处理 `window.open`。
-- **不可解密的旧凭据先留底**：读取 `.cookie`、`.qq-cookie`、`.qishui-cookie`、`.qishui-token` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。
+- **不可解密的旧凭据先留底，密钥损坏后自愈**：读取 `.cookie`、`.qq-cookie`、`.qishui-cookie`、`.qishui-token` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。若 `secret.key` 存在但无法解析或 DPAPI 解不开，先把旧密钥保留为 `secret.key.unreadable-<时间>.enc`，再原子生成新的 DPAPI 包装密钥，让后续登录可以重新保存并在重启/覆盖安装后保持；读取旧凭据时会尝试历史密钥备份，能用旧密钥解开的立即用当前密钥重新加密。当前密钥可读时不要轮换，也不要删除旧密钥或旧凭据备份。
 - **启动模块包缓存与指针/货架优化**：打包态 `/js/minetune-index-bundle.js` 缓存源码与 ETag，源码运行按文件大小/mtime 签名失效。指针 UI 命中优先使用 `event.target.closest()`，只有合成坐标才调用 `elementFromPoint` 并做 80ms 缓存；关闭的面板不读取 `getBoundingClientRect()`，底部控制条矩形缓存 50ms；货架卡片的屏幕拾取复用向量/排序缓冲。货架 hover cue 只由主循环推进，idle guide 只读取当前值；没有 idle 背景且没有货架 cue 时停止 idle guide 的 rAF 轮询，由主循环负责唤醒。
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
 - **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
