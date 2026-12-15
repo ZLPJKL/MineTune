@@ -184,11 +184,17 @@ async function main() {
 
     assert.equal(await evaluate('document.body.classList.contains("immersive-mode")'), false);
     await pressH();
-    await sleep(350);
-    assert.equal(await evaluate('document.body.classList.contains("immersive-mode")'), true);
+    await waitFor(
+      () => evaluate('document.body.classList.contains("immersive-mode")'),
+      2000,
+      'immersive mode on',
+    );
     await pressH();
-    await sleep(350);
-    assert.equal(await evaluate('document.body.classList.contains("immersive-mode")'), false);
+    await waitFor(
+      () => evaluate('!document.body.classList.contains("immersive-mode")'),
+      2000,
+      'immersive mode off',
+    );
 
     // The beat analyser runs MusicTempo in a worker created from a Blob URL and
     // loads the vendored script through importScripts. Any CSP change that
