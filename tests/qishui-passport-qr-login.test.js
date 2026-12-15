@@ -160,6 +160,7 @@ test('Qishui login product surface uses only the signed Passport QR flow', () =>
   const ui = fs.readFileSync(path.join(root, 'public/js/modules/08-account/03-login-modal-flows.js'), 'utf8');
   const auth = fs.readFileSync(path.join(root, 'qishui-auth-v6.js'), 'utf8');
   const hostPage = fs.readFileSync(path.join(root, 'qishui-auth-v6/security_host.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'public/css/index.css'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
   assert.match(server, /require\('\.\/qishui-qr-login'\)/);
@@ -193,6 +194,13 @@ test('Qishui login product surface uses only the signed Passport QR flow', () =>
   assert.match(auth, /redirect:\s*'follow'/);
   assert.match(auth, /credentials:\s*'include'/);
   assert.match(auth, /const origin = cors && cors\.origin \? cors\.origin : localOrigin/);
+  assert.match(auth, /color:\s*\{\s*dark:\s*'#111111',\s*light:\s*'#efece4'\s*\}/);
+  assert.match(auth, /margin:\s*3,\s*\n\s*width:\s*480/);
+  assert.match(ui, /shell\.classList\.toggle\('qishui-preview', isQishui\)/);
+  assert.match(css, /\.login-auth-drawer \.qr-shell\.qishui-preview\s*\{[\s\S]{0,180}?background:\s*#efece4/);
+  assert.match(css, /\.login-auth-drawer \.qr-shell\.qishui-preview #qr-img\s*\{[\s\S]{0,280}?background:\s*#efece4/);
+  assert.match(css, /\.login-auth-drawer \.qr-shell\.qishui-preview #qr-img\s*\{[\s\S]{0,280}?box-shadow:\s*none/);
+  assert.match(css, /\.login-auth-drawer \.qr-shell\.qishui-preview #qr-img\s*\{[\s\S]{0,280}?filter:\s*none/);
   assert.match(
     auth,
     /async function clear\(\)[\s\S]{0,420}session\.fromPartition\(AUTH_PARTITION\)[\s\S]{0,260}clearStorageData/,

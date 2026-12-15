@@ -44,8 +44,8 @@ function unwrapKeyDocument(doc) {
   return key && key.length === 32 ? key : null;
 }
 
-function storeNewKey(file) {
-  const key = crypto.randomBytes(32);
+function storeKey(file, key) {
+  if (!key || key.length !== 32) return null;
   const tempFile = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     const wrapped = safeStorage.encryptString(key.toString('base64')).toString('base64');
@@ -59,6 +59,10 @@ function storeNewKey(file) {
   cachedKey = key;
   cachedBackupKeys = null;
   return key;
+}
+
+function storeNewKey(file) {
+  return storeKey(file, crypto.randomBytes(32));
 }
 
 function preserveUnreadableKey(file) {
@@ -106,10 +110,18 @@ function loadKey() {
     cachedKey = key;
     return key;
   }
-  // An unreadable key used to make every future credential write fail (so
-  // users had to sign in again on every launch). Preserve the old key once,
-  // then rotate to a fresh DPAPI-wrapped key; old credential ciphertexts are
-  // independently backed up by readSecretFile before they are replaced.
+  // If the primary wrapper is unreadable but a historical wrapped key still
+  // opens, promote that key instead of rotating to a new random key. This
+  // avoids a needless logout window after an interrupted key-file write.
+  for (const backupKey of loadBackupKeys()) {
+    if (storeKey(file, backupKey)) {
+      console.warn('[SecretStore] restored an unreadable credential key from a previous backup');
+      return backupKey;
+    }
+  }
+  // No backup key is usable. Preserve the old key once, then rotate to a fresh
+  // DPAPI-wrapped key; old credential ciphertexts are independently backed up
+  // by readSecretFile before they are replaced.
   if (!preserveUnreadableKey(file)) return null;
   const rotated = storeNewKey(file);
   if (rotated) console.warn('[SecretStore] rotated an unreadable credential key so new logins can be saved');

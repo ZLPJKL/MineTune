@@ -8410,7 +8410,7 @@ body.login-guide-active #login-guide-canvas {
 
 .login-auth-drawer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 168px;
+  grid-template-columns: minmax(0, 1fr) 216px;
   gap: 14px;
   align-items: center;
   margin-top: 0;
@@ -8486,17 +8486,32 @@ body.login-guide-active #login-guide-canvas {
 }
 
 .login-auth-drawer .qr-shell {
-  width: 156px;
-  height: 156px;
+  width: 200px;
+  height: 200px;
   margin: 0;
-  border-radius: 12px
+  border-radius: 16px
 }
 
 .login-auth-drawer #qr-img {
-  width: 156px;
-  height: 156px;
+  width: 200px;
+  height: 200px;
   margin: 0;
-  border-radius: 10px
+  border-radius: 14px
+}
+
+.login-auth-drawer .qr-shell.qishui-preview {
+  background: #efece4;
+  box-shadow: none;
+  isolation: isolate
+}
+
+.login-auth-drawer .qr-shell.qishui-preview #qr-img {
+  background: #efece4;
+  border: 1px solid rgba(0, 0, 0, .22);
+  box-shadow: none;
+  filter: none;
+  opacity: 1;
+  padding: 12px
 }
 
 .login-auth-drawer .qq-cookie-panel.show {

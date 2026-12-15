@@ -124,3 +124,25 @@ test('a backup key recovers older credentials and rewrites them under the repair
   assert.equal(third.readSecretFile(cookieFile), 'sessionid=before-transient-failure');
   assert.equal(fs.existsSync(keyFile), true);
 });
+
+test('a readable historical key is promoted before rotating when the active key wrapper is broken', (t) => {
+  const { tempDir, keyFile } = setupTempKeyEnvironment(t);
+  const fake = createFakeSafeStorage();
+  const cookieFile = path.join(tempDir, '.cookie');
+
+  const first = loadStoreWithFakeSafeStorage(fake);
+  assert.equal(first.writeSecretFile(cookieFile, 'MUSIC_U=still-readable'), true);
+  fs.copyFileSync(keyFile, path.join(tempDir, 'secret.key.unreadable-1790000000000-1.enc'));
+  fs.writeFileSync(keyFile, JSON.stringify({
+    version: 1,
+    key: Buffer.from('wrapped-by-a-lost-dpapi-context').toString('base64'),
+  }), 'utf8');
+
+  const second = loadStoreWithFakeSafeStorage(fake);
+  assert.equal(second.readSecretFile(cookieFile), 'MUSIC_U=still-readable');
+  assert.equal(countPrefixed(tempDir, 'secret.key.unreadable-'), 1,
+    'promoting the valid backup must not create another unreadable key backup');
+  assert.equal(fs.readFileSync(cookieFile, 'utf8').startsWith(second.PREFIX), true);
+  const third = loadStoreWithFakeSafeStorage(fake);
+  assert.equal(third.readSecretFile(cookieFile), 'MUSIC_U=still-readable');
+});

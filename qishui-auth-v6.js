@@ -559,9 +559,9 @@ class QishuiAuthRuntime {
     const scanUrl = officialScanUrl(data.qrcode_index_url);
     const qrDataUrl = await QRCode.toDataURL(scanUrl, {
       errorCorrectionLevel: 'M',
-      margin: 2,
-      width: 360,
-      color: { dark: '#000000', light: '#ffffff' },
+      margin: 3,
+      width: 480,
+      color: { dark: '#111111', light: '#efece4' },
     });
     envelope.data = { ...data, qrcode: qrDataUrl, scan_url: scanUrl };
     return envelope;

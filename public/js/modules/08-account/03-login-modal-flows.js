@@ -936,7 +936,7 @@ function updateLoginProviderUi() {
       : '当前环境不支持桌面授权桥；请在 MineTune 桌面版中连接 Spotify。';
     if (shell) {
       shell.classList.add('web-login-preview');
-      shell.classList.remove('qq-preview', 'netease-preview');
+      shell.classList.remove('qq-preview', 'netease-preview', 'qishui-preview');
     }
     if (qqPanel) {
       qqPanel.classList.add('show', 'spotify-guide-panel');
@@ -1005,6 +1005,7 @@ function updateLoginProviderUi() {
     shell.classList.toggle('web-login-preview', useWebPreview);
     shell.classList.toggle('qq-preview', isQQ);
     shell.classList.toggle('netease-preview', isNetease && canOpenNeteaseWeb);
+    shell.classList.toggle('qishui-preview', isQishui);
   }
   if (qqPanel) qqPanel.classList.toggle('show', isManualCookieProvider && manualCookieOpen);
   if (qqCookieToggle) {
