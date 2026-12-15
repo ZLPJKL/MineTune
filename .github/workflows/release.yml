@@ -60,18 +60,21 @@ jobs:
         run: npm run check:full
 
       - name: Build Windows installer
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npm run build:win -- --publish never
 
       - name: Build portable executable
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: npm run build:win:portable
 
       - name: Write checksum
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
           $files = @(Get-ChildItem dist -Filter 'MineTune-*-Setup.exe') + @(Get-ChildItem dist -Filter 'MineTune-*-Portable.exe')

@@ -1,7 +1,7 @@
 {
   "name": "minetune",
   "productName": "MineTune",
-  "version": "1.3.9",
+  "version": "1.3.10",
   "description": "MineTune：Windows 沉浸式音乐播放器，融合桌面模式、歌词舞台、粒子视觉和 3D 歌单架。基于 Mineradio 2.2.0 的 GPL-3.0 二创项目。",
   "author": "MineTune",
   "license": "GPL-3.0-only",
@@ -106,15 +106,17 @@
   "dependencies": {
     "gsap": "^3.15.0",
     "mpg123-decoder": "^1.0.3",
-    "music-metadata": "11.14.0",
-    "NeteaseCloudMusicApi": "^4.32.0",
+    "music-metadata": "11.16.1",
+    "NeteaseCloudMusicApi": "^4.34.1",
     "qrcode": "^1.5.4",
-    "undici": "7.28.0"
+    "undici": "7.30.5"
   },
   "overrides": {
-    "axios": "1.18.1",
-    "body-parser": "1.20.6",
-    "music-metadata": "11.14.0"
+    "axios": "1.22.0",
+    "basic-ftp": "6.2.6",
+    "body-parser": "1.20.9",
+    "express": "4.22.3",
+    "music-metadata": "11.16.1"
   },
   "devDependencies": {
     "electron": "^42.4.1",

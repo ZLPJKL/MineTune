@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.9**（Tag `v1.3.9`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.9 Release 资产：`MineTune-1.3.9-Setup.exe`、`MineTune-1.3.9-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.10**（Tag `v1.3.10`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.10 Release 资产：`MineTune-1.3.10-Setup.exe`、`MineTune-1.3.10-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -143,6 +143,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 ## CI 与发布自动化
 
 
-- `.github/workflows/release.yml`：推送 `v*` tag 时校验 tag 与 `package.json` 版本一致，在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`，然后构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release。CI 通过 `MINETUNE_SKIP_GPU_QA=1` 跳过依赖 GPU 的 Electron runtime smoke check（该检查仍保留给本地发版前执行）；无 WebGL 启动降级由 `test:e2e` 覆盖，任何环境下 WebGL 上下文不可用时该检查也会明确 `[SKIP]` 而不是挂起。`check:lyrics-hit` 与安装生命周期 QA 仍在发版前本地执行。
+- `.github/workflows/ci.yml`：推送到 `main`、向 `main` 提 PR 或手动触发时，在 `windows-latest` 上按顺序执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`；只读权限，不打包、不上传产物、不发布。
+- `.github/workflows/release.yml`：推送 `v*` tag 时校验 tag 与 `package.json` 版本一致，在 `windows-latest` 上执行 `npm test`、`npm run check`、`npm run test:e2e`、`npm run check:full`，然后构建 NSIS 安装包和便携版，生成 `SHA256SUMS.txt`，使用 `docs/RELEASE_NOTES_<tag>.md` 作为说明并上传到同名 GitHub Release；手动触发的 `workflow_dispatch` 只运行检查，不构建或发布。CI 通过 `MINETUNE_SKIP_GPU_QA=1` 跳过依赖 GPU 的 Electron runtime smoke check（该检查仍保留给本地发版前执行）；无 WebGL 启动降级由 `test:e2e` 覆盖，任何环境下 WebGL 上下文不可用时该检查也会明确 `[SKIP]` 而不是挂起。`check:lyrics-hit` 与安装生命周期 QA 仍在发版前本地执行。
 - 可选代码签名：在仓库 Secrets 中配置 `CSC_LINK`（base64 PFX 或证书地址）与 `CSC_KEY_PASSWORD`；未配置时生成未签名安装包，并保留 SHA-256 校验。
 - 本地 E2E：`npm run test:e2e` 启动隔离用户目录的 Electron，通过 CDP 验证启动、API 鉴权、登录面板、H 沉浸切换、免责声明和 Cookie 密文落盘。设置 `MINETUNE_E2E_EXECUTABLE=dist\win-unpacked\MineTune.exe` 后，同一套断言会针对打包后的可执行文件再跑一遍，用于验证 asar 内的资源读取与模块加载。
