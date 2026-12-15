@@ -188,13 +188,68 @@ async function main() {
     await click('#login-modal .login-panel-close');
     await sleep(250);
 
+    await evaluate(`(() => {
+      window.__e2eDiag = { events: [], calls: [] };
+      document.addEventListener('keydown', function (event) {
+        if (event.code === 'KeyH' || event.key === 'h') {
+          window.__e2eDiag.events.push({
+            target: event.target && event.target.tagName,
+            code: event.code,
+            key: event.key,
+            trusted: event.isTrusted,
+          });
+        }
+      }, true);
+      if (typeof window.handleConfiguredLocalHotkey === 'function' && !window.__e2eDiagWrapped) {
+        window.__e2eDiagWrapped = true;
+        const original = window.handleConfiguredLocalHotkey;
+        window.handleConfiguredLocalHotkey = function (event) {
+          let result;
+          try {
+            result = original.apply(this, arguments);
+          } catch (error) {
+            window.__e2eDiag.calls.push({ threw: String(error && error.stack || error) });
+            throw error;
+          }
+          window.__e2eDiag.calls.push({
+            code: event && event.code,
+            result: result,
+            bodyClass: document.body.className,
+            immersive: typeof immersiveMode !== 'undefined' ? immersiveMode : 'missing',
+          });
+          return result;
+        };
+      }
+      window.__e2eDiag.settings = (typeof hotkeySettings !== 'undefined' && hotkeySettings && hotkeySettings.local)
+        ? hotkeySettings.local.toggleImmersiveMode
+        : 'missing';
+      window.__e2eDiag.globals = {
+        handle: typeof window.handleConfiguredLocalHotkey,
+        toggle: typeof window.toggleImmersiveMode,
+        set: typeof window.setImmersiveMode,
+        typing: typeof window.isTypingTarget,
+      };
+      window.__e2eDiag.loginModal = document.getElementById('login-modal') && document.getElementById('login-modal').className;
+      window.__e2eDiag.hotkeyModal = document.getElementById('hotkey-modal') && document.getElementById('hotkey-modal').className;
+      window.__e2eDiag.hotkeyCapture = typeof hotkeyCaptureState !== 'undefined' ? String(hotkeyCaptureState) : 'missing';
+      window.__e2eDiag.body = document.body.className;
+      window.__e2eDiag.active = document.activeElement && (document.activeElement.tagName + '#' + (document.activeElement.id || ''));
+    })()`);
     assert.equal(await evaluate('document.body.classList.contains("immersive-mode")'), false);
     await pressH();
-    await waitFor(
-      () => evaluate('document.body.classList.contains("immersive-mode")'),
-      2000,
-      'immersive mode on',
-    );
+    let hWaitError = null;
+    try {
+      await waitFor(
+        () => evaluate('document.body.classList.contains("immersive-mode")'),
+        2000,
+        'immersive mode on',
+      );
+    } catch (error) {
+      hWaitError = error;
+    }
+    const hDiag = await evaluate('JSON.stringify(window.__e2eDiag)');
+    console.log('[e2e-diag] ' + hDiag + ' exceptions=' + JSON.stringify(exceptions.slice(-5)));
+    if (hWaitError) throw hWaitError;
     await pressH();
     await waitFor(
       () => evaluate('!document.body.classList.contains("immersive-mode")'),
