@@ -90,15 +90,15 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
   assert.equal(isProviderMediaCdnHostname('y.gtimg.cn'), true);
   assert.equal(isProviderMediaCdnHostname('thirdqq.qlogo.cn'), true);
   assert.equal(isProviderMediaCdnHostname('q1.qlogo.cn'), true);
-  assert.equal(isProviderMediaCdnHostname('v26-web.douyinvod.com'), true);
-  assert.equal(isProviderMediaCdnHostname('p3.douyinpic.com'), true);
-  assert.equal(isProviderMediaCdnHostname('p1.byteimg.com'), true);
+  assert.equal(isProviderMediaCdnHostname('fs.w.kugou.com'), true);
+  assert.equal(isProviderMediaCdnHostname('imge.kugou.com'), true);
+  assert.equal(isProviderMediaCdnHostname('singerimg.kugou.com'), true);
   assert.equal(isProviderMediaCdnHostname('music.126.net.evil.example'), false);
   assert.equal(isProviderMediaCdnHostname('notmusic.126.net'), false);
-  assert.equal(isProviderMediaCdnHostname('2937web.cdn-qishui.com'), false);
-  assert.equal(isProviderMediaCdnHostname('cdn-qishui.com'), false);
   assert.equal(isProviderMediaCdnHostname('www.ixigua.com'), false);
-  assert.equal(isProviderMediaCdnHostname('fs.w.kugou.com'), false);
+  assert.equal(isProviderMediaCdnHostname('douyinvod.com'), false);
+  assert.equal(isProviderMediaCdnHostname('douyinpic.com'), false);
+  assert.equal(isProviderMediaCdnHostname('byteimg.com'), false);
   assert.equal(isProviderMediaCdnHostname('audio-cf.spotifycdn.com'), false);
   assert.equal(isProviderMediaCdnHostname('qpic.cn'), false);
   assert.equal(isProviderMediaCdnHostname('music.tc.qq.com'), false);
@@ -113,17 +113,17 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
     'https://y.gtimg.cn/music/photo_new/cover.jpg',
     'https://thirdqq.qlogo.cn/g?b=qq&nk=10000&s=100',
     'https://q1.qlogo.cn/g?b=qq&nk=10000&s=100',
-    'https://v26-web.douyinvod.com/media.m4a',
-    'https://p3.douyinpic.com/media.jpg',
-    'https://p1.byteimg.com/media.jpg',
+    'https://fs.w.kugou.com/media.mp3',
+    'https://imge.kugou.com/cover.jpg',
+    'https://singerimg.kugou.com/avatar.jpg',
   ]) {
     assert.equal((await validateOutboundUrl(url, { lookup: fakeLookup })).hostname, new URL(url).hostname);
   }
   for (const url of [
-    'https://2937web.cdn-qishui.com/asset.js',
-    'https://cdn-qishui.com/asset.js',
     'https://www.ixigua.com/media.mp4',
-    'https://fs.w.kugou.com/media.mp3',
+    'https://v26-web.douyinvod.com/media.m4a',
+    'https://p3.douyinpic.com/media.jpg',
+    'https://p1.byteimg.com/media.jpg',
     'https://audio-cf.spotifycdn.com/media.mp3',
     'https://qpic.cn/media.jpg',
     'https://music.tc.qq.com/media.mp3',

@@ -35,9 +35,9 @@ assert(
 );
 
 [
-  '/api/qishui/song/like',
-  '/api/qishui/playlist/add-song',
-  '/api/qishui/song/comments',
+  '/api/kugou/song/like',
+  '/api/kugou/playlist/add-song',
+  '/api/kugou/song/url',
   '/api/album/subscribe',
   '/api/playlist/subscribe',
   '/api/song/comments',
@@ -56,9 +56,8 @@ assert(
   'liked-state identity must remain provider scoped'
 );
 assert(
-  /\/api\/qishui\/playlist\/collect/.test(playlistDetail)
-    && /\/api\/playlist\/subscribe/.test(playlistDetail),
-  'playlist collection must remain wired for each supported provider'
+  /\/api\/playlist\/subscribe/.test(playlistDetail),
+  'playlist collection must remain wired for the supported provider'
 );
 
 console.log('[OK] Platform account actions, provider-affine listen reports, and truthful duration-sync boundaries are guarded.');

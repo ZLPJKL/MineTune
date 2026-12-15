@@ -342,27 +342,6 @@ function runHomeDailyRecommendationRegressionCheck() {
   process.stdout.write(result.stdout || '');
 }
 
-function runQishuiProviderDistributionRegressionCheck() {
-  logStep('Qishui provider distribution, entitlement, and signed Passport QR regression');
-  const testFiles = [
-    path.join(appRoot, 'tests', 'qishui-provider-distribution.test.js'),
-    path.join(appRoot, 'tests', 'qishui-passport-qr-login.test.js'),
-    path.join(appRoot, 'tests', 'qishui-session-recovery.test.js'),
-    path.join(appRoot, 'tests', 'qishui-entitlement-cache.test.js'),
-    path.join(appRoot, 'tests', 'qishui-tier-rights.test.js'),
-  ];
-  const result = spawnSync(process.execPath, ['--test'].concat(testFiles), {
-    cwd: appRoot,
-    encoding: 'utf8'
-  });
-  if (result.status !== 0) {
-    process.stdout.write(result.stdout || '');
-    process.stderr.write(result.stderr || '');
-    fail('Qishui provider distribution/entitlement/QR regression failed');
-  }
-  process.stdout.write(result.stdout || '');
-}
-
 function parseCombinedIndexModules() {
   logStep('Combined index module parse');
   const publicDir = path.join(appRoot, 'public');
@@ -1416,7 +1395,7 @@ function checkLyricScrollPerformanceGuard() {
   if (!/requestStageLyricWarmup\('setParticleLyricsSilently'/.test(fxBindText) || !/scheduleStageLyricPrewarm\('setParticleLyricsSilently', 48\)/.test(fxBindText) || !/scheduleStageLyricFullTrackWarmup\('track-ready', 220\)/.test(fxBindText)) {
     fail('silent lyric activation must also use the warmup/prewarm path');
   }
-  if (!/function scheduleQueueLyricPrefetch/.test(lyricText) || !/async function runQueueLyricPrefetch/.test(lyricText) || !/if \(audio && audio\.paused\) return false;/.test(lyricText) || /\/api\/(?:song\/url|qq\/song\/url|kugou\/song\/url|qishui\/song\/url|spotify\/song\/url)/.test(lyricText) || !/scheduleQueueLyricPrefetch\(idx, 2400\)/.test(playbackText)) {
+  if (!/function scheduleQueueLyricPrefetch/.test(lyricText) || !/async function runQueueLyricPrefetch/.test(lyricText) || !/if \(audio && audio\.paused\) return false;/.test(lyricText) || /\/api\/(?:song\/url|qq\/song\/url|kugou\/song\/url|spotify\/song\/url)/.test(lyricText) || !/scheduleQueueLyricPrefetch\(idx, 2400\)/.test(playbackText)) {
     fail('queue lyric prefetch must stay isolated from audio URL switching and only run after playback is stable');
   }
   if (!/function shouldDeferStageLyricSyncBuild/.test(stageText) || !/showStageLine\(displayPayload, false, \{ noSyncBuild: true \}\)/.test(stageText)) {
@@ -1563,7 +1542,7 @@ function checkPersistentCacheStorageGuard() {
   if (!/const CACHE_SETTINGS_FILE/.test(mainText) || !/const LYRIC_CACHE_MAX_BYTES = 96 \* 1024 \* 1024/.test(mainText) || !/function defaultCacheRootPath\(\)/.test(mainText) || !/const cacheDirName = String\(APP_METADATA\.runtimeName \|\| APP_PACKAGE_INFO\.productName/.test(mainText) || !/path\.join\(dDrive, cacheDirName\)/.test(mainText) || setNameAt < 0 || firstUserDataLookupAt < 0 || setNameAt > firstUserDataLookupAt || !/const STABLE_USER_DATA_PATH = STARTUP_QA_USER_DATA_PATH \|\| path\.join\(app\.getPath\('appData'\), APP_NAME\)/.test(mainText) || !/app\.setPath\('userData', STABLE_USER_DATA_PATH\)/.test(mainText) || !/app\.setPath\('sessionData', chromiumSessionDataPath\(cacheSettings\)\)/.test(mainText) || !/const currentChromiumPath = app\.getPath\('sessionData'\)/.test(mainText) || !/MINETUNE_BEAT_CACHE_DIR = cacheSettings\.beatmapsPath/.test(mainText) || !/nativePath:\s*path\.join\(rootPath, 'native-helper-temp'\)/.test(mainText) || !/const NATIVE_HELPER_TEMP_PATH = INITIAL_CACHE_SETTINGS\.nativePath/.test(mainText) || !/activeWallpaperEnginePath/.test(mainText) || !/wallpaperEngineBytes/.test(mainText)) {
     fail('desktop cache settings must keep app-owned userData stable and route Chromium sessionData plus beatmaps to the configurable cache root');
   }
-  if (!/function migrateMisplacedAppOwnedFiles\(\)/.test(mainText) || !/APP_OWNED_MIGRATION_FILES/.test(mainText) || !/process\.env\.QISHUI_COOKIE_FILE = path\.join\(STABLE_USER_DATA_PATH, '\.qishui-cookie'\)/.test(mainText) || !/process\.env\.SPOTIFY_TOKEN_FILE = path\.join\(STABLE_USER_DATA_PATH, '\.spotify-token\.json'\)/.test(mainText)) {
+  if (!/function migrateMisplacedAppOwnedFiles\(\)/.test(mainText) || !/APP_OWNED_MIGRATION_FILES/.test(mainText) || !/process\.env\.KUGOU_COOKIE_FILE = path\.join\(STABLE_USER_DATA_PATH, '\.kugou-cookie'\)/.test(mainText) || !/process\.env\.SPOTIFY_TOKEN_FILE = path\.join\(STABLE_USER_DATA_PATH, '\.spotify-token\.json'\)/.test(mainText)) {
     fail('provider credentials must migrate out of the old Chromium cache path and remain under stable userData');
   }
   if (!/minetune-cache-get-settings/.test(mainText) || !/minetune-cache-set-settings/.test(mainText) || !/minetune-cache-read-lyric/.test(mainText) || !/minetune-cache-write-lyric/.test(mainText) || !/crypto\.createHash\('sha256'\)/.test(mainText) || !/pruneLyricCache/.test(mainText)) {
@@ -1678,129 +1657,6 @@ function checkLyricVerticalFloatToggleGuard() {
     fail('row lyric layers must also stop vertical jitter when the toggle is off');
   }
   console.log('[OK] Lyric vertical float toggle is wired through UI, persistence, archive, and render layers.');
-}
-
-function checkQishuiProviderGuard() {
-  logStep('Qishui provider guard');
-  const qishuiText = fs.readFileSync(path.join(appRoot, 'qishui-api.js'), 'utf8');
-  const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
-  const cssText = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
-  const coreStoreText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '00-state', '00-core-stores.js'), 'utf8');
-  const playlistShellText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '01-playlist-panel-shell.js'), 'utf8');
-  const playlistDetailText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '02-playlist-detail.js'), 'utf8');
-  const playlistLoadText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '03-podcast-playlist-loaders.js'), 'utf8');
-  const shelfCoreText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '01-manager-core.js'), 'utf8');
-  const shelfContentText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '03-content-list-manager.js'), 'utf8');
-  const homeText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '05-playback', '03-home-discover-weather.js'), 'utf8');
-  const qishuiLoginText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '03-login-modal-flows.js'), 'utf8');
-  const qishuiStatusText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '02-login-status.js'), 'utf8');
-  const accountLogoutText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '08-account', '04-user-modal-logout.js'), 'utf8');
-  const desktopMainText = fs.readFileSync(path.join(appRoot, 'desktop', 'main.js'), 'utf8');
-  const desktopPreloadText = fs.readFileSync(path.join(appRoot, 'desktop', 'preload.js'), 'utf8');
-  const qishuiPassportText = fs.readFileSync(path.join(appRoot, 'qishui-auth-v6.js'), 'utf8');
-  const qishuiQrBridgeText = fs.readFileSync(path.join(appRoot, 'qishui-qr-login.js'), 'utf8');
-  const indexText = fs.readFileSync(path.join(appRoot, 'public', 'index.html'), 'utf8');
-  if (!/QISHUI_PUBLIC_SEARCH_URL/.test(qishuiText) || !/api-vehicle\.volcengine\.com\/v2\/search\/type/.test(qishuiText) || !/function handleQishuiPublicSearch/.test(qishuiText)) {
-    fail('Qishui must keep a public search fallback so the provider is usable before OAuth credentials are bundled');
-  }
-  if (!/QISHUI_PUBLIC_CONTENTS_URL/.test(qishuiText) || !/api-vehicle\.volcengine\.com\/v2\/custom\/contents/.test(qishuiText) || !/function fetchQishuiPublicDetail/.test(qishuiText)) {
-    fail('Qishui lyric/detail fallback must stay available for public search results');
-  }
-  if (/vsaa\.cn|QISHUI_VIP_PROXY|music\.qishui\.vip/.test(qishuiText)) {
-    fail('Qishui playback must not depend on third-party VIP/proxy endpoints');
-  }
-  if (!/search: tokenConfigured \|\| webSession \|\| QISHUI_PUBLIC_ENABLED/.test(qishuiText) || !/loggedIn: webSession/.test(qishuiText) || !/请使用抖音 App 扫描 MineTune 中的汽水官方二维码/.test(qishuiText)) {
-    fail('Qishui status must keep public catalogue readiness separate from an authenticated Passport Web session');
-  }
-  const oldQishuiCredentialPrompt = new RegExp('当前版本还没有内置' + '抖音开放平台应用凭证');
-  if (!/function qishuiPublicSearchReady/.test(qishuiLoginText) || !/function openQishuiPublicSearch/.test(qishuiLoginText) || !/refreshBtn\.onclick = isQishui \? openQishuiWebLogin :/.test(qishuiLoginText) || oldQishuiCredentialPrompt.test(qishuiLoginText)) {
-    fail('Qishui login modal must retain public search separately from official Passport QR authentication');
-  }
-  if (!/searchReady/.test(qishuiStatusText) || !/capabilities\.search/.test(qishuiStatusText)) {
-    fail('Qishui frontend status must expose public search readiness separately from OAuth login');
-  }
-  if (!/require\('\.\/qishui-qr-login'\)/.test(serverText) || !/\/api\/qishui\/login\/qrcode/.test(serverText) || !/\/api\/qishui\/login\/check/.test(serverText) || /pn === '\/api\/qishui\/login\/(?:token|cookie)'/.test(serverText)) {
-    fail('Qishui login server must expose only the signed Passport QR create/check boundary');
-  }
-  if (!/persist:minetune-qishui-auth-v6/.test(qishuiPassportText) || !/a_bogus/.test(qishuiPassportText) || !/check_qrconnect/.test(qishuiPassportText) || !/secondVerify/.test(qishuiPassportText) || !/createQishuiQrLoginBridge/.test(qishuiQrBridgeText)) {
-    fail('Qishui Passport QR must retain the isolated signing runtime, a_bogus validation, polling, persistence, and MFA bridge');
-  }
-  if (!/pollQishuiQr/.test(qishuiLoginText) || !/请使用抖音 App 扫码并确认登录/.test(qishuiLoginText) || /读取本机汽水|本机会话|Token 导入|submitQishuiTokenLogin|openQishuiMusicLogin/.test(qishuiLoginText)) {
-    fail('Qishui login UI must use only the official in-panel QR flow');
-  }
-  if (/ipcMain\.handle\('qishui-music-open-login'/.test(desktopMainText) || /openQishuiMusicLogin/.test(desktopPreloadText) || !/await qishuiQrLogin\.clear\(\)/.test(desktopMainText)) {
-    fail('Qishui desktop bridge must remove the old login-window IPC and await Passport partition cleanup');
-  }
-  if (!/汽水音乐已扫码登录/.test(accountLogoutText) || !/按账号权益播放/.test(accountLogoutText) || /本机汽水会话|OpenAPI token/.test(accountLogoutText)) {
-    fail('Qishui account status must describe the official QR session without exposing legacy import modes');
-  }
-  if (!/官方扫码 \/ 抖音确认/.test(indexText) || /本地会话 \/ PC 客户端/.test(indexText)) {
-    fail('Qishui login node must identify the official QR flow');
-  }
-  if (!/\/luna\/pc\/me/.test(qishuiText) || !/\/luna\/pc\/user\/playlist/.test(qishuiText) || !/\/luna\/pc\/playlist\/detail/.test(qishuiText) || !/function qishuiPcAppParams/.test(qishuiText) || !/pcApp: true/.test(qishuiText) || !/count: Math\.min\(100/.test(qishuiText) || /\/luna\/pc\/playlist\/detail[\s\S]{0,260}cnt:/.test(qishuiText)) {
-    fail('Qishui playlist sync must use PC app APIs with user playlist, count/next_cursor, and LunaPC headers');
-  }
-  if (!/function qishuiImageUrl/.test(qishuiText) || !/~c5_375x375\.jpg/.test(qishuiText) || !/~c5_300x300\.jpg/.test(qishuiText) || !/directPlayable: true/.test(qishuiText)) {
-    fail('Qishui playlist tracks must build full urls+uri covers and mark PC-session tracks as directly playable');
-  }
-  if (!/\/luna\/pc\/track_v2/.test(qishuiText) || !/function fetchQishuiPcTrackV2/.test(qishuiText) || !/function resolveQishuiDownloadInfo/.test(qishuiText) || !/play_info_list/.test(qishuiText) || !/url_player_info/.test(qishuiText) || !/video_model/.test(qishuiText)) {
-    fail('Qishui playback must resolve PC track_v2 audio from play_info_list, url_player_info, or video_model');
-  }
-  const qishuiSongRouteStart = serverText.indexOf("if (pn === '/api/qishui/song/url')");
-  const qishuiSongRouteEnd = serverText.indexOf("if (pn === '/api/qishui/lyric')", qishuiSongRouteStart);
-  const qishuiSongRouteText = serverText.slice(qishuiSongRouteStart, qishuiSongRouteEnd);
-  if (qishuiSongRouteStart < 0 || qishuiSongRouteEnd <= qishuiSongRouteStart ||
-      !/handleQishuiSongUrl\(\{/.test(qishuiSongRouteText) ||
-      !/quality: url\.searchParams\.get\('quality'\)/.test(qishuiSongRouteText) ||
-      !/\}, qishuiCookie\)/.test(qishuiSongRouteText)) {
-    fail('server.js must pass the saved Qishui cookie into /api/qishui/song/url');
-  }
-  if (!/TrackDecryptor/.test(serverText) || !/qishui-audio-decryptor/.test(serverText) || !/function getQishuiDecryptedAudio/.test(serverText) || !/audioUrl\.includes\('#auth='\)/.test(serverText) || !/sendAudioBuffer/.test(serverText)) {
-    fail('Qishui encrypted #auth audio must be decrypted by /api/audio with Range support');
-  }
-  if (!/function handleQishuiUserPlaylists/.test(qishuiText) || !/function handleQishuiPlaylistTracks/.test(qishuiText) || !/QISHUI_VIRTUAL_FEED_PLAYLIST_ID/.test(qishuiText) || !/userPlaylists: configured/.test(qishuiText)) {
-    fail('Qishui must expose a login-backed virtual playlist for the normal playlist/shelf pipeline');
-  }
-  const webLibraryStart = qishuiText.indexOf('async function fetchQishuiWebLibrary');
-  const webLibraryEnd = qishuiText.indexOf('\nasync function handleQishuiStatus', webLibraryStart);
-  const webLibraryText = qishuiText.slice(webLibraryStart, webLibraryEnd);
-  if (webLibraryStart < 0 || webLibraryEnd <= webLibraryStart || !/if \(\/created\|collection\|collect\/i\.test\(label\)\)/.test(webLibraryText) || !/extractQishuiPlaylistCards\(json\)/.test(webLibraryText)) {
-    fail('Qishui library sync must only extract playlist cards from created/collection responses, never profile or recent-track payloads');
-  }
-  if (!/async function handleQishuiSearch\(keywords, limit, cookieText, offset\)/.test(qishuiText) || !/handleQishuiStatus\(cookieText\)/.test(qishuiText) || !/qishuiCookieFingerprint\(cookieText\)/.test(qishuiText) || !/handleQishuiSearch\(kw, limit, qishuiCookie, offset\)/.test(serverText)) {
-    fail('Qishui search status and cache keys must use the saved web-session cookie');
-  }
-  if (!/function fetchQishuiWebLibraryFeedFallback/.test(qishuiText) || !/qishui-web-library-fallback/.test(qishuiText) || !/fetchQishuiWebPlaylistTracks\(pl\.id/.test(qishuiText)) {
-    fail('Qishui web feed must fall back to liked/recent/playlist detail when the upstream feed endpoint returns 404');
-  }
-  if (!/function handleQishuiStatus/.test(qishuiText) || !/my_info/.test(qishuiText) || !/profileReady/.test(qishuiText) || !/handleQishuiStatus\(qishuiCookie\)/.test(serverText)) {
-    fail('Qishui status must read the real PC account profile from /luna/pc/me my_info');
-  }
-  if (!/likedCard\.trackCount/.test(qishuiText) || !/likedCard\.cover/.test(qishuiText) || !/profile\.nickname/.test(qishuiText)) {
-    fail('Qishui liked playlist must keep the real liked-card cover/count and account creator while deferring detail loading');
-  }
-  if (!/\/api\/qishui\/user\/playlists/.test(serverText) || !/\/api\/qishui\/playlist\/tracks/.test(serverText)) {
-    fail('server.js must route Qishui user playlists and playlist track detail endpoints');
-  }
-  if (!/qishuiPlaylists/.test(coreStoreText) || !/if \(provider === 'qishui'\) return '\/api\/qishui\/user\/playlists'/.test(playlistShellText) || !/builtInPlaylists\.concat\(neteasePlaylists, qqPlaylists, kugouPlaylists, qishuiPlaylists, spotifyPlaylists\)/.test(playlistShellText)) {
-    fail('playlist panel refresh must merge Qishui playlists with the other providers');
-  }
-  if (!/normalizePlaylistProvider/.test(playlistDetailText) || !/\/api\/qishui\/playlist\/tracks/.test(playlistDetailText) || !/qishui:' \+ id/.test(playlistDetailText) || !/汽水音乐歌单/.test(playlistDetailText)) {
-    fail('playlist panel detail must open and play Qishui playlists via the Qishui endpoint');
-  }
-  if (!/function playlistQueueSource/.test(playlistLoadText) || !/raw\.indexOf\('qishui:'\)/.test(playlistLoadText) || !/playlistTracksEndpoint\(source\.provider/.test(playlistLoadText)) {
-    fail('whole-playlist queue loading must support qishui: playlist ids');
-  }
-  if (!/provider === 'qishui'/.test(shelfCoreText) || !/qishui:'/.test(shelfCoreText) || !/\/api\/qishui\/playlist\/tracks/.test(shelfContentText)) {
-    fail('3D shelf must display and drill into Qishui playlists through the Qishui endpoint');
-  }
-  if (!/网易云 \/ QQ \/ 酷狗 \/ 汽水/.test(homeText) || !/hasAnyPlatformLogin\(\)/.test(homeText) || /网易云 \/ QQ 音乐/.test(homeText)) {
-    fail('Home discover must acknowledge Qishui/Kugou login playlists instead of only Netease/QQ');
-  }
-  if (!/lyric-glow-enable-btn/.test(indexText) || !/lyric-glow-beat-btn/.test(indexText)) {
-    fail('Lyric glow back-layer controls must stay visible in the lyric appearance panel');
-  }
-  console.log('[OK] Qishui search/lyric fallback stays usable without third-party playback proxy.');
 }
 
 async function checkSpotifyRemovalGuard() {
@@ -1945,7 +1801,7 @@ async function checkProviderFallbackTerminalStateGuard() {
   if (!/function sourceFallbackProviderReady/.test(fallbackText) || !/status\.playbackKeyReady === true/.test(fallbackText) || !/function alternatePlaybackProviders/.test(fallbackText) || /if \(provider === 'netease'\) return 'qq'/.test(fallbackText)) {
     fail('automatic fallback must only select logged-in direct providers with complete playback authorization');
   }
-  if (!/SOURCE_FALLBACK_SEARCH_TIMEOUT_MS\s*=\s*6500/.test(fallbackText) || !/apiJson\(url, \{ timeoutMs: SOURCE_FALLBACK_SEARCH_TIMEOUT_MS \}\)/.test(fallbackText) || !/SOURCE_FALLBACK_RECOVERY_TIMEOUT_MS\s*=\s*20000/.test(fallbackText) || !/function awaitSourceFallbackBudget/.test(fallbackText) || (playbackText.match(/timeoutMs:\s*9000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*14000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*15000/g) || []).length < 4 || (playbackText.match(/timeoutMs:\s*20000/g) || []).length < 2) {
+  if (!/SOURCE_FALLBACK_SEARCH_TIMEOUT_MS\s*=\s*6500/.test(fallbackText) || !/apiJson\(url, \{ timeoutMs: SOURCE_FALLBACK_SEARCH_TIMEOUT_MS \}\)/.test(fallbackText) || !/SOURCE_FALLBACK_RECOVERY_TIMEOUT_MS\s*=\s*20000/.test(fallbackText) || !/function awaitSourceFallbackBudget/.test(fallbackText) || (playbackText.match(/timeoutMs:\s*9000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*14000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*15000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*20000/g) || []).length < 2) {
     fail('fallback search, normal source resolution, and gapless source resolution must all be time-bounded');
   }
   if (!/alternateData[\s\S]{0,220}!alternateData\.url[\s\S]{0,320}playQueue\[idx\] = committedCandidate/.test(fallbackText) || !/fallbackStarted === true[\s\S]{0,180}已自动切换音源/.test(fallbackText) || !/function restoreSourceFallbackQueueItem/.test(fallbackText)) {
@@ -2165,10 +2021,10 @@ async function checkProviderFallbackTerminalStateGuard() {
     setTimeout,
     clearTimeout,
     requestAnimationFrame(fn) { fn(); },
-    normalizePlaybackProvider(provider) { return ['qq', 'kugou', 'qishui', 'spotify'].includes(provider) ? provider : 'netease'; },
+    normalizePlaybackProvider(provider) { return ['qq', 'kugou', 'spotify'].includes(provider) ? provider : 'netease'; },
     songProviderKey(song) { return song && song.provider || 'netease'; },
     platformStatus(provider) { return status[provider] || { loggedIn: false }; },
-    accountProviderOrder() { return ['netease', 'qq', 'kugou', 'qishui', 'spotify']; },
+    accountProviderOrder() { return ['netease', 'qq', 'kugou', 'spotify']; },
     providerVipLevel() { return 'none'; },
     queueItemKey(song) { return (song && song.provider || '') + ':' + (song && (song.id || song.mid) || ''); },
     hydrateCustomCover(song) { return song; },
@@ -2310,7 +2166,7 @@ function checkSearchGlassEntranceGuard() {
     /Promise\.allSettled\(fetchProviders\.map\(function\s*\(provider\)/.test(searchText) &&
     /function loadNextMusicSearchPage\(expectedKey\)/.test(searchText) &&
     /new IntersectionObserver/.test(searchText) &&
-    /mergeSongSearchResults\(neteaseSongs,\s*qqSongs,\s*kugouSongs,\s*qishuiSongs,\s*spotifySongs/.test(searchText);
+    /mergeSongSearchResults\(neteaseSongs,\s*qqSongs,\s*kugouSongs,\s*spotifySongs/.test(searchText);
   const searchFusionRankingOk =
     /function searchPopularityScore\(song,\s*sourceIndex\)/.test(searchText) &&
     /function searchCanonicalSongKey\(song\)/.test(searchText) &&
@@ -2423,7 +2279,7 @@ function checkQQVipStatusSyncGuard() {
     fail('QQ login status must include an explicit forceable VIP probe instead of relying only on profile fields');
   }
   if (!/function refreshQQConfiguredCookieStore/.test(serverText) || /function getQQLoginInfo[\s\S]{0,220}refreshConfiguredCookieStores\(true\)/.test(serverText)) {
-    fail('QQ force refresh must only reload QQ cookies and must not refresh Qishui/Kugou/Netease stores');
+    fail('QQ force refresh must only reload QQ cookies and must not refresh Kugou/Netease stores');
   }
   if (!/function normalizeQQVipPayload/.test(serverText) || !/qqVipObjectLooksExpired/.test(serverText) || !/vipProbeAvailable/.test(serverText) ||
       !/decision:\s*'unknown'/.test(vipModuleText) || !/resolveQQVipFromProbes/.test(vipModuleText)) {
@@ -2506,10 +2362,10 @@ async function checkProviderAuthCookiePathGuard() {
   const playlistLoadText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '03-podcast-playlist-loaders.js'), 'utf8');
   const cssText = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
 
-  if (!/function getCookieFile\(\)/.test(serverText) || !/function getQQCookieFile\(\)/.test(serverText) || !/function getQishuiCookieFile\(\)/.test(serverText)) {
+  if (!/function getCookieFile\(\)/.test(serverText) || !/function getQQCookieFile\(\)/.test(serverText) || !/function getKugouCookieFile\(\)/.test(serverText)) {
     fail('provider cookie files must be resolved lazily after Electron sets userData env paths');
   }
-  if (/const\s+(COOKIE_FILE|QQ_COOKIE_FILE|KUGOU_COOKIE_FILE|QISHUI_COOKIE_FILE)\s*=\s*process\.env\./.test(serverText)) {
+  if (/const\s+(COOKIE_FILE|QQ_COOKIE_FILE|KUGOU_COOKIE_FILE)\s*=\s*process\.env\./.test(serverText)) {
     fail('server.js must not capture provider cookie env paths in startup constants');
   }
   if (!/configuredCookieStores/.test(serverText) || !/refreshConfiguredCookieStores\(false\)/.test(serverText) || !/saveConfiguredCookieStore/.test(serverText)) {
@@ -2729,9 +2585,6 @@ function checkPlaybackResumeRecoveryGuard() {
   }
   if (!/function schedulePlaybackStallRecovery/.test(controlsText) || !/ensureAudiblePlaybackGain\('resume-stall-before-refresh'\)/.test(controlsText) || !/recoverCurrentTrackPlaybackFromFreshUrl\('play-rejected'/.test(controlsText)) {
     fail('playback resume recovery must cover rejected play() and stalled media after WebAudio checks');
-  }
-  if (!/function trackSwitchStallRecoveryAllowed/.test(controlsText) || !/playbackResumeProvider\(song\) === 'qishui'/.test(controlsText) || !/\(opts\.trackSwitch \|\| opts\.manual \|\| opts\.fastResume\)/.test(controlsText) || !/function nudgeQishuiTrackStart/.test(controlsText) || !/qishui-track-start-stalled/.test(controlsText) || /if \(opts\.trackSwitch && !opts\.resumeRecovery\) return;/.test(controlsText)) {
-    fail('Qishui auto-next start stalls must be watched, nudged, and refreshed instead of skipping track-switch recovery');
   }
   if (
     !/resumeRecovery: !!opts\.resumeRecovery/.test(playbackText)
@@ -3011,10 +2864,7 @@ function checkInternalBetaPackagingGuard() {
   }
   const requiredRuntimeFiles = [
     'security/**/*',
-    'qishui-auth-v6.js',
-    'qishui-qr-login.js',
-    'qishui-auth-v6/**/*',
-    'qishui-audio-decryptor/**/*',
+    '*-api.js',
   ];
   const packageBuildFiles = pkg.build && Array.isArray(pkg.build.files) ? pkg.build.files : [];
   const betaBuildFiles = Array.isArray(beta.files) ? beta.files : [];
@@ -3039,8 +2889,8 @@ function checkInternalBetaPackagingGuard() {
     fail('desktop runtime must read beta name/AppUserModelID from package metadata');
   }
   const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
-  if (!/qishui-audio-decryptor\/track-decryptor/.test(serverText)) {
-    fail('server qishui decryptor dependency must stay covered by package files');
+  if (!/require\('\.\/kugou-api'\)/.test(serverText)) {
+    fail('server Kugou provider dependency must stay covered by the wildcard API package files');
   }
   if (!/local\.disabled === true/.test(serverText) || !/provider === 'none'/.test(serverText)) {
     fail('server update config must support disabled internal beta update metadata');
@@ -5215,7 +5065,7 @@ async function checkLargePlaylistVirtualizationGuard() {
   const loaderText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '06-lyrics', '03-podcast-playlist-loaders.js'), 'utf8');
   const shelfText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '01-manager-core.js'), 'utf8');
   const shelfContentText = fs.readFileSync(path.join(appRoot, 'public', 'js', 'modules', '04-shelf', '03-content-list-manager.js'), 'utf8');
-  const qishuiText = fs.readFileSync(path.join(appRoot, 'qishui-api.js'), 'utf8');
+  const kugouText = fs.readFileSync(path.join(appRoot, 'kugou-api.js'), 'utf8');
   const serverText = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
   const cssText = fs.readFileSync(path.join(appRoot, 'public', 'css', 'index.css'), 'utf8');
 
@@ -5225,8 +5075,8 @@ async function checkLargePlaylistVirtualizationGuard() {
   if (!/neteasePlaylistTrackIndexCache/.test(serverText) || !/fetchNeteasePlaylistTrackIndex/.test(serverText) || !/NETEASE_TRACK_STREAM_PAGE_SIZE/.test(serverText)) {
     fail('Netease large-playlist pages must reuse one bounded track-id index instead of reparsing the whole playlist per page');
   }
-  if (/targetCount\s*=\s*Math\.min\(240/.test(qishuiText) || !/qishuiWebPlaylistCursorCache/.test(qishuiText)) {
-    fail('Qishui playlist pagination must not stop at 240 and must reuse cursor state');
+  if (!/async function handleKugouPlaylistTracks/.test(kugouText) || !/exports\.handleKugouPlaylistTracks/.test(kugouText) && !/\bhandleKugouPlaylistTracks,/.test(kugouText)) {
+    fail('Kugou playlist pagination handler must stay wired for large playlists');
   }
   if (!/function rebindShelfCard/.test(shelfText) || !/function rebindContentRow/.test(shelfContentText)) {
     fail('3D shelf cards and detail rows must reuse their GPU-backed objects');
@@ -5283,7 +5133,7 @@ async function checkLargePlaylistVirtualizationGuard() {
     PLAYLIST_DETAIL_INITIAL_RENDER: 96,
     window: { innerHeight: 900 },
     songCoverSrc: () => '',
-    normalizePlaylistProvider: provider => provider === 'minetune' ? 'minetune' : (['qq', 'kugou', 'qishui', 'spotify'].includes(provider) ? provider : 'netease'),
+    normalizePlaylistProvider: provider => provider === 'minetune' ? 'minetune' : (['qq', 'kugou', 'spotify'].includes(provider) ? provider : 'netease'),
     escHtml: value => String(value == null ? '' : value),
     Math,
     Number,
@@ -5304,7 +5154,7 @@ async function checkLargePlaylistVirtualizationGuard() {
     playlistCatalogRevision: 1,
     userPlaylists: Array.from({ length: 5000 }, (_, index) => ({ provider: 'netease', id: String(index + 1), name: 'Playlist ' + index })),
     playlistPanelDetailState: { key: '', loading: false, tracks: [], total: 0, error: '' },
-    normalizePlaylistProvider: provider => ['qq', 'kugou', 'qishui', 'spotify'].includes(provider) ? provider : 'netease',
+    normalizePlaylistProvider: provider => ['qq', 'kugou', 'spotify'].includes(provider) ? provider : 'netease',
     playlistCardPriority: () => 1,
     playlistPanelKey: (provider, id) => provider + ':' + id,
     window: { innerHeight: 900 },
@@ -5534,7 +5384,6 @@ async function main() {
   runCuratedVisualPresetsRegressionCheck();
   runVisualClarityAndPortraitFullscreenRegressionCheck();
   runQQVipEntitlementRegressionCheck();
-  runQishuiProviderDistributionRegressionCheck();
   runProviderRemovalDiyCinemaRegressionCheck();
   runVisualPerformanceControlsRegressionCheck();
   runPlatformAccountSyncGuardCheck();
@@ -5556,7 +5405,6 @@ async function main() {
   checkExternalUpdatePageBridgeGuard();
   checkLyricTranslationCompletenessGuard();
   checkLyricVerticalFloatToggleGuard();
-  checkQishuiProviderGuard();
   checkSpotifyRemovalGuard();
   checkPlaybackControlBadgesGuard();
   await checkProviderFallbackTerminalStateGuard();

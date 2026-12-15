@@ -75,7 +75,7 @@ function currentResumeSeconds(fallback) {
 function canRefreshCurrentPlaybackUrlForResume(song) {
   if (!song || song.type === 'local' || song.source === 'local' || song.localUrl) return false;
   var provider = normalizePlaybackProvider(songProviderKey(song));
-  return provider === 'netease' || provider === 'qq' || provider === 'kugou' || provider === 'qishui';
+  return provider === 'netease' || provider === 'qq' || provider === 'kugou';
 }
 
 function playbackResumeProvider(song) {
@@ -103,61 +103,7 @@ function playbackResumePausedLongEnough(song) {
 function trackSwitchStallRecoveryAllowed(song, opts) {
   opts = opts || {};
   if (!opts.trackSwitch || opts.resumeRecovery) return true;
-  return playbackResumeProvider(song) === 'qishui';
-}
-
-function isQishuiTrackStartStalled(song, opts, media, startTime, current) {
-  opts = opts || {};
-  if (!(opts.trackSwitch || opts.manual || opts.fastResume) || opts.resumeRecovery) return false;
-  if (playbackResumeProvider(song) !== 'qishui') return false;
-  if (!media || media.seeking || media.ended) return false;
-  var start = Math.max(0, Number(startTime) || 0);
-  var now = Math.max(0, Number(current) || 0);
-  return start < 0.18 && now < 0.24;
-}
-
-function qishuiTrackStartNudgeSeconds(media) {
-  var target = 0.22;
-  var duration = media && isFinite(media.duration) ? Number(media.duration) : 0;
-  if (duration > 0) target = Math.min(target, Math.max(0.05, duration - 0.75));
-  return Math.max(0.05, target);
-}
-
-async function nudgeQishuiTrackStart(media, src, token) {
-  if (!isSameAudioPlaybackTarget(media, src) || token !== trackSwitchToken || media.paused || media.ended) return false;
-  var current = isFinite(media.currentTime) ? media.currentTime : 0;
-  if (current >= 0.24) return false;
-  try {
-    if (media.readyState < 1) await waitForAudioReadyToPlay(media, 700);
-    if (!isSameAudioPlaybackTarget(media, src) || token !== trackSwitchToken || media.paused || media.ended) return false;
-    var target = qishuiTrackStartNudgeSeconds(media);
-    media.currentTime = target;
-    if (typeof syncBeatMapPlaybackCursor === 'function') syncBeatMapPlaybackCursor(target, true);
-    if (typeof syncPodcastDjMapCursor === 'function') syncPodcastDjMapCursor(target, true);
-    updatePlaybackProgressUi();
-    await media.play();
-    return isSameAudioPlaybackTarget(media, src) && token === trackSwitchToken && !media.paused && !media.ended;
-  } catch (err) {
-    console.warn('[PlaybackResumeRecovery] qishui start nudge failed:', err && (err.message || err));
-    return false;
-  }
-}
-
-function qishuiTrackStartResumeSeconds(media, current, startTime) {
-  var target = Math.max(Number(current) || 0, Number(startTime) || 0, qishuiTrackStartNudgeSeconds(media));
-  var duration = media && isFinite(media.duration) ? Number(media.duration) : 0;
-  if (duration > 0) target = Math.min(target, Math.max(0, duration - 0.75));
-  return Math.max(0, target);
-}
-
-function showQishuiTrackStartStallNotice() {
-  var now = performance.now();
-  if (now - (playbackResumeRecovery.lastQishuiStartNoticeAt || 0) < 8000) return;
-  playbackResumeRecovery.lastQishuiStartNoticeAt = now;
-  var title = '汽水播放未响应';
-  var body = '音频开头解码卡住，已尝试重新接入；如果仍不播放，请拖动一下进度或切换音质。';
-  if (typeof showSourceFallbackNotice === 'function') showSourceFallbackNotice(title, body);
-  else if (typeof showToast === 'function') showToast(title + '：' + body);
+  return false;
 }
 
 function playbackFreshUrlRecoverySongKey(song) {
@@ -290,18 +236,6 @@ function schedulePlaybackStallRecovery(reason, opts) {
       var current = isFinite(media.currentTime) ? media.currentTime : 0;
       var minAdvance = delayMs > 2000 ? 0.28 : 0.08;
       if (current >= startTime + minAdvance) return;
-      var qishuiStartStall = isQishuiTrackStartStalled(song, opts, media, startTime, current);
-      if (qishuiStartStall && delayMs < 3000) {
-        try {
-          await ensurePlaybackAudioGraph('qishui-start-stall-before-nudge');
-          ensureAudiblePlaybackGain('qishui-start-stall-before-nudge');
-        } catch (nudgeGraphErr) {
-          console.warn('[PlaybackResumeRecovery] qishui graph precheck failed:', nudgeGraphErr);
-        }
-        if (!playbackStallRecoveryOwnerStillCurrent(media, src, token, recoverySerial, queueKey)) return;
-        if (await nudgeQishuiTrackStart(media, src, token)) return;
-        return;
-      }
       if (delayMs < 3000 && media.readyState >= 2 && media.networkState !== media.NETWORK_NO_SOURCE) return;
       try {
         await ensurePlaybackAudioGraph('resume-stall-before-refresh');
@@ -312,13 +246,11 @@ function schedulePlaybackStallRecovery(reason, opts) {
       if (!playbackStallRecoveryOwnerStillCurrent(media, src, token, recoverySerial, queueKey)) return;
       current = isFinite(media.currentTime) ? media.currentTime : 0;
       if (current >= startTime + minAdvance) return;
-      qishuiStartStall = isQishuiTrackStartStalled(song, opts, media, startTime, current);
-      var recovered = await recoverCurrentTrackPlaybackFromFreshUrl(qishuiStartStall ? 'qishui-track-start-stalled' : (reason || 'resume-stalled'), {
-        resumeAt: qishuiStartStall ? qishuiTrackStartResumeSeconds(media, current, startTime) : (current || startTime),
+      var recovered = await recoverCurrentTrackPlaybackFromFreshUrl(reason || 'resume-stalled', {
+        resumeAt: current || startTime,
         silent: opts.silent
       });
       if (!playbackStallRecoveryOwnerStillCurrent(media, src, token, recoverySerial, queueKey)) return;
-      if (!recovered && qishuiStartStall) showQishuiTrackStartStallNotice();
     }, delayMs);
     playbackResumeRecovery.timerIds.push(timerId);
   });

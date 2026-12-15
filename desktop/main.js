@@ -18,7 +18,7 @@ const { BuiltInPlaylistLibrary } = require('./built-in-playlist-library');
 const { WallpaperEngineRuntime } = require('./wallpaper-engine-runtime');
 const { FullDesktopModeRuntime } = require('./full-desktop-mode-runtime');
 const { readSecretFile } = require('../security/secret-store');
-const { qishuiCookieHasLogin } = require('../qishui-api');
+const { extractKugouAuth } = require('../kugou-api');
 
 registerWallpaperEngineScheme(protocol);
 registerLocalMusicScheme(protocol);
@@ -131,6 +131,9 @@ const NETEASE_LOGIN_URL = 'https://music.163.com/#/login';
 const QQ_LOGIN_PARTITION = 'persist:minetune-qqmusic-login';
 const QQ_LOGIN_URL = 'https://y.qq.com/n/ryqq/profile';
 const QQ_LOGIN_FALLBACK_URL = 'https://y.qq.com/';
+const KUGOU_LOGIN_PARTITION = 'persist:minetune-kugou-login';
+const KUGOU_LOGIN_URL = 'https://www.kugou.com/';
+const KUGOU_LOGIN_WARMUP_URL = 'https://www.kugou.com/newuc/user/uc/type=edit';
 
 // Keep app-owned settings and provider credentials independent from the
 // user-selectable Chromium cache. app.setName() must run before the first
@@ -589,6 +592,18 @@ const NETEASE_LOGIN_COOKIE_PRIORITY = [
   'WEVNSM',
   'WNMCID',
   'JSESSIONID-WYYY',
+];
+const KUGOU_LOGIN_COOKIE_PRIORITY = [
+  'KuGoo',
+  'token',
+  'userid',
+  'KugooID',
+  'kugouID',
+  'UserId',
+  'kg_mid',
+  'kg_dfid',
+  'Kugou',
+  'NickName',
 ];
 function findOpenPort(startPort) {
   return new Promise((resolve, reject) => {
@@ -2628,6 +2643,19 @@ function isTrustedQQLoginUrl(targetUrl) {
   }
 }
 
+function isTrustedKugouLoginUrl(targetUrl) {
+  try {
+    const parsed = new URL(String(targetUrl || ''));
+    if (parsed.protocol !== 'https:') return false;
+    const hostname = parsed.hostname.toLowerCase();
+    return ['kugou.com', 'kugou.cn', 'qq.com', 'wechat.com'].some(
+      domain => hostname === domain || hostname.endsWith('.' + domain)
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
 function installTopLevelNavigationGuard(win, isAllowedUrl, options) {
   if (!win || win.isDestroyed()) return;
   const allowExternal = !options || options.openExternal !== false;
@@ -2673,6 +2701,19 @@ function isNeteaseCookieDomain(domain) {
   return normalized === '163.com' || normalized.endsWith('.163.com') ||
     normalized === 'music.163.com' || normalized.endsWith('.music.163.com') ||
     normalized === 'netease.com' || normalized.endsWith('.netease.com');
+}
+
+function isKugouCookieDomain(domain) {
+  const normalized = String(domain || '').replace(/^\./, '').toLowerCase();
+  return normalized === 'kugou.com' || normalized.endsWith('.kugou.com');
+}
+
+function kugouCookieHasLogin(cookieText) {
+  return extractKugouAuth(cookieText).loggedIn;
+}
+
+function kugouCookieHasPlayback(cookieText) {
+  return extractKugouAuth(cookieText).playbackReady;
 }
 
 function cookieIsExpired(cookie, nowSeconds) {
@@ -2742,6 +2783,11 @@ async function readQQLoginCookieHeader(cookieSession) {
 async function readNeteaseLoginCookieHeader(cookieSession) {
   const cookies = await cookieSession.cookies.get({});
   return buildCookieHeaderFor(cookies, isNeteaseCookieDomain, NETEASE_LOGIN_COOKIE_PRIORITY);
+}
+
+async function readKugouLoginCookieHeader(cookieSession) {
+  const cookies = await cookieSession.cookies.get({});
+  return buildCookieHeaderFor(cookies, isKugouCookieDomain, KUGOU_LOGIN_COOKIE_PRIORITY);
 }
 
 async function openNeteaseMusicLoginWindow(owner) {
@@ -3076,6 +3122,128 @@ async function openQQMusicLoginWindow(owner, options) {
   });
 }
 
+async function openKugouMusicLoginWindow(owner, options) {
+  options = options && typeof options === 'object' ? options : {};
+  const cookieSession = session.fromPartition(KUGOU_LOGIN_PARTITION);
+  configureLoginPartitionPermissions(cookieSession);
+  // Explicit re-login must discard the revoked session before considering reuse.
+  // Cookie presence alone cannot establish whether the server still accepts it.
+  if (options.forceReauth === true) {
+    await cookieSession.clearStorageData({
+      storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
+    });
+  }
+  const initialCookie = await readKugouLoginCookieHeader(cookieSession);
+  if (kugouCookieHasPlayback(initialCookie)) return { ok: true, cookie: initialCookie, reused: true };
+
+  return new Promise((resolve) => {
+    let settled = false;
+    let pollTimer = null;
+    let warmupStarted = false;
+
+    const loginWindow = new BrowserWindow({
+      width: 900,
+      height: 720,
+      minWidth: 760,
+      minHeight: 560,
+      parent: owner && !owner.isDestroyed() ? owner : undefined,
+      modal: false,
+      show: false,
+      autoHideMenuBar: true,
+      title: '酷狗音乐登录',
+      backgroundColor: '#111111',
+      icon: APP_ICON_ICO,
+      webPreferences: {
+        partition: KUGOU_LOGIN_PARTITION,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    });
+
+    const finish = async (result) => {
+      if (settled) return;
+      settled = true;
+      if (pollTimer) clearInterval(pollTimer);
+      try { await cookieSession.flushStorageData(); } catch (_) {}
+      if (loginWindow && !loginWindow.isDestroyed()) loginWindow.close();
+      resolve(result);
+    };
+
+    const checkCookies = async () => {
+      try {
+        const cookie = await readKugouLoginCookieHeader(cookieSession);
+        if (kugouCookieHasPlayback(cookie)) {
+          finish({ ok: true, cookie });
+        } else if (kugouCookieHasLogin(cookie) && !warmupStarted) {
+          warmupStarted = true;
+          setTimeout(() => {
+            if (!settled && loginWindow && !loginWindow.isDestroyed()) {
+              loginWindow.loadURL(KUGOU_LOGIN_WARMUP_URL).catch((e) => console.warn('Kugou login warmup navigation failed:', e.message));
+            }
+          }, 900);
+        }
+      } catch (e) {
+        console.warn('Kugou login cookie check failed:', e.message);
+      }
+    };
+
+    loginWindow.webContents.setWindowOpenHandler(({ url }) => {
+      if (isTrustedKugouLoginUrl(url)) {
+        loginWindow.loadURL(url).catch((e) => console.warn('Kugou login popup navigation failed:', e.message));
+      } else if (isSafeExternalHttpsUrl(url)) {
+        shell.openExternal(url).catch(() => {});
+      }
+      return { action: 'deny' };
+    });
+    installTopLevelNavigationGuard(loginWindow, isTrustedKugouLoginUrl);
+
+    loginWindow.webContents.on('did-finish-load', () => {
+      checkCookies();
+      loginWindow.webContents.executeJavaScript(`
+        setTimeout(() => {
+          const nodes = Array.from(document.querySelectorAll('a, button, span, div'));
+          const loginNode = nodes.find((node) => {
+            const text = (node.textContent || '').trim();
+            if (!/登录|登陆/.test(text)) return false;
+            const rect = node.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          });
+          if (loginNode) loginNode.click();
+        }, 700);
+      `, true).catch(() => {});
+    });
+
+    loginWindow.on('ready-to-show', () => loginWindow.show());
+    loginWindow.on('closed', async () => {
+      if (settled) return;
+      if (pollTimer) clearInterval(pollTimer);
+      try {
+        const cookie = await readKugouLoginCookieHeader(cookieSession);
+        try { await cookieSession.flushStorageData(); } catch (_) {}
+        resolve(kugouCookieHasPlayback(cookie)
+          ? { ok: true, cookie }
+          : (kugouCookieHasLogin(cookie)
+            ? { ok: true, cookie, partial: true, message: '酷狗账号已登录，但播放 token 不完整，请稍后在播放器内重试登录' }
+            : { ok: false, cancelled: true, message: '酷狗登录窗口已关闭' }));
+      } catch (e) {
+        resolve({ ok: false, error: e.message || '酷狗登录窗口已关闭' });
+      }
+    });
+
+    pollTimer = setInterval(checkCookies, 1200);
+    loginWindow.loadURL(KUGOU_LOGIN_URL).catch((e) => finish({ ok: false, error: e.message }));
+  });
+}
+
+async function clearKugouMusicLoginSession() {
+  const cookieSession = session.fromPartition(KUGOU_LOGIN_PARTITION);
+  await cookieSession.clearStorageData({
+    storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
+  });
+  return { ok: true };
+}
+
 async function clearQQMusicLoginSession() {
   const cookieSession = session.fromPartition(QQ_LOGIN_PARTITION);
   await cookieSession.clearStorageData({
@@ -3090,41 +3258,6 @@ async function clearNeteaseMusicLoginSession() {
     storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage'],
   });
   return { ok: true };
-}
-
-async function clearQishuiMusicLoginSession() {
-  const qishuiQrLogin = require('../qishui-qr-login');
-  let qrWarning = '';
-  try {
-    await qishuiQrLogin.clear();
-  } catch (error) {
-    qrWarning = error && (error.code || error.message) || 'QISHUI_QR_SESSION_CLEAR_FAILED';
-    console.warn('[QishuiQrLogin] session clear failed:', qrWarning);
-  }
-  let fileError = '';
-  for (const filePath of [process.env.QISHUI_COOKIE_FILE, process.env.QISHUI_TOKEN_FILE]) {
-    if (!filePath) continue;
-    try {
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      fs.writeFileSync(filePath, '', 'utf8');
-    } catch (error) {
-      console.warn('[QishuiQrLogin] credential file clear failed:', error && error.message || error);
-      if (!fileError) fileError = error && (error.code || error.message) || 'QISHUI_CREDENTIAL_CLEAR_FAILED';
-    }
-  }
-  if (fileError) {
-    return {
-      ok: false,
-      error: fileError,
-      qrSessionCleared: !qrWarning,
-      ...(qrWarning ? { warning: qrWarning } : {}),
-    };
-  }
-  return {
-    ok: true,
-    qrSessionCleared: !qrWarning,
-    ...(qrWarning ? { warning: qrWarning } : {}),
-  };
 }
 
 function base64Url(buffer) {
@@ -4777,7 +4910,7 @@ function loginCookieExportMeta(provider) {
   const entries = {
     netease: { label: '网易云音乐', files: [process.env.COOKIE_FILE, path.join(userData, '.cookie')] },
     qq: { label: 'QQ音乐', files: [process.env.QQ_COOKIE_FILE, path.join(userData, '.qq-cookie')] },
-      qishui: { label: '汽水音乐', files: [process.env.QISHUI_COOKIE_FILE, path.join(userData, '.qishui-cookie'), process.env.QISHUI_TOKEN_FILE, path.join(userData, '.qishui-token')] },
+    kugou: { label: '酷狗音乐', files: [process.env.KUGOU_COOKIE_FILE, path.join(userData, '.kugou-cookie')] },
   };
   return entries[key] || null;
 }
@@ -4883,9 +5016,14 @@ ipcMain.handle('qq-music-clear-login', async (event) => {
   return clearQQMusicLoginSession();
 });
 
-ipcMain.handle('qishui-music-clear-login', async (event) => {
+ipcMain.handle('kugou-music-open-login', async (event, options) => {
   if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
-  return clearQishuiMusicLoginSession();
+  return openKugouMusicLoginWindow(getSenderWindow(event), options || {});
+});
+
+ipcMain.handle('kugou-music-clear-login', async (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
+  return clearKugouMusicLoginSession();
 });
 
 ipcMain.handle('minetune-open-update-page', async (event, value) => {
@@ -5102,13 +5240,7 @@ function configureLocalServerEnvironment(port) {
   process.env.COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.cookie');
   process.env.QQ_COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.qq-cookie');
   process.env.KUGOU_COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.kugou-cookie');
-  process.env.QISHUI_COOKIE_FILE = path.join(STABLE_USER_DATA_PATH, '.qishui-cookie');
-  process.env.QISHUI_TOKEN_FILE = path.join(STABLE_USER_DATA_PATH, '.qishui-token');
-  process.env.QISHUI_QR_CONFIG_FILE = path.join(STABLE_USER_DATA_PATH, '.qishui-qr-login.json');
   process.env.MINETUNE_LISTEN_SYNC_FILE = path.join(STABLE_USER_DATA_PATH, 'listen-sync-journal.json');
-  if (!process.env.QISHUI_OAUTH_CONFIG_FILE) {
-    process.env.QISHUI_OAUTH_CONFIG_FILE = path.join(STABLE_USER_DATA_PATH, '.qishui-oauth.json');
-  }
   process.env.SPOTIFY_TOKEN_FILE = path.join(STABLE_USER_DATA_PATH, '.spotify-token.json');
   if (!process.env.SPOTIFY_CONFIG_FILE && !process.env.MINETUNE_SPOTIFY_CONFIG_FILE) {
     process.env.SPOTIFY_CONFIG_FILE = path.join(STABLE_USER_DATA_PATH, '.spotify-credentials.json');
@@ -5119,11 +5251,6 @@ const APP_OWNED_MIGRATION_FILES = [
   '.cookie',
   '.qq-cookie',
   '.kugou-cookie',
-  '.qishui-cookie',
-  '.qishui-token',
-  '.qishui-oauth.json',
-  '.qishui-qr-identity.json',
-  '.qishui-qr-login.json',
   '.spotify-token.json',
   '.spotify-credentials.json',
   'current-fx-autosave.json',
@@ -5136,16 +5263,12 @@ function appOwnedMigrationFileValid(name, file) {
     if (!file || !fs.existsSync(file)) return false;
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size <= 0 || stat.size > 16 * 1024 * 1024) return false;
-    // The Qishui QR config is stored through secret-store since 1.3.3, so it has
-    // to be decoded before the JSON sniff below can accept it.
-    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie|qishui-cookie|qishui-token|qishui-oauth\.json|qishui-qr-login\.json)$/.test(name);
+    const encryptedCookie = /^\.(?:cookie|qq-cookie|kugou-cookie)$/.test(name);
     const text = (encryptedCookie ? readSecretFile(file) : fs.readFileSync(file, 'utf8')).replace(/^\uFEFF/, '').trim();
     if (!text) return false;
     if (name === '.cookie') return neteaseCookieHasLogin(text);
     if (name === '.qq-cookie') return qqCookieHasLogin(text);
-    if (name === '.kugou-cookie') return text.length >= 10;
-    if (name === '.qishui-cookie') return qishuiCookieHasLogin(text);
-    if (name === '.qishui-token') return text.length >= 10;
+    if (name === '.kugou-cookie') return kugouCookieHasLogin(text);
     if (name === 'cuefield-feedback.jsonl') {
       return text.split(/\r?\n/).filter(Boolean).every(line => {
         try { return !!JSON.parse(line); } catch (_) { return false; }
@@ -5213,6 +5336,44 @@ function removeDeprecatedKugouVipEvidenceFiles() {
   }
 }
 
+function removeQishuiUserDataFiles() {
+  let removed = 0;
+  const roots = [
+    STABLE_USER_DATA_PATH,
+    path.join(__dirname, '..'),
+    (() => { try { return chromiumSessionDataPath(cacheSettings); } catch (_) { return ''; } })(),
+  ].filter(Boolean);
+  for (const root of Array.from(new Set(roots.map((item) => path.resolve(item))))) {
+    let names = [];
+    try { names = fs.readdirSync(root); } catch (_) { continue; }
+    for (const name of names) {
+      const isQishuiFile = name.startsWith('.qishui-') || name === 'qishui-oauth.json';
+      if (!isQishuiFile) continue;
+      try {
+        fs.rmSync(path.join(root, name), { recursive: true, force: true });
+        removed += 1;
+      } catch (error) {
+        console.warn('[RemovedProviderCleanup] failed to remove Qishui file', name, error && error.message || error);
+      }
+    }
+  }
+  return removed;
+}
+
+async function cleanupRemovedQishuiData() {
+  removeQishuiUserDataFiles();
+  try {
+    const qishuiAuthSession = session.fromPartition('persist:minetune-qishui-auth-v6');
+    await qishuiAuthSession.clearStorageData({
+      storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
+    });
+    try { await qishuiAuthSession.flushStorageData(); } catch (_) {}
+    await qishuiAuthSession.clearCache().catch(() => {});
+  } catch (error) {
+    console.warn('[RemovedProviderCleanup] failed to clear Qishui auth session:', error && error.message || error);
+  }
+}
+
 function migrateLegacyAuthStorage() {
   removeDeprecatedKugouVipEvidenceFiles();
   migrateMisplacedAppOwnedFiles();
@@ -5248,43 +5409,6 @@ function migrateLegacyAuthStorage() {
     }
   } catch (e) {
     console.warn('Kugou cookie migration skipped:', e.message);
-  }
-  try {
-    const legacyQishuiCookie = path.join(__dirname, '..', '.qishui-cookie');
-    if (fs.existsSync(legacyQishuiCookie)) {
-      if (!fs.existsSync(process.env.QISHUI_COOKIE_FILE)) {
-        fs.copyFileSync(legacyQishuiCookie, process.env.QISHUI_COOKIE_FILE);
-      }
-      fs.unlinkSync(legacyQishuiCookie);
-    }
-  } catch (e) {
-    console.warn('Qishui cookie migration skipped:', e.message);
-  }
-  try {
-    const legacyQishuiToken = path.join(__dirname, '..', '.qishui-token');
-    if (fs.existsSync(legacyQishuiToken)) {
-      if (!fs.existsSync(process.env.QISHUI_TOKEN_FILE)) {
-        fs.copyFileSync(legacyQishuiToken, process.env.QISHUI_TOKEN_FILE);
-      }
-      fs.unlinkSync(legacyQishuiToken);
-    }
-  } catch (e) {
-    console.warn('Qishui token migration skipped:', e.message);
-  }
-  try {
-    const qishuiOAuthTarget = process.env.QISHUI_OAUTH_CONFIG_FILE;
-    const legacyQishuiOAuthFiles = [
-      path.join(__dirname, '..', '.qishui-oauth.json'),
-      path.join(__dirname, '..', 'qishui-oauth.json'),
-    ];
-    for (const legacyQishuiOAuth of legacyQishuiOAuthFiles) {
-      if (qishuiOAuthTarget && fs.existsSync(legacyQishuiOAuth) && !fs.existsSync(qishuiOAuthTarget)) {
-        fs.copyFileSync(legacyQishuiOAuth, qishuiOAuthTarget);
-        break;
-      }
-    }
-  } catch (e) {
-    console.warn('Qishui OAuth config migration skipped:', e.message);
   }
   try {
     const legacySpotifyToken = path.join(__dirname, '..', '.spotify-token.json');
@@ -5324,6 +5448,7 @@ async function ensureLocalServerStarted() {
     mainServerPort = port;
     configureLocalAppPermissions();
     configureLocalServerEnvironment(port);
+    await cleanupRemovedQishuiData();
     migrateLegacyAuthStorage();
 
     const serverModulePath = path.join(__dirname, '..', 'server.js');

@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.18**（Tag `v1.3.18`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.18 Release 资产：`MineTune-1.3.18-Setup.exe`、`MineTune-1.3.18-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.4.0**（Tag `v1.4.0`，基于上游 Mineradio 2.2.0 源码）
+- v1.4.0 Release 资产：`MineTune-1.4.0-Setup.exe`、`MineTune-1.4.0-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -57,23 +57,23 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 - 域名 `mineradio.cn` / `mineradio.art` / `mineradiobfq.cn`
 - 上游仓库 `XxHuberrr/Mineradio`、`XxHuberrr/Mineradio-paused`
-- 社区移植仓库 `Wx2yZx/Mineradio-Qishui-QR-Login`、`ww085213/Mineradio-LX-Music`、`SLYysl/cuefield-mineradio`
+- 社区移植仓库 `ww085213/Mineradio-LX-Music`、`SLYysl/cuefield-mineradio`
 
 ## 已确认的设计决策（不要当成 bug）
 
-- **Spotify 与酷狗已移除**：`server.js` 对 `/api/spotify/*` 与 `/api/kugou/*` 统一返回 `404 PROVIDER_REMOVED`；前端的登录入口、账号 tab、搜索模式、平台推荐 tab 与搜索/回退清单都已移除，可用平台只剩网易云、QQ 音乐、汽水音乐。1.2.3 起 `spotify-api.js`、`kugou-api.js` 及零调用的登录实现已删除，只保留旧数据迁移/清理与前端旧快照兼容分支。
+- **平台范围**：1.4.0 起可用平台为网易云、QQ 音乐、酷狗音乐。汽水音乐已整块移除：`/api/qishui/*` 不再存在，登录凭证/配置文件和 `persist:minetune-qishui-auth-v6` 会话会在启动时清理；`qishui-api.js`、`qishui-auth-v6.js`、`qishui-qr-login.js`、`qishui-auth-v6/`、`qishui-audio-decryptor/` 已删除。`spotify-api.js` 仍不应恢复为可用入口，`/api/spotify/*` 保持 `404 PROVIDER_REMOVED`。
 - **歌词整曲行会停在画面外**：多行模式下，整曲 track 行会为滚动预留位置，屏幕外的行通过 `mesh.visible=false` / 透明度 0 剔除。判断"幽灵译文行"时必须同时满足"可见且有透明度"，不能只看 y 坐标。
 - **更新只跳转浏览器**：`/api/update/download`、`/api/update/patch` 固定返回 410；安装包不在客户端内下载。本二创版只查询本仓库 Release，更新按钮只跳转浏览器。
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。自检脚本的 preload 会预置该键，避免遮挡 QA。
 - **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）运行文件固定版本放在 `public/vendor/mediapipe/` 与 `public/vendor/transformers/`，由同源静态资源提供；`script-src` 只需 `'self'`、`'unsafe-inline'` 与 `'wasm-unsafe-eval'`，不要再向第三方 CDN 放开脚本来源或加入 `'unsafe-eval'`。
-- **出站抓取在校验后锁定 IP**：`security/network-guard.js` 先校验协议、重定向、端口和所有 DNS 解析地址，再把已校验地址交给 `undici.Agent` 的 `connect.lookup`，后续 TCP 连接不会重新解析域名，避免 DNS 重绑定 TOCTOU。`undici` 是运行时依赖，缺失时外发请求会直接失败（`OUTBOUND_DNS_PINNING_UNAVAILABLE`），不会退回裸 `fetch`；测试只能通过 `testFetchImpl` + `allowUnpinnedFetch` 显式绕过。`/api/cover`、`/api/audio`、DJ 分析和播放 URL 探针都必须走这层校验；打包时不要移除 `undici`。**代理 fake-IP 兼容**：TUN 代理会把公共域名解析到 `198.18.0.0/15`；只有 `isProviderMediaCdnHostname()` 列出的官方音乐媒体 CDN 后缀（网易云 `music.126.net`；QQ `qqmusic.qq.com` / `aqqmusic.tc.qq.com` / `y.qq.com` / `y.gtimg.cn` / 头像 `qlogo.cn`；汽水 `qishui.com` / `douyinvod.com` / `douyinpic.com` / `byteimg.com`）在这个网段内可以连接；其他主机、回环、内网地址和任意 IP 字面量仍必须拒绝。不要加入没有实际音频/封面/头像用途的网页资源、登录脚本或已移除平台的域名，尤其是已被安全软件标记的 `cdn-qishui.com`；不要把判断放宽成任意域名。
-- **写接口使用 POST 与来源校验**：`/api/logout`、`/api/qq/logout`、`/api/qishui/logout`、`/api/login/cookie`、`/api/qq/login/cookie`、收藏/喜欢、创建歌单、加歌、评论点赞等写接口只接受 POST（其他方法返回 405）。所有非 GET/HEAD/OPTIONS 的 `/api` 请求，如果没有 `X-MineTune-Token`/Bearer 令牌，就必须携带应用自己的 `Origin`；带 Cookie 但无 Origin 的写请求返回 403 `WRITE_ORIGIN_REQUIRED`。渲染层用同源 `fetch` 时会自动带 Origin，不要为了方便恢复 GET 写接口。
+- **出站抓取在校验后锁定 IP**：`security/network-guard.js` 先校验协议、重定向、端口和所有 DNS 解析地址，再把已校验地址交给 `undici.Agent` 的 `connect.lookup`，后续 TCP 连接不会重新解析域名，避免 DNS 重绑定 TOCTOU。`undici` 是运行时依赖，缺失时外发请求会直接失败（`OUTBOUND_DNS_PINNING_UNAVAILABLE`），不会退回裸 `fetch`；测试只能通过 `testFetchImpl` + `allowUnpinnedFetch` 显式绕过。`/api/cover`、`/api/audio`、DJ 分析和播放 URL 探针都必须走这层校验；打包时不要移除 `undici`。**代理 fake-IP 兼容**：TUN 代理会把公共域名解析到 `198.18.0.0/15`；只有 `isProviderMediaCdnHostname()` 列出的官方音乐媒体 CDN 后缀（网易云 `music.126.net`；QQ `qqmusic.qq.com` / `aqqmusic.tc.qq.com` / `y.qq.com` / `y.gtimg.cn` / 头像 `qlogo.cn`；酷狗 `kugou.com`）在这个网段内可以连接；其他主机、回环、内网地址和任意 IP 字面量仍必须拒绝。不要加入没有实际音频/封面/头像用途的网页资源、登录脚本或已移除平台的域名（汽水的 `qishui.com` / `douyinvod.com` / `douyinpic.com` / `byteimg.com` 已移除）；不要把判断放宽成任意域名。
+- **写接口使用 POST 与来源校验**：`/api/logout`、`/api/qq/logout`、`/api/kugou/logout`、`/api/login/cookie`、`/api/qq/login/cookie`、`/api/kugou/login/cookie`、`/api/kugou/song/like`、`/api/kugou/playlist/add-song`、收藏/喜欢、创建歌单、加歌、评论点赞等写接口只接受 POST（其他方法返回 405）。所有非 GET/HEAD/OPTIONS 的 `/api` 请求，如果没有 `X-MineTune-Token`/Bearer 令牌，就必须携带应用自己的 `Origin`；带 Cookie 但无 Origin 的写请求返回 403 `WRITE_ORIGIN_REQUIRED`。渲染层用同源 `fetch` 时会自动带 Origin，不要为了方便恢复 GET 写接口。
 - **请求与重媒体代理有硬上限**：请求体上限 8 MiB（413）；`/api/cover` 与 `/api/audio` 共享 4 个并发槽并允许排队 64 个，`/api/podcast/dj-beatmap` 并发 1、排队 4，超限返回 429 与 `Retry-After`；`/api/audio` 整条代理上限 1 GiB / 2 小时。等待中的客户端断开必须释放队列项；不要把限流放到鉴权之前。
 - **背景媒体统一以 id 存 IndexedDB**：图片和视频上传成功后把 Blob 写入 `minetune-custom-background-v1`，自动存档只写 `{type,id,name,mime,size}`，不写 data URL；IDB 写入失败时标记为 `runtimeOnly` 并明确提示，本次运行可继续显示，但自动存档仍保留上一次可持久背景引用（没有旧引用时才丢弃临时媒体），重启后回退到旧背景。旧存档中的 base64 图片/视频会在启动后迁移到 IndexedDB，然后强制保存一次只含引用的存档；应用背景时要等待 IDB 取回 Blob。启动迁移完成后会清理未引用且不在上传保护中的 Blob，被取消的上传/迁移会删除自己刚写入的 Blob。图片读取失败会提示、冷却重试，自动重试最多 3 次；重置视觉或应用预设会取消尚在进行的背景上传。不要恢复“直接保存 base64 背景”的路径。
-- **登录与主窗口的顶层导航有守卫**：主窗口、网易云、QQ（含预热窗口）和汽水验证窗口都同时拦截 `will-navigate` 与 `will-redirect` 的顶层跳转；汽水 MFA 只允许加载白名单内的官方 HTTPS 验证脚本。修改登录窗口时不要退回只处理 `window.open`。
-- **汽水扫码必须保留官方原始 `qrcode_index_url` 且走完整会话链路**：不要把它改写成 `light/invoke/scan_login`，否则手机只会上报已扫码，确认后仍停在 scanned 直到二维码过期。安全页 `security_host.html` 的 XHR 必须设置 `withCredentials = true`（本地安全页到 `api.qishui.com` 为跨源，CORS 头同步带 `Allow-Credentials`）；确认后必须在同一个 `authSession` 里跟随官方 `redirect_url` 取回 sessionid cookie，再执行 `persistSessionCookies`。`tests/qishui-passport-qr-login.test.js` 与 `qishui-passport-live-smoke.js` 守着这些约束；live smoke 使用临时 `MINETUNE_SECRET_KEY_FILE`，不要拿真实用户凭据做验证。
-- **不可解密的旧凭据先留底，密钥损坏后自愈**：读取 `.cookie`、`.qq-cookie`、`.qishui-cookie`、`.qishui-token` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。若 `secret.key` 存在但无法解析或 DPAPI 解不开，先尝试 `loadBackupKeys()` 中可用的历史密钥并重新包装为当前 key，找不到任何可用备份时才把旧密钥保留为 `secret.key.unreadable-<时间>.enc` 并原子生成新的 DPAPI 包装密钥；读取旧凭据时会尝试历史密钥备份，能用旧密钥解开的立即用当前密钥重新加密。当前密钥可读时不要轮换，也不要删除旧密钥或旧凭据备份；live smoke 必须使用临时 `MINETUNE_SECRET_KEY_FILE`。
+- **登录与主窗口的顶层导航有守卫**：主窗口、网易云、QQ（含预热窗口）和酷狗登录窗口都同时拦截 `will-navigate` 与 `will-redirect` 的顶层跳转。酷狗登录窗口只允许 HTTPS 的酷狗域名及其官方 QQ/微信登录链路；弹窗在可信域名时回到当前登录窗口，其他 HTTPS 链接交给系统浏览器，禁止加载未校验页面。修改登录窗口时不要退回只处理 `window.open`。
+- **酷狗登录与凭据**：酷狗使用独立 `persist:minetune-kugou-login` 官方网页登录窗口，读取 `.kugou-cookie` 并交给 `kugou-api.js`；`openKugouMusicLoginWindow` / `clearKugouMusicLoginSession` 的 IPC 与 preload 名称必须保持一致。`/api/kugou/*` 包括搜索、推荐 FM、播放地址、歌词、登录状态/保存/退出、歌单、喜欢、加歌；`tests/kugou-login-bridge.test.js`、`tests/kugou-api-resilience.test.js`、`tests/kugou-vip-hardening.test.js` 保护这一链路。汽水登录代码和二维码资源已删除，不要恢复。
+- **不可解密的旧凭据先留底，密钥损坏后自愈**：读取 `.cookie`、`.qq-cookie`、`.kugou-cookie` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。若 `secret.key` 存在但无法解析或 DPAPI 解不开，先尝试 `loadBackupKeys()` 中可用的历史密钥并重新包装为当前 key，找不到任何可用备份时才把旧密钥保留为 `secret.key.unreadable-<时间>.enc` 并原子生成新的 DPAPI 包装密钥；读取旧凭据时会尝试历史密钥备份，能用旧密钥解开的立即用当前密钥重新加密。当前密钥可读时不要轮换，也不要删除旧密钥或旧凭据备份。汽水旧凭据会在升级启动时由 `removeQishuiUserDataFiles` / `cleanupRemovedQishuiData` 删除。
 - **启动模块包缓存与指针/货架优化**：打包态 `/js/minetune-index-bundle.js` 缓存源码与 ETag，源码运行按文件大小/mtime 签名失效。指针 UI 命中优先使用 `event.target.closest()`，只有合成坐标才调用 `elementFromPoint` 并做 80ms 缓存；关闭的面板不读取 `getBoundingClientRect()`，底部控制条矩形缓存 50ms；货架卡片的屏幕拾取复用向量/排序缓冲。货架 hover cue 只由主循环推进，idle guide 只读取当前值；没有 idle 背景且没有货架 cue 时停止 idle guide 的 rAF 轮询，由主循环负责唤醒。
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
 - **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
@@ -104,12 +104,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
    `scripts/quick-check.js` 把"屏幕外且已剔除的整曲译文行"判定为失控行，导致 `quick-check.bat full` 必然失败。现只统计真正在渲染（`mesh.visible` 且透明度 > 0.02）且距离过远的译文行，并在失败信息里带上行文本/父索引/坐标/透明度。
 2. **自检日志全部为空**
    Electron 新版 `console-message` 事件改为单一事件对象，旧写法取不到消息。现同时兼容新旧两种签名。
-3. **汽水接口错误码语义**
-   `/api/qishui/song/like`、`/playlist/collect`、`/playlist/add-song`、`/album/collect`、`/song/comments` 对缺少参数的请求返回 500。现按 `qishuiWriteErrorStatus()` 区分：缺参数 400、未登录 401、缺少桌面运行时 503、其余 500。
-4. **汽水扫码登录在纯 Node 下崩溃**
-   `qishui-auth-v6.js` 直接解构 `require('electron')`，在 `node server.js` 下得到 `undefined`，首个 `app.isReady()` 抛出 `Cannot read properties of undefined`。现检测运行时并抛出带错误码的 `QISHUI_QR_ELECTRON_REQUIRED`，HTTP 层返回 503 与可读提示。
-5. **扫码失败后状态卡在 pending**
-   `createQrCode()` 失败时未复位 `qrPending`，会让已有的有效 Cookie 显示成未登录。现失败即复位（仅当没有更新的一代请求）。
+3. **1.4.0 平台替换**
+   汽水音乐已从代码、资源、路由、界面、测试、白名单和本机旧凭据中整块移除；原来的汽水接口/扫码条目不再适用。酷狗音乐的后端、官方登录窗口和界面入口从移除前版本恢复，并按当前安全/凭据架构适配。
 6. **过期测试对齐**
    `tests/home-hero-mp4-platform-recommend.test.js` 仍要求 Spotify 推荐 tab；`tests/lyric-active-line-viewport-fit.test.js` 未接受新增的 `lyricLiveViewportFit` 开关。两处均按当前产品行为修正。
 7. **重复旧函数清理**
@@ -119,13 +115,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 9. **删除登录彩蛋门禁**
    移除登录彩蛋解锁界面、桌面端 `login-easter-egg-gate.js`、服务端 423 拦截、相关 IPC 与 CSS（约 16 KB 样式），登录按钮现在直接打开登录面板。
 
-10. **移除酷狗平台**
-   `/api/kugou/*` 返回 404；删除搜索模式 KG、登录平台 tab、账号 tab/补登按钮、平台推荐 tab，并从搜索顺序、账号顺序与音源回退清单中移除；1.2.3 起 `kugou-api.js` 与主进程酷狗登录实现已删除。
-
-11. **免责声明调整**
-   按维护者要求删除“未获得原作者的官方背书、审核或技术支持”一句，并把平台列表收敛为网易云 / QQ 音乐 / 汽水音乐。
-
-12. **重做应用图标**
+4. **重做应用图标**
     应用图标改为渐变 M + 音符的图形标识（深色圆角底），替代此前的 MT 字母与唱片环方案；ICO 含 16–256 px 多尺寸，安装器头图与侧边图同步更新。
 
 

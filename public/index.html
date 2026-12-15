@@ -123,7 +123,7 @@
           <button id="search-mode-netease" type="button" onclick="setSearchMode('netease')"
             aria-selected="false">NE</button>
           <button id="search-mode-qq" type="button" onclick="setSearchMode('qq')" aria-selected="false">QQ</button>
-          <button id="search-mode-qishui" type="button" onclick="setSearchMode('qishui')" aria-selected="false">QS</button>
+          <button id="search-mode-kugou" type="button" onclick="setSearchMode('kugou')" aria-selected="false">KG</button>
           <button id="search-mode-podcast" type="button" onclick="setSearchMode('podcast')"
             aria-selected="false">Podcast</button>
         </div>
@@ -310,8 +310,8 @@
         <div id="home-platform-recommend-tabs" class="home-platform-recommend-tabs" role="tablist"
           aria-label="推荐平台">
           <button type="button" role="tab" data-home-recommend-source="netease" aria-selected="true">网易云</button>
-          <button type="button" role="tab" data-home-recommend-source="qishui" aria-selected="false">汽水</button>
           <button type="button" role="tab" data-home-recommend-source="qq" aria-selected="false">QQ</button>
+          <button type="button" role="tab" data-home-recommend-source="kugou" aria-selected="false">酷狗</button>
         </div>
         <div id="home-platform-recommend-status" class="home-platform-recommend-status" role="status"
           aria-live="polite"></div>
@@ -1532,8 +1532,8 @@
               onclick="selectLoginProviderNode('netease')"><span class="provider-logo">NE</span><b>网易云</b><small>官方扫码 / Cookie</small><span class="flow-port out" data-login-provider-output="netease" title="拖到 MR 接入口"></span></button>
             <button id="login-provider-qq" class="qq workflow-node" type="button" data-login-provider="qq" onclick="selectLoginProviderNode('qq')"><span
                 class="provider-logo">QQ</span><b>QQ 音乐</b><small>官方扫码 / Cookie</small><span class="flow-port out" data-login-provider-output="qq" title="拖到 MR 接入口"></span></button>
-            <button id="login-provider-qishui" class="qishui workflow-node" type="button" data-login-provider="qishui" onclick="selectLoginProviderNode('qishui')"><span
-                class="provider-logo">QS</span><b>汽水音乐</b><small>官方扫码 / 抖音确认</small><span class="flow-port out" data-login-provider-output="qishui" title="拖到 MR 接入口"></span></button>
+            <button id="login-provider-kugou" class="kugou workflow-node" type="button" data-login-provider="kugou" onclick="selectLoginProviderNode('kugou')"><span
+                class="provider-logo">KG</span><b>酷狗音乐</b><small>官方窗口 / Cookie</small><span class="flow-port out" data-login-provider-output="kugou" title="拖到 MR 接入口"></span></button>
           </div>
           <div class="login-node-hub workflow-node" data-login-node="mr">
             <span class="flow-port in" data-login-mr-target="mr" title="MR 接入口"></span>
@@ -1614,13 +1614,13 @@
           <button id="user-provider-netease" class="netease active" type="button"
             onclick="setActiveAccountProvider('netease')">网易云</button>
           <button id="user-provider-qq" class="qq" type="button" onclick="setActiveAccountProvider('qq')">QQ 音乐</button>
-          <button id="user-provider-qishui" class="qishui" type="button" onclick="setActiveAccountProvider('qishui')">汽水音乐</button>
+          <button id="user-provider-kugou" class="kugou" type="button" onclick="setActiveAccountProvider('kugou')">酷狗音乐</button>
           <button id="user-provider-both" class="both" type="button" onclick="enableDualAccountView()">我两个都要</button>
         </div>
         <div class="account-modal-actions">
           <button id="account-add-netease" class="modal-btn" onclick="openProviderLogin('netease')">补登网易云</button>
           <button id="account-add-qq" class="modal-btn" onclick="openProviderLogin('qq')">补登 QQ 音乐</button>
-          <button id="account-add-qishui" class="modal-btn" onclick="openProviderLogin('qishui')">登录汽水音乐</button>
+          <button id="account-add-kugou" class="modal-btn" onclick="openProviderLogin('kugou')">补登酷狗音乐</button>
         </div>
         <div id="account-hint" class="account-hint">QQ 音乐真实登录暂未接入，当前先预览双平台账号交互。</div>
         <div class="btn-row">
@@ -1846,7 +1846,7 @@
             </li>
           <li><strong>开源许可：</strong>沿用 GPL-3.0-only，按现状提供、不附带任何担保；修改与再分发须保留原作者版权与许可声明，并以同一许可公开源代码。</li>
           <li><strong>免费使用：</strong>本软件免费提供，不收取任何费用，也不通过售卖软件或用户数据获利；请勿从任何付费渠道购买。若你已付费，请向卖家要求退款并停止使用该渠道。</li>
-          <li><strong>与音乐平台无关：</strong>不是网易云音乐、QQ 音乐、汽水音乐等任何平台的官方客户端，不提供绕过付费、会员或版权保护的能力。</li>
+          <li><strong>与音乐平台无关：</strong>不是网易云音乐、QQ 音乐、酷狗音乐等任何平台的官方客户端，不提供绕过付费、会员或版权保护的能力。</li>
           <li><strong>版权内容：</strong>程序不附带任何音乐、封面或歌词文件；相关内容来自第三方平台或你的本地文件，版权归各自权利人所有。</li>
           <li><strong>账号风险：</strong>登录状态只保存在本机，但第三方平台可能限制异常登录；账号与数据风险由你自行承担，请先备份重要数据。</li>
           <li><strong>名称与视觉：</strong>Mineradio 名称、MR Logo 与原始界面视觉归原作者所有；MineTune 名称仅用于区分本二创版本。</li>

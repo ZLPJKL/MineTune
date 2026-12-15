@@ -435,7 +435,6 @@ html.desktop-shell-root body {
   --visual-tint: #9db8cf;
   --source-netease: #d95b67;
   --source-qq: #00F5D4;
-  --source-qishui: #45d68f;
   --source-spotify: #1ed760;
   --source-local: #9db8cf
 }
@@ -2173,12 +2172,6 @@ body.empty-home-active.diy-mode #search-area:not(.has-results) #search-mode-tabs
   background: rgba(86, 224, 255, .075)
 }
 
-.tag-source.qishui {
-  color: #d7ffe5;
-  border-color: rgba(69, 214, 143, .30);
-  background: rgba(69, 214, 143, .075)
-}
-
 .tag-source.spotify {
   color: #d8ffe2;
   border-color: rgba(30, 215, 96, .34);
@@ -2191,10 +2184,6 @@ body.empty-home-active.diy-mode #search-area:not(.has-results) #search-mode-tabs
 
 .search-result.kugou-source:hover {
   background: rgba(86, 224, 255, .052)
-}
-
-.search-result.qishui-source:hover {
-  background: rgba(69, 214, 143, .052)
 }
 
 .search-result.spotify-source:hover {
@@ -4387,11 +4376,6 @@ body.desktop-shell.empty-home-active.controls-visible #empty-home {
 .account-source-dot.kugou {
   background: #56e0ff;
   color: #56e0ff
-}
-
-.account-source-dot.qishui {
-  background: var(--source-qishui);
-  color: var(--source-qishui)
 }
 
 .account-source-dot.spotify {
@@ -8499,21 +8483,6 @@ body.login-guide-active #login-guide-canvas {
   border-radius: 14px
 }
 
-.login-auth-drawer .qr-shell.qishui-preview {
-  background: #efece4;
-  box-shadow: none;
-  isolation: isolate
-}
-
-.login-auth-drawer .qr-shell.qishui-preview #qr-img {
-  background: #efece4;
-  border: 1px solid rgba(0, 0, 0, .22);
-  box-shadow: none;
-  filter: none;
-  opacity: 1;
-  padding: 12px
-}
-
 .login-auth-drawer .qq-cookie-panel.show {
   width: 100%;
   margin: 0
@@ -8628,12 +8597,6 @@ body.login-guide-active #login-guide-canvas {
   color: #c9f5ff
 }
 
-.login-platform-tabs button.qishui.active,
-.user-platform-tabs button.qishui.active {
-  background: rgba(69, 214, 143, .14);
-  color: #d7ffe5
-}
-
 .login-platform-tabs button.spotify.active,
 .user-platform-tabs button.spotify.active {
   background: rgba(30, 215, 96, .14);
@@ -8643,7 +8606,6 @@ body.login-guide-active #login-guide-canvas {
 .login-node-providers.login-platform-tabs button.netease.active,
 .login-node-providers.login-platform-tabs button.qq.active,
 .login-node-providers.login-platform-tabs button.kugou.active,
-.login-node-providers.login-platform-tabs button.qishui.active,
 .login-node-providers.login-platform-tabs button.spotify.active {
   background: linear-gradient(135deg, rgba(255, 255, 255, .064), rgba(var(--fc-accent-rgb), .026));
   color: rgba(255, 255, 255, .95)
@@ -9313,12 +9275,6 @@ body.login-guide-active #login-guide-canvas {
   border-color: rgba(86, 224, 255, .26);
   color: #c9f5ff;
   background: rgba(86, 224, 255, .08)
-}
-
-.account-provider-chip.qishui {
-  border-color: rgba(69, 214, 143, .26);
-  color: #d7ffe5;
-  background: rgba(69, 214, 143, .08)
 }
 
 .account-provider-chip.spotify {

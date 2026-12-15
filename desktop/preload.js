@@ -77,7 +77,8 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   clearNeteaseMusicLogin: () => ipcRenderer.invoke('netease-music-clear-login'),
   openQQMusicLogin: (options) => ipcRenderer.invoke('qq-music-open-login', options || {}),
   clearQQMusicLogin: () => ipcRenderer.invoke('qq-music-clear-login'),
-  clearQishuiMusicLogin: () => ipcRenderer.invoke('qishui-music-clear-login'),
+  openKugouMusicLogin: (options) => ipcRenderer.invoke('kugou-music-open-login', options || {}),
+  clearKugouMusicLogin: () => ipcRenderer.invoke('kugou-music-clear-login'),
   onMediaKey: (callback) => {
     if (typeof callback !== 'function') return false;
     const handler = (_event, payload) => callback(payload || {});

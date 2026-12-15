@@ -54,13 +54,8 @@ const PROVIDER_MEDIA_CDN_SUFFIXES = [
   'y.gtimg.cn',
   // QQ account avatar CDN (thirdqq.qlogo.cn / q1.qlogo.cn).
   'qlogo.cn',
-  // Qishui Music audio and cover CDN only. Do not add web/static asset
-  // domains such as cdn-qishui.com; those are not needed for playback and
-  // have been flagged by security software.
-  'qishui.com',
-  'douyinvod.com',
-  'douyinpic.com',
-  'byteimg.com',
+  // Kugou audio, album/singer cover and avatar CDN.
+  'kugou.com',
 ];
 
 function outboundError(code, message) {

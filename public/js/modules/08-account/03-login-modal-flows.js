@@ -1,7 +1,7 @@
 var loginRefreshRequestSeq = 0;
 var loginWorkflowDrag = null;
 var LOGIN_WORKFLOW_CONNECTION_STORE_KEY = 'minetune-login-workflow-connections-v1';
-var LOGIN_WORKFLOW_PROVIDERS = ['netease', 'qq', 'kugou', 'qishui'];
+var LOGIN_WORKFLOW_PROVIDERS = ['netease', 'qq', 'kugou'];
 var loginWorkflowPendingProvider = '';
 var loginWorkflowVerifiedSession = {};
 var loginProviderPointer = null;
@@ -20,16 +20,15 @@ function isLoginRefreshCurrent(provider, seq) {
 }
 
 function normalizeLoginProviderKey(provider) {
-  return provider === 'qq' ? 'qq' : (provider === 'kugou' ? 'kugou' : (provider === 'qishui' ? 'qishui' : 'netease'));
+  return provider === 'qq' ? 'qq' : (provider === 'kugou' ? 'kugou' : 'netease');
 }
 function loginProviderSupportsCookieMode(provider) {
   provider = normalizeLoginProviderKey(provider);
-  return provider !== 'spotify' && provider !== 'qishui';
+  return provider !== 'spotify';
 }
 function loginProviderOfficialModeText(provider) {
   provider = normalizeLoginProviderKey(provider);
   if (provider === 'spotify') return { title: 'OAuth', sub: '弹出 Spotify 授权窗口' };
-  if (provider === 'qishui') return { title: '扫码', sub: '使用抖音 App 官方授权' };
   if (provider === 'kugou') return { title: '官网', sub: '弹出酷狗官方窗口' };
   return { title: '扫码', sub: '连接后弹出官方窗口' };
 }
@@ -38,14 +37,12 @@ function setManualCookieOpenForProvider(provider, open) {
   if (provider === 'netease') neteaseManualCookieOpen = !!open;
   else if (provider === 'qq') qqManualCookieOpen = !!open;
   else if (provider === 'kugou') kugouManualCookieOpen = !!open;
-  else if (provider === 'qishui') qishuiManualCookieOpen = false;
 }
 function isManualCookieOpenForProvider(provider) {
   provider = normalizeLoginProviderKey(provider);
   if (provider === 'netease') return !!neteaseManualCookieOpen;
   if (provider === 'qq') return !!qqManualCookieOpen;
   if (provider === 'kugou') return !!kugouManualCookieOpen;
-  if (provider === 'qishui') return false;
   return false;
 }
 function readLoginWorkflowConnections() {
@@ -497,7 +494,7 @@ function connectLoginProvider(provider) {
 }
 function selectLoginMode(mode) {
   if (mode === 'cookie' && !loginProviderSupportsCookieMode(loginProvider)) {
-    showToast(loginProvider === 'qishui' ? '汽水音乐仅使用官方扫码登录' : 'Spotify 使用官方 OAuth 登录');
+    showToast('Spotify 使用官方 OAuth 登录');
     return;
   }
   setManualCookieOpenForProvider(loginProvider, mode === 'cookie');
@@ -523,7 +520,7 @@ function connectLoginMode(mode) {
   }
   if (mode === 'cookie') {
     if (!loginProviderSupportsCookieMode(loginProvider)) {
-      showToast(loginProvider === 'qishui' ? '汽水音乐仅使用官方扫码登录' : 'Spotify 使用官方 OAuth 登录');
+      showToast('Spotify 使用官方 OAuth 登录');
       return;
     }
     setManualCookieOpenForProvider(loginProvider, true);
@@ -603,16 +600,6 @@ function setLoginProvider(provider, silent) {
   loginRefreshRequestSeq += 1;
   updateLoginProviderUi();
   if (!silent && document.getElementById('login-modal').classList.contains('show')) refreshQr();
-}
-function qishuiPublicSearchReady() {
-  return !!(qishuiLoginStatus && (qishuiLoginStatus.searchReady || qishuiLoginStatus.publicCatalog));
-}
-function qishuiLoginStatusText(info) {
-  info = info || qishuiLoginStatus || {};
-  if (info.reauthRequired) return '汽水音乐登录已失效，请使用抖音 App 重新扫码';
-  if (info.stale) return '汽水音乐连接暂时不可用，账号与会员状态待同步';
-  if (info.webSession) return '汽水音乐已登录 · 可同步我的喜欢、歌单并按账号权益播放';
-  return '请使用抖音 App 扫描二维码并确认登录';
 }
 function spotifyLoginStatusText(info) {
   info = info || spotifyLoginStatus || {};
@@ -876,22 +863,10 @@ function scheduleSpotifySetupAutoCheck() {
     if (loginProvider === 'spotify' && spotifyLoginStatus && spotifyLoginStatus.loggedIn) await runSpotifySetupDiagnostics(false);
   }, 80);
 }
-function openQishuiPublicSearch() {
-  closeLoginModal();
-  if (typeof setSearchMode === 'function') setSearchMode('qishui');
-  var input = document.getElementById('search-input');
-  if (input) {
-    setTimeout(function () {
-      try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (_) { } }
-    }, 60);
-  }
-  showToast('汽水搜索已切换为匹配源');
-}
 function updateLoginProviderUi() {
   var meta = platformMeta(loginProvider);
   var isQQ = loginProvider === 'qq';
   var isKugou = loginProvider === 'kugou';
-  var isQishui = loginProvider === 'qishui';
   var isNetease = loginProvider === 'netease';
   var isManualCookieProvider = isNetease || isQQ || isKugou;
   var title = document.getElementById('login-modal-title');
@@ -907,12 +882,8 @@ function updateLoginProviderUi() {
   var neteaseBtn = document.getElementById('login-provider-netease');
   var qqBtn = document.getElementById('login-provider-qq');
   var kugouBtn = document.getElementById('login-provider-kugou');
-  var qishuiBtn = document.getElementById('login-provider-qishui');
   var qqCookieSaveBtn = document.getElementById('qq-cookie-save-btn');
   var canOpenNeteaseWeb = !!(window.desktopWindow && typeof window.desktopWindow.openNeteaseMusicLogin === 'function');
-  var canUseQishuiQrLogin = true;
-  var qishuiSearchReady = qishuiPublicSearchReady();
-  var qishuiBusy = !!(qishuiTokenBusy || qishuiOAuthBusy);
   var isSpotify = loginProvider === 'spotify';
   var spotifyBtn = document.getElementById('login-provider-spotify');
   var loginDrawer = document.getElementById('login-auth-drawer');
@@ -928,7 +899,6 @@ function updateLoginProviderUi() {
     if (neteaseBtn) neteaseBtn.classList.toggle('active', false);
     if (qqBtn) qqBtn.classList.toggle('active', false);
     if (kugouBtn) kugouBtn.classList.toggle('active', false);
-    if (qishuiBtn) qishuiBtn.classList.toggle('active', false);
     if (spotifyBtn) spotifyBtn.classList.toggle('active', true);
     if (title) title.textContent = '连接 Spotify';
     if (desc) desc.innerHTML = canOpenSpotifyOAuth
@@ -936,7 +906,7 @@ function updateLoginProviderUi() {
       : '当前环境不支持桌面授权桥；请在 MineTune 桌面版中连接 Spotify。';
     if (shell) {
       shell.classList.add('web-login-preview');
-      shell.classList.remove('qq-preview', 'netease-preview', 'qishui-preview');
+      shell.classList.remove('qq-preview', 'netease-preview');
     }
     if (qqPanel) {
       qqPanel.classList.add('show', 'spotify-guide-panel');
@@ -988,24 +958,20 @@ function updateLoginProviderUi() {
   if (neteaseBtn) neteaseBtn.classList.toggle('active', loginProvider === 'netease');
   if (qqBtn) qqBtn.classList.toggle('active', isQQ);
   if (kugouBtn) kugouBtn.classList.toggle('active', isKugou);
-  if (qishuiBtn) qishuiBtn.classList.toggle('active', isQishui);
-  if (title) title.textContent = isQishui ? '扫码登录汽水音乐' : ('扫码登录' + meta.label);
+  if (title) title.textContent = '扫码登录' + meta.label;
   if (desc) desc.innerHTML = isQQ
     ? '打开 <b>QQ 音乐官方网页登录窗口</b> 扫码，成功后会自动同步账号会话。'
     : (isKugou
       ? '打开 <b>酷狗音乐官方网页登录窗口</b> 登录，成功后会自动同步账号会话。'
-    : (isQishui
-      ? '使用已登录账号的 <b>抖音 App</b> 扫描官方二维码并确认，登录后可同步我的喜欢、歌单并按账号权益播放。'
-    : (canOpenNeteaseWeb
+      : (canOpenNeteaseWeb
       ? '打开 <b>网易云音乐官方网页登录窗口</b> 扫码，避开接口二维码风控；成功后会自动同步账号会话。'
-      : '使用 <b>网易云音乐 App</b> 扫码，可同步歌单、红心与播客。')));
+      : '使用 <b>网易云音乐 App</b> 扫码，可同步歌单、红心与播客。'));
   var manualCookieOpen = isManualCookieOpenForProvider(loginProvider);
   if (shell) {
     var useWebPreview = isQQ || isKugou || (isNetease && (canOpenNeteaseWeb || manualCookieOpen));
     shell.classList.toggle('web-login-preview', useWebPreview);
     shell.classList.toggle('qq-preview', isQQ);
     shell.classList.toggle('netease-preview', isNetease && canOpenNeteaseWeb);
-    shell.classList.toggle('qishui-preview', isQishui);
   }
   if (qqPanel) qqPanel.classList.toggle('show', isManualCookieProvider && manualCookieOpen);
   if (qqCookieToggle) {
@@ -1017,13 +983,13 @@ function updateLoginProviderUi() {
   if (qqCookieSaveBtn) qqCookieSaveBtn.textContent = '保存 Cookie';
   if (qqCard) {
     qqCard.style.display = '';
-    qqCard.disabled = isQishui ? (qishuiBusy || !canUseQishuiQrLogin) : (isQQ ? !!qqWebLoginBusy : (isKugou ? !!kugouWebLoginBusy : !!neteaseWebLoginBusy));
+    qqCard.disabled = isQQ ? !!qqWebLoginBusy : (isKugou ? !!kugouWebLoginBusy : !!neteaseWebLoginBusy);
     var cardMark = qqCard.querySelector('b');
     var cardLabel = qqCard.querySelector('span');
-    if (cardMark) cardMark.textContent = isQQ ? 'QQ' : (isKugou ? 'KG' : (isQishui ? 'QS' : 'NE'));
+    if (cardMark) cardMark.textContent = isQQ ? 'QQ' : (isKugou ? 'KG' : 'NE');
     if (cardLabel) cardLabel.textContent = isQQ
       ? (qqWebLoginBusy ? '等待扫码确认' : (qqLoginStatus.loggedIn ? '重新打开官方窗口同步会员' : '打开官方扫码窗口'))
-      : (isKugou ? (kugouWebLoginBusy ? '等待登录确认' : '打开官方登录窗口') : (isQishui ? (qishuiOAuthBusy ? '正在生成二维码' : '扫码登录汽水') : (neteaseWebLoginBusy ? '等待扫码确认' : '打开官方登录窗口')));
+      : (isKugou ? (kugouWebLoginBusy ? '等待登录确认' : '打开官方登录窗口') : (neteaseWebLoginBusy ? '等待扫码确认' : '打开官方登录窗口'));
   }
   if (st) {
     st.className = isManualCookieProvider ? 'preview' : '';
@@ -1031,19 +997,17 @@ function updateLoginProviderUi() {
       ? qqLoginStatusText(qqLoginStatus)
       : (isKugou
         ? (kugouLoginStatus.loggedIn ? ('已保存酷狗音乐会话 · ' + (kugouLoginStatus.nickname || '')) : '点击“登录”打开酷狗音乐官方窗口')
-        : (isQishui
-          ? qishuiLoginStatusText()
-        : (canOpenNeteaseWeb ? '点击“网页登录”打开网易云官方窗口' : '正在生成二维码…')));
+        : (canOpenNeteaseWeb ? '点击“网页登录”打开网易云官方窗口' : '正在生成二维码…'));
   }
   if (refreshBtn) {
-    refreshBtn.disabled = isQishui ? (qishuiBusy || !canUseQishuiQrLogin) : (isQQ ? !!qqWebLoginBusy : (isKugou ? !!kugouWebLoginBusy : !!neteaseWebLoginBusy));
+    refreshBtn.disabled = isQQ ? !!qqWebLoginBusy : (isKugou ? !!kugouWebLoginBusy : !!neteaseWebLoginBusy);
     var qqNeedsAuthRefresh = isQQ && qqLoginStatus.loggedIn && (
       qqLoginStatus.authorizationIncomplete ||
       qqLoginStatus.playbackKeyReady === false
     );
     var qqNeedsMembershipSync = isQQ && typeof qqMembershipNeedsSync === 'function' && qqMembershipNeedsSync(qqLoginStatus);
-    refreshBtn.textContent = isQishui ? (qishuiOAuthBusy ? '生成中…' : '刷新二维码') : (isQQ ? (qqWebLoginBusy ? '等待扫码…' : (qqNeedsAuthRefresh ? '重新授权' : (qqNeedsMembershipSync ? '同步会员' : (qqLoginStatus.loggedIn ? '刷新状态' : '扫码登录')))) : (isKugou ? (kugouWebLoginBusy ? '等待登录…' : '登录') : (canOpenNeteaseWeb ? (neteaseWebLoginBusy ? '等待扫码…' : '网页登录') : '刷新二维码')));
-    refreshBtn.onclick = isQishui ? openQishuiWebLogin : (isQQ ? (qqNeedsAuthRefresh ? openQQWebLogin : (qqLoginStatus.loggedIn ? refreshQr : openQQWebLogin)) : (isKugou ? openKugouWebLogin : (canOpenNeteaseWeb ? openNeteaseWebLogin : refreshQr)));
+    refreshBtn.textContent = isQQ ? (qqWebLoginBusy ? '等待扫码…' : (qqNeedsAuthRefresh ? '重新授权' : (qqNeedsMembershipSync ? '同步会员' : (qqLoginStatus.loggedIn ? '刷新状态' : '扫码登录')))) : (isKugou ? (kugouWebLoginBusy ? '等待登录…' : '登录') : (canOpenNeteaseWeb ? (neteaseWebLoginBusy ? '等待扫码…' : '网页登录') : '刷新二维码'));
+    refreshBtn.onclick = isQQ ? (qqNeedsAuthRefresh ? openQQWebLogin : (qqLoginStatus.loggedIn ? refreshQr : openQQWebLogin)) : (isKugou ? openKugouWebLogin : (canOpenNeteaseWeb ? openNeteaseWebLogin : refreshQr));
   }
   updateLoginNodeGraphUi();
 }
@@ -1063,45 +1027,6 @@ async function refreshQr() {
     if (spotifyStatus) {
       spotifyStatus.textContent = spotifyLoginStatusText(spotifyInfo);
       spotifyStatus.className = 'preview';
-    }
-    return;
-  }
-  if (loginProvider === 'qishui') {
-    qrKey = null;
-    var qishuiStatus = document.getElementById('qr-status');
-    var qishuiImg = document.getElementById('qr-img');
-    if (qishuiImg) qishuiImg.src = '';
-    qishuiOAuthBusy = true;
-    updateLoginProviderUi();
-    try {
-      var qishuiQr = await apiJson('/api/qishui/login/qrcode?t=' + Date.now());
-      if (!isLoginRefreshCurrent(refreshProvider, refreshSeq)) return;
-      if (!qishuiQr || !qishuiQr.token || !qishuiQr.qrcode) {
-        throw new Error((qishuiQr && (qishuiQr.message || qishuiQr.error)) || '生成汽水音乐二维码失败');
-      }
-      qrKey = qishuiQr.token;
-      if (qishuiImg) {
-        qishuiImg.src = qishuiQr.qrcode;
-        qishuiImg.alt = '汽水音乐登录二维码';
-      }
-      if (qishuiStatus) {
-        qishuiStatus.textContent = '请使用抖音 App 扫码并确认登录';
-        qishuiStatus.className = '';
-      }
-      startQrPoll();
-    } catch (e) {
-      if (!isLoginRefreshCurrent(refreshProvider, refreshSeq)) return;
-      if (qishuiStatus) {
-        qishuiStatus.textContent = '出错: ' + (e && e.message ? e.message : e);
-        qishuiStatus.className = 'fail';
-      }
-    } finally {
-      qishuiOAuthBusy = false;
-      if (isLoginRefreshCurrent(refreshProvider, refreshSeq)) updateLoginProviderUi();
-      if (qishuiStatus && qrKey && isLoginRefreshCurrent(refreshProvider, refreshSeq)) {
-        qishuiStatus.textContent = '请使用抖音 App 扫码并确认登录';
-        qishuiStatus.className = '';
-      }
     }
     return;
   }
@@ -1164,11 +1089,6 @@ function startQrPoll() {
     clearInterval(qrPollTimer);
     clearTimeout(qrPollTimer);
   }
-  if (loginProvider === 'qishui') {
-    var generation = qishuiQrPollGeneration;
-    qrPollTimer = setTimeout(function () { pollQishuiQr(generation); }, 1200);
-    return;
-  }
   qrPollTimer = setInterval(checkQr, 2000);
 }
 function stopQrPoll() {
@@ -1176,97 +1096,6 @@ function stopQrPoll() {
     clearInterval(qrPollTimer);
     clearTimeout(qrPollTimer);
     qrPollTimer = null;
-  }
-  qishuiQrPollGeneration += 1;
-  qishuiQrPollBusy = false;
-}
-function scheduleQishuiQrPoll(generation, delay) {
-  if (generation !== qishuiQrPollGeneration || loginProvider !== 'qishui' || !qrKey) return;
-  if (qrPollTimer) clearTimeout(qrPollTimer);
-  qrPollTimer = setTimeout(function () { pollQishuiQr(generation); }, Math.max(1000, Number(delay) || 4500));
-}
-async function pollQishuiQr(generation) {
-  if (generation !== qishuiQrPollGeneration || loginProvider !== 'qishui' || !qrKey || qishuiQrPollBusy) return;
-  qishuiQrPollBusy = true;
-  var statusEl = document.getElementById('qr-status');
-  var nextDelay = 4500;
-  try {
-    var result = await apiJson('/api/qishui/login/check?token=' + encodeURIComponent(qrKey) + '&t=' + Date.now());
-    if (generation !== qishuiQrPollGeneration || loginProvider !== 'qishui') return;
-    if (result && result.loggedIn) {
-      stopQrPoll();
-      var qishuiPersistWarning = result.saved === false;
-      qishuiLoginStatus = normalizeQishuiLoginStatus(result);
-      activeAccountProvider = 'qishui';
-      markLoginWorkflowConnected('qishui');
-      renderUserBtn();
-      if (statusEl) {
-        statusEl.textContent = qishuiPersistWarning ? '登录成功，但登录凭据未能保存到本机' : '登录成功！';
-        statusEl.className = qishuiPersistWarning ? 'fail' : 'scan';
-      }
-      await refreshUserPlaylists(true);
-      loadHomeDiscover(true);
-      setTimeout(function () {
-        closeLoginModal();
-        showToast(qishuiPersistWarning
-          ? '汽水音乐已登录，但登录凭据未能保存，重启后需重新登录'
-          : '汽水音乐已登录: ' + (qishuiLoginStatus.nickname || qishuiLoginStatus.userId || ''));
-      }, 450);
-      return;
-    }
-    var code = Number(result && (result.errorCode || result.error_code) || 0);
-    var qrStatus = String(result && result.status || 'waiting');
-    if (result && (result.error === 'QISHUI_QR_CONFIG_ENCRYPT_FAILED' || result.error === 'QISHUI_QR_CONFIG_WRITE_FAILED')) {
-      stopQrPoll();
-      if (statusEl) {
-        statusEl.textContent = result.message || '登录凭据无法保存到本机，请检查系统凭据存储后重试';
-        statusEl.className = 'fail';
-      }
-      return;
-    }
-    if (code === 2 || qrStatus === 'expired' || qrStatus === 'reauth_required' || result && result.reauthRequired) {
-      stopQrPoll();
-      if (statusEl) {
-        statusEl.textContent = result && result.reauthRequired ? '登录状态已失效，请刷新二维码后重新扫码' : '二维码已过期，请刷新';
-        statusEl.className = 'fail';
-      }
-      return;
-    }
-    if (qrStatus === 'verifying') {
-      nextDelay = 8000;
-      if (statusEl) {
-        statusEl.textContent = '扫码已确认，正在重新验证账号连接…';
-        statusEl.className = 'preview';
-      }
-    } else if (code === 7 || qrStatus === 'rate_limited') {
-      nextDelay = Number(result && result.retryAfterMs) || 60000;
-      if (statusEl) {
-        statusEl.textContent = '请求较频繁，稍后自动继续检查…';
-        statusEl.className = 'preview';
-      }
-    } else if (qrStatus === 'mfa_cancelled') {
-      stopQrPoll();
-      if (statusEl) {
-        statusEl.textContent = '二次验证已取消，请刷新二维码后重试';
-        statusEl.className = 'fail';
-      }
-      return;
-    } else if (statusEl) {
-      statusEl.textContent = qrStatus === 'scanned' || qrStatus === '2'
-        ? '已扫码，请在手机确认…'
-        : '等待扫码确认…';
-      statusEl.className = qrStatus === 'scanned' || qrStatus === '2' ? 'scan' : '';
-    }
-  } catch (e) {
-    nextDelay = 8000;
-    console.warn('Qishui QR check failed:', e);
-    if (statusEl) {
-      statusEl.textContent = '登录状态检查失败，正在重试…';
-      statusEl.className = 'fail';
-    }
-  } finally {
-    qishuiQrPollBusy = false;
-    scheduleQishuiQrPoll(generation, nextDelay);
   }
 }
 function toggleQQCookiePanel() {
@@ -1277,7 +1106,6 @@ function toggleQQCookiePanel() {
 function openProviderWebLogin() {
   if (loginProvider === 'qq') return openQQWebLogin();
   if (loginProvider === 'kugou') return openKugouWebLogin();
-  if (loginProvider === 'qishui') return openQishuiWebLogin();
   if (loginProvider === 'spotify') return openSpotifyWebLogin();
   return openNeteaseWebLogin();
 }
@@ -1485,6 +1313,7 @@ async function openKugouWebLogin() {
       body: JSON.stringify({ cookie: result.cookie })
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '酷狗会话不可用');
+    var kugouPersistWarning = info.saved === false;
     kugouLoginStatus = normalizeKugouLoginStatus(info);
     activeAccountProvider = 'kugou';
     kugouManualCookieOpen = false;
@@ -1492,10 +1321,17 @@ async function openKugouWebLogin() {
     refreshUserPlaylists(true);
     offerLoginCookieExport('kugou', info);
     var ready = !!info.playbackKeyReady && !result.partial;
-    if (statusEl) { statusEl.textContent = ready ? '酷狗音乐会话已保存' : '酷狗账号已同步，播放授权不完整，部分歌曲可能需要重登'; statusEl.className = 'scan'; }
+    if (statusEl) {
+      statusEl.textContent = kugouPersistWarning
+        ? '酷狗账号已同步，但登录凭据未能保存到本机'
+        : (ready ? '酷狗音乐会话已保存' : '酷狗账号已同步，播放授权不完整，部分歌曲可能需要重登');
+      statusEl.className = kugouPersistWarning ? 'fail' : 'scan';
+    }
     setTimeout(function () {
       closeLoginModal();
-      showToast((ready ? '酷狗音乐已登录: ' : '酷狗账号已同步: ') + (info.nickname || info.userId || ''));
+      showToast(kugouPersistWarning
+        ? '酷狗音乐已登录，但登录凭据未能保存，重启后需重新登录'
+        : ((ready ? '酷狗音乐已登录: ' : '酷狗账号已同步: ') + (info.nickname || info.userId || '')));
     }, 420);
   } catch (e) {
     kugouWebLoginBusy = false;
@@ -1508,13 +1344,8 @@ async function openKugouWebLogin() {
     }
   }
 }
-async function openQishuiWebLogin() {
-  if (qishuiTokenBusy || qishuiOAuthBusy) return;
-  return refreshQr();
-}
 async function submitQQCookieLogin() {
   if (loginProvider === 'spotify') return submitSpotifyConfigLogin();
-  if (loginProvider === 'qishui') return openQishuiWebLogin();
   if (loginProvider === 'netease') return submitNeteaseCookieLogin();
   var isKugou = loginProvider === 'kugou';
   if (isKugou ? kugouCookieBusy : qqCookieBusy) return;
@@ -1547,7 +1378,7 @@ async function submitQQCookieLogin() {
     renderUserBtn();
     refreshUserPlaylists(true);
     var manualPlaybackReady = !!info.playbackKeyReady;
-    var persistWarning = !isKugou && info.saved === false;
+    var persistWarning = info.saved === false;
     if (statusEl) {
       statusEl.textContent = persistWarning
         ? '账号已同步，但登录凭据未能保存到本机'

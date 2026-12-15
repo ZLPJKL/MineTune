@@ -108,7 +108,7 @@ test('legacy search histories migrate into one list shared by every tab', () => 
   ], `
     var SEARCH_HISTORY_STORE_KEY = 'minetune-search-history';
     var SEARCH_HISTORY_STORE_VERSION = 3;
-    var SEARCH_HISTORY_MODES = ['song', 'netease', 'qq', 'kugou', 'qishui', 'spotify', 'podcast'];
+    var SEARCH_HISTORY_MODES = ['song', 'netease', 'qq', 'kugou', 'spotify', 'podcast'];
   `, `
     this.readSearchHistory = readSearchHistory;
     this.writeSearchHistory = writeSearchHistory;
@@ -157,7 +157,7 @@ test('history rendering and replay keep the currently selected tab', () => {
 
 test('catalogue search readiness is separate from login state', () => {
   const statuses = {
-    qishui: { loggedIn: false, searchReady: true, publicCatalog: true },
+    kugou: { loggedIn: false, searchReady: true, publicCatalog: true },
     spotify: { loggedIn: false, searchReady: true },
     spotifyOff: { loggedIn: false, searchReady: false },
   };
@@ -167,12 +167,11 @@ test('catalogue search readiness is separate from login state', () => {
     },
   };
   vm.runInNewContext(`${namedFunctionSource(searchSource, 'searchProviderCanSearch')}\nthis.canSearch = searchProviderCanSearch;`, sandbox);
-  assert.equal(sandbox.canSearch('qishui'), true);
+  assert.equal(sandbox.canSearch('kugou'), true);
   assert.equal(sandbox.canSearch('spotify'), true);
   assert.equal(sandbox.canSearch('spotify-off'), false);
   assert.equal(sandbox.canSearch('netease'), true);
   assert.equal(sandbox.canSearch('qq'), true);
-  assert.equal(sandbox.canSearch('kugou'), false, 'removed provider must not expose catalogue search');
 });
 
 test('ranking favors exact originals while preserving explicitly requested versions', () => {

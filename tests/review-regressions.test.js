@@ -24,8 +24,8 @@ test('provider logout cleanup is scoped instead of resetting every catalog sync'
   assert.match(panel, /playlistCatalogSyncState\.providers\[provider\] !== state/);
   const status = read('public/js/modules/08-account/02-login-status.js');
   assert.match(status, /var hadLogin = !!\(prevLogged \|\| qqLoginWasLoggedIn\)/);
-  assert.match(status, /var hadLogin = !!\(prevLogged \|\| qishuiLoginWasLoggedIn\)/);
-  assert.match(status, /resetPlaylistCatalogProviderState\('qishui', 'qishui-status-logged-out'\)/);
+  assert.match(status, /if \(prevLogged \|\| kugouLoginWasLoggedIn\)/);
+  assert.match(status, /resetPlaylistCatalogProviderState\('kugou', 'kugou-status-logged-out'\)/);
   const logout = read('public/js/modules/08-account/04-user-modal-logout.js');
   assert.match(logout, /resetPlaylistCatalogProviderState\('qq', 'qq-logout'\)/);
 });
@@ -51,13 +51,13 @@ test('login routes expose credential-save failures to the renderer', () => {
   const ui = read('public/js/modules/08-account/03-login-modal-flows.js');
   assert.match(server, /options\.forceCookie && !qqCookie/, 'a failed QQ save must not reload the old file over the live session');
   assert.doesNotMatch(server, /getQQLoginInfo\(\{ forceVip: true, forceCookie: true \}\)/);
-  assert.match(server, /const qishuiCookieSaved = saveQishuiCookie\(cookie\) === true/);
+  assert.match(server, /const writeOk = saveKugouCookie\(normalized\) === true/);
   assert.match(server, /const qqCookieSaved = saveQQCookie\(normalized\) === true/);
   assert.match(server, /const neteaseCookieSaved = saveCookie\(normalized\) === true/);
-  assert.match(server, /saved: qishuiCookieSaved/);
+  assert.match(server, /saved: writeOk/);
   assert.match(server, /saved: qqCookieSaved/);
-  assert.match(ui, /var qishuiPersistWarning = result\.saved === false/);
-  assert.match(ui, /var persistWarning = !isKugou && info\.saved === false/);
+  assert.match(ui, /var kugouPersistWarning = info\.saved === false/);
+  assert.match(ui, /var persistWarning = info\.saved === false/);
   assert.match(ui, /var neteaseQrPersistWarning = r\.saved === false/);
   assert.match(ui, /var neteaseWebPersistWarning = info\.saved === false/);
   assert.match(ui, /var qqWebPersistWarning = info\.saved === false/);

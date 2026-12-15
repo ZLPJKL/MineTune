@@ -27,9 +27,8 @@ var homePlatformRecommendationState = {
   previousFocus: null,
   neteaseLoading: false,
   feeds: {
-    qishui: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
-    qq: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
     kugou: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
+    qq: { loading: false, loaded: false, songs: [], error: '', message: '', mode: '', source: '', fallback: false, provenance: '' },
   },
 };
 
@@ -854,26 +853,26 @@ function openHomeDashboardLibrary() {
 
 function openHomeDashboardCharts() {
   // Let the panel pick the first logged-in platform; hardcoding netease made
-  // QQ-only and Qishui-only accounts land on an empty "login required" tab.
+  // QQ-only and Kugou-only accounts land on an empty "login required" tab.
   openHomePlatformRecommendations();
 }
 
 function homePlatformRecommendationSourceLabel(source) {
   return {
     netease: '网易云',
-    qishui: '汽水',
     qq: 'QQ 音乐',
+    kugou: '酷狗音乐',
   }[source] || '当前平台';
 }
 
 function homePlatformRecommendationFeedConfig(source) {
   return {
-    qishui: {
-      endpoint: '/api/qishui/feed?limit=12',
-      sectionTitle: '推荐 Feed',
-      cardLabel: '汽水推荐 Feed',
-      readyText: '来自汽水推荐 Feed',
-      playlistName: '汽水推荐 Feed',
+    kugou: {
+      endpoint: '/api/kugou/recommendations?limit=12',
+      sectionTitle: '推荐 FM',
+      cardLabel: '酷狗推荐 FM',
+      readyText: '来自酷狗 FM 推荐',
+      playlistName: '酷狗推荐 FM',
     },
     qq: {
       endpoint: '/api/qq/recommendations?limit=12',
@@ -1049,11 +1048,7 @@ function renderHomePlatformRecommendations() {
       var sectionTitle = feedConfig.sectionTitle;
       var cardLabel = feedConfig.cardLabel;
       var readyText = feedConfig.readyText;
-      if (source === 'qishui' && feedState.fallback) {
-        sectionTitle = '你的音乐';
-        cardLabel = '汽水喜欢 / 最近播放';
-        readyText = '汽水推荐 Feed 暂不可用，当前显示你的喜欢与最近播放';
-      } else if (source === 'qq' && feedState.mode === 'playlist') {
+      if (source === 'qq' && feedState.mode === 'playlist') {
         // The server falls back to a user playlist when "我的喜欢" is empty or
         // unreachable; labelling that as liked songs is a lie.
         sectionTitle = '你的 QQ 音乐歌单';
@@ -1107,10 +1102,6 @@ async function loadHomePlatformNeteaseRecommendations(force) {
     homePlatformRecommendationState.neteaseLoading = false;
     renderHomePlatformRecommendations();
   }
-}
-
-async function loadHomePlatformQishuiRecommendations(force) {
-  return loadHomePlatformFeedRecommendations('qishui', force);
 }
 
 async function loadHomePlatformFeedRecommendations(source, force) {
@@ -1215,7 +1206,7 @@ function bindHomePlatformRecommendationControls() {
     closeHomePlatformRecommendations();
     if (kind === 'netease-playlist' && typeof openHomePlaylist === 'function') openHomePlaylist(index);
     else if (kind === 'netease-song' && typeof playHomeSong === 'function') playHomeSong(index);
-    else if (/^(qishui|qq|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
+    else if (/^(kugou|qq|spotify)-song$/.test(kind)) playHomePlatformFeedSong(kind.replace(/-song$/, ''), index);
   });
   if (list) list.addEventListener('scroll', scheduleHomePlatformDailyWindowRender, { passive: true });
   window.addEventListener('resize', scheduleHomePlatformDailyWindowRender, { passive: true });
@@ -1242,7 +1233,7 @@ function openHomePlatformRecommendations(preferredSource) {
   mask.setAttribute('aria-hidden', 'false');
   var defaultSource = typeof firstLoggedProvider === 'function' ? firstLoggedProvider() : 'netease';
   if (typeof hasPlatformLogin !== 'function' || !hasPlatformLogin(defaultSource)) defaultSource = 'netease';
-  var source = /^(netease|qishui|qq)$/.test(String(preferredSource || '')) ? preferredSource : defaultSource;
+  var source = /^(netease|qq|kugou)$/.test(String(preferredSource || '')) ? preferredSource : defaultSource;
   loadHomePlatformRecommendations(source, false);
   setTimeout(function () {
     var activeTab = mask.querySelector('[data-home-recommend-source="' + source + '"]');
@@ -1269,7 +1260,6 @@ function homeRandomProvider() {
 function homeRandomProviderLabel(provider) {
   return {
     netease: '网易云',
-    qishui: '汽水',
     qq: 'QQ 音乐',
     kugou: '酷狗',
     spotify: 'Spotify',
@@ -1338,8 +1328,8 @@ async function homeRandomCandidates(provider) {
     }
     return Array.isArray(homeDiscoverState.songs) ? homeDiscoverState.songs : [];
   }
-  if (provider === 'qishui') {
-    var data = await apiJson('/api/qishui/feed?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
+  if (provider === 'kugou') {
+    var data = await apiJson('/api/kugou/recommendations?limit=12&t=' + Date.now(), { timeoutMs: 14000 });
     var raw = data && (data.songs || data.tracks || data.items || data.recommendations);
     var songs = (Array.isArray(raw) ? raw : []).map(cloneSong);
     if (!songs.length && data && data.error) throw new Error(String(data.error));
@@ -1413,7 +1403,7 @@ async function playHomeRandomSong() {
     if (typeof showToast === 'function') showToast('先登录一个音乐平台，再随机播放');
     return;
   }
-  if (provider === 'kugou' || provider === 'spotify') {
+  if (provider === 'spotify') {
     if (typeof showToast === 'function') {
       showToast(homeRandomProviderLabel(provider) + ' 暂无随机推荐接口，暂不能随机播放');
     }

@@ -48,7 +48,7 @@ test('the random entry waits for an in-flight home sync instead of reporting no 
 
 test('a failed provider payload surfaces as an error instead of a VIP upsell', () => {
   const candidates = namedFunctionSource(dashboard, 'homeRandomCandidates');
-  assert.match(candidates, /if \(!songs\.length && data && data\.error\) throw new Error/, 'qishui errors must throw');
+  assert.match(candidates, /if \(!songs\.length && data && data\.error\) throw new Error/, 'kugou errors must throw');
   assert.match(candidates, /if \(!qqSongs\.length && qqData && qqData\.error\) throw new Error/, 'qq errors must throw');
 });
 

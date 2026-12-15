@@ -62,7 +62,6 @@ const crypto = require('crypto');
 const tls = require('tls');
 const { fileURLToPath } = require('url');
 const { analyzePodcastDjStream, analyzePodcastDjIntro, MAX_ANALYSIS_DURATION_SEC } = require('./dj-analyzer');
-const { TrackDecryptor } = require('./qishui-audio-decryptor/track-decryptor');
 const {
   normalizeQQVipPayload: normalizeQQVipPayloadStrict,
   resolveQQVipFromProbes,
@@ -74,27 +73,21 @@ const {
 } = require('./qq-vip-api');
 
 const {
-  getQishuiStatus,
-  handleQishuiStatus,
-  normalizeQishuiCookieInput,
-  qishuiCookieHasLogin,
-  clearQishuiAccessToken,
-  handleQishuiSearch,
-  handleQishuiFeed,
-  handleQishuiUserPlaylists,
-  handleQishuiPlaylistTracks,
-  handleQishuiCheckTracksLiked,
-  handleQishuiSetTrackLiked,
-  handleQishuiSetPlaylistCollected,
-  handleQishuiPlaylistAddSong,
-  handleQishuiSetAlbumCollected,
-  handleQishuiReportRecentlyPlayed,
-  handleQishuiComments,
-  handleQishuiCreateComment,
-  handleQishuiLyric,
-  handleQishuiSongUrl,
-} = require('./qishui-api');
-const qishuiQrLogin = require('./qishui-qr-login');
+  handleKugouSearch,
+  handleKugouSongUrl,
+  handleKugouLyric,
+  handleKugouGuessLike,
+  handleKugouUserPlaylists,
+  handleKugouPlaylistTracks,
+  handleKugouLikeCheck,
+  handleKugouLikeToggle,
+  handleKugouPlaylistAddSong,
+  getKugouLoginInfo,
+  normalizeKugouCookieInput,
+  clearKugouSessionCaches,
+  kugouCookieHasPlayback,
+  extractKugouAuth,
+} = require('./kugou-api');
 const {
   appendCuefieldFeedback,
   readCuefieldFeedbackStats,
@@ -119,7 +112,10 @@ const PUBLIC_API_PATHS = new Set(['/api/app/version']);
 const POST_ONLY_API_PATHS = new Set([
   '/api/logout',
   '/api/qq/logout',
-  '/api/qishui/logout',
+  '/api/kugou/logout',
+  '/api/kugou/login/cookie',
+  '/api/kugou/song/like',
+  '/api/kugou/playlist/add-song',
   '/api/login/cookie',
   '/api/qq/login/cookie',
   '/api/album/subscribe',
@@ -133,7 +129,7 @@ const PUBLIC_ROOT = path.resolve(__dirname, 'public');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 const DEFAULT_COOKIE_FILE = path.join(__dirname, '.cookie');
 const DEFAULT_QQ_COOKIE_FILE = path.join(__dirname, '.qq-cookie');
-const DEFAULT_QISHUI_COOKIE_FILE = path.join(__dirname, '.qishui-cookie');
+const DEFAULT_KUGOU_COOKIE_FILE = path.join(__dirname, '.kugou-cookie');
 const BEATMAP_CACHE_DIR = process.env.MINETUNE_BEAT_CACHE_DIR || (
   process.env.APPDATA
     ? path.join(process.env.APPDATA, 'MineTune', 'cache', 'beatmaps')
@@ -145,11 +141,6 @@ const LISTEN_SYNC_JOURNAL_LIMIT = 600;
 const APP_PACKAGE = readPackageInfo();
 const APP_VERSION = process.env.MINETUNE_VERSION || APP_PACKAGE.version || '0.0.0';
 const UPDATE_CONFIG = readUpdateConfig(APP_PACKAGE);
-const qishuiAudioDecryptor = new TrackDecryptor();
-const qishuiAudioDecryptCache = new Map();
-const QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES = 96 * 1024 * 1024;
-let qishuiAudioDecryptCacheBytes = 0;
-const qishuiAudioDecryptInflight = new Map();
 const UPDATE_FALLBACK_NOTES = [
   '发现新版本，请前往 GitHub Release 页面获取安装包。',
   '详细变动请查看对应版本的发布说明。',
@@ -305,8 +296,8 @@ function getCookieFile() {
 function getQQCookieFile() {
   return process.env.QQ_COOKIE_FILE || DEFAULT_QQ_COOKIE_FILE;
 }
-function getQishuiCookieFile() {
-  return process.env.QISHUI_COOKIE_FILE || DEFAULT_QISHUI_COOKIE_FILE;
+function getKugouCookieFile() {
+  return process.env.KUGOU_COOKIE_FILE || DEFAULT_KUGOU_COOKIE_FILE;
 }
 function readConfiguredCookieFile(file) {
   try {
@@ -325,7 +316,7 @@ function writeConfiguredCookieFile(file, value) {
 const configuredCookieStores = {
   netease: { file: '', value: '', getFile: getCookieFile },
   qq: { file: '', value: '', getFile: getQQCookieFile },
-  qishui: { file: '', value: '', getFile: getQishuiCookieFile },
+  kugou: { file: '', value: '', getFile: getKugouCookieFile },
 };
 function refreshConfiguredCookieStore(store, force) {
   const file = store.getFile();
@@ -360,15 +351,17 @@ function saveQQCookie(c) {
 }
 
 
-let qishuiCookie = '';
-function saveQishuiCookie(c) {
-  qishuiCookie = normalizeQishuiCookieInput(c) || normalizeCookieHeader(c) || rawCookieFallback(c);
-  return saveConfiguredCookieStore(configuredCookieStores.qishui, qishuiCookie);
+let kugouCookie = '';
+function saveKugouCookie(c) {
+  kugouCookie = normalizeKugouCookieInput(c) || normalizeCookieHeader(c) || rawCookieFallback(c);
+  const writeOk = saveConfiguredCookieStore(configuredCookieStores.kugou, kugouCookie);
+  clearKugouSessionCaches();
+  return writeOk;
 }
 function refreshConfiguredCookieStores(force) {
   userCookie = refreshConfiguredCookieStore(configuredCookieStores.netease, force);
   qqCookie = refreshConfiguredCookieStore(configuredCookieStores.qq, force);
-  qishuiCookie = refreshConfiguredCookieStore(configuredCookieStores.qishui, force);
+  kugouCookie = refreshConfiguredCookieStore(configuredCookieStores.kugou, force);
 }
 function refreshQQConfiguredCookieStore(force) {
   qqCookie = refreshConfiguredCookieStore(configuredCookieStores.qq, force);
@@ -379,18 +372,17 @@ refreshConfiguredCookieStores(true);
 function clearAllRuntimeLoginCredentials(reason) {
   userCookie = '';
   qqCookie = '';
-  qishuiCookie = '';
+  kugouCookie = '';
   Object.keys(configuredCookieStores).forEach((key) => {
     configuredCookieStores[key].value = '';
   });
   clearNeteaseLoginInfoCache();
   qqVipInfoCache.clear();
   clearQQLikedPlaylistCoverCache();
-  const qishui = clearQishuiAccessToken();
+  clearKugouSessionCaches();
   return {
     ok: true,
     reason: String(reason || 'login-reset'),
-    qishui: !qishui || qishui.ok !== false,
   };
 }
 
@@ -570,14 +562,6 @@ function sendJSON(res, data, status, extraHeaders) {
 // (503) from genuine upstream failures (500).
 function requestBodyErrorStatus(err, fallback) {
   return err && err.code === 'REQUEST_BODY_TOO_LARGE' ? 413 : fallback;
-}
-function qishuiWriteErrorStatus(err) {
-  if (err && err.code === 'REQUEST_BODY_TOO_LARGE') return 413;
-  const message = String(err && err.message || '');
-  if (/^Missing Qishui (?:track|playlist|album|comment)/.test(message)) return 400;
-  if (/QISHUI_COOKIE_REQUIRED|COOKIE_REQUIRED|NOT_LOGGED_IN|SESSION_EXPIRED/.test(message)) return 401;
-  if (err && err.code === 'QISHUI_QR_ELECTRON_REQUIRED') return 503;
-  return 500;
 }
 function readPackageInfo() {
   try {
@@ -3148,110 +3132,11 @@ function audioProxyHeadersFor(audioUrl, range) {
   try {
     const host = new URL(audioUrl).hostname.toLowerCase();
     if (host.includes('qq.com') || host.includes('qpic.cn')) headers.Referer = 'https://y.qq.com/';
-    if (host.includes('qishui.com') || host.includes('byteimg.com') || host.includes('douyin')) headers.Referer = 'https://www.qishui.com/';
     const kugouReferer = kugouAudioReferer(audioUrl);
     if (kugouReferer) headers.Referer = kugouReferer;
   } catch (e) {}
   if (range) headers.Range = range;
   return headers;
-}
-
-function qishuiAudioAuthFromUrl(audioUrl) {
-  const text = String(audioUrl || '');
-  const idx = text.indexOf('#auth=');
-  if (idx < 0) return { cleanUrl: text, auth: '' };
-  const authRaw = text.slice(idx + 6);
-  let auth = authRaw;
-  try { auth = decodeURIComponent(authRaw); } catch (_) {}
-  return { cleanUrl: text.slice(0, idx), auth };
-}
-
-function qishuiAudioCacheKey(cleanUrl, auth) {
-  return crypto.createHash('sha1').update(String(cleanUrl || '') + '\n' + String(auth || '')).digest('hex');
-}
-
-function rememberQishuiDecryptedAudio(key, payload) {
-  if (!payload || !Buffer.isBuffer(payload.buffer)) return;
-  if (payload.buffer.length > QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES) return;
-  var previous = qishuiAudioDecryptCache.get(key);
-  if (previous) {
-    qishuiAudioDecryptCache.delete(key);
-    qishuiAudioDecryptCacheBytes -= previous.buffer.length;
-  }
-  qishuiAudioDecryptCache.set(key, Object.assign({ at: Date.now() }, payload));
-  qishuiAudioDecryptCacheBytes += payload.buffer.length;
-  while (qishuiAudioDecryptCacheBytes > QISHUI_AUDIO_DECRYPT_CACHE_MAX_BYTES && qishuiAudioDecryptCache.size > 0) {
-    const oldest = [...qishuiAudioDecryptCache.entries()].sort((a, b) => (a[1].at || 0) - (b[1].at || 0))[0];
-    if (!oldest) break;
-    qishuiAudioDecryptCache.delete(oldest[0]);
-    qishuiAudioDecryptCacheBytes -= oldest[1].buffer.length;
-  }
-  if (qishuiAudioDecryptCacheBytes < 0) qishuiAudioDecryptCacheBytes = 0;
-}
-
-async function getQishuiDecryptedAudio(audioUrl) {
-  const parsed = qishuiAudioAuthFromUrl(audioUrl);
-  if (!parsed.auth) return null;
-  const key = qishuiAudioCacheKey(parsed.cleanUrl, parsed.auth);
-  const cached = qishuiAudioDecryptCache.get(key);
-  if (cached) {
-    cached.at = Date.now();
-    return cached;
-  }
-  if (qishuiAudioDecryptInflight.has(key)) return qishuiAudioDecryptInflight.get(key);
-  const task = (async () => {
-    const fetched = await fetchPublicBufferLimited(parsed.cleanUrl, {
-      headers: audioProxyHeadersFor(parsed.cleanUrl, ''),
-    }, {
-      timeoutMs: 120000,
-      maxBytes: 256 * 1024 * 1024,
-    });
-    const encryptedBuffer = fetched.buffer;
-    const result = qishuiAudioDecryptor.decrypt({ encryptedBuffer, spadeA: parsed.auth });
-    const payload = {
-      buffer: result.buffer,
-      contentType: result.extension === '.flac' ? 'audio/flac' : 'audio/mp4',
-      extension: result.extension,
-    };
-    rememberQishuiDecryptedAudio(key, payload);
-    return payload;
-  })().finally(() => {
-    qishuiAudioDecryptInflight.delete(key);
-  });
-  qishuiAudioDecryptInflight.set(key, task);
-  return task;
-}
-
-function sendAudioBuffer(res, buffer, contentType, range) {
-  const total = buffer.length;
-  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(range || ''));
-  if (match) {
-    let start = match[1] ? Number(match[1]) : 0;
-    let end = match[2] ? Number(match[2]) : total - 1;
-    if (!Number.isFinite(start) || start < 0) start = 0;
-    if (!Number.isFinite(end) || end >= total) end = total - 1;
-    if (start > end || start >= total) {
-      res.writeHead(416, { 'Content-Range': 'bytes */' + total });
-      res.end();
-      return;
-    }
-    res.writeHead(206, {
-      'Content-Type': contentType || 'audio/mp4',
-      'Access-Control-Allow-Origin': '*',
-      'Accept-Ranges': 'bytes',
-      'Content-Length': end - start + 1,
-      'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
-    });
-    res.end(buffer.subarray(start, end + 1));
-    return;
-  }
-  res.writeHead(200, {
-    'Content-Type': contentType || 'audio/mp4',
-    'Access-Control-Allow-Origin': '*',
-    'Accept-Ranges': 'bytes',
-    'Content-Length': total,
-  });
-  res.end(buffer);
 }
 
 function audioContentTypeForUrl(audioUrl, upstreamType) {
@@ -4820,7 +4705,7 @@ async function getPlaybackLoginInfo() {
 
 function normalizeListenReportProvider(value) {
   value = String(value || '').trim().toLowerCase();
-  if (value === 'qq' || value === 'kugou' || value === 'qishui' || value === 'spotify') return value;
+  if (value === 'qq' || value === 'kugou' || value === 'spotify') return value;
   return value === 'netease' || value === 'cloud' || value === 'song' ? 'netease' : '';
 }
 
@@ -4828,7 +4713,6 @@ function listenReportSongId(provider, song) {
   song = song && typeof song === 'object' ? song : {};
   if (provider === 'qq') return String(song.qqId || song.mid || song.mediaMid || song.id || '');
   if (provider === 'kugou') return String(song.hash || song.mixSongId || song.providerSongId || song.id || '');
-  if (provider === 'qishui') return String(song.providerSongId || song.trackId || song.id || '');
   if (provider === 'spotify') return String(song.spotifyId || song.providerSongId || song.id || '').replace(/^spotify:track:/i, '');
   return String(song.id || song.providerSongId || '');
 }
@@ -4894,7 +4778,6 @@ async function handlePlatformListenReport(body) {
 
   let credential = '';
   if (report.provider === 'netease') credential = userCookie;
-  else if (report.provider === 'qishui') credential = qishuiCookie;
   const journalKey = listenSyncJournalKey(report.provider, credential, report.sessionId);
   const previous = listenSyncJournal.entries[journalKey];
   if (previous) {
@@ -4936,22 +4819,6 @@ async function handlePlatformListenReport(body) {
     return submitted;
   }
 
-  if (report.provider === 'qishui') {
-    if (!qishuiCookieHasLogin(qishuiCookie)) {
-      return Object.assign(base, { accepted: true, reason: 'QISHUI_LOGIN_REQUIRED' });
-    }
-    await handleQishuiReportRecentlyPlayed(report.songId, qishuiCookie);
-    const submitted = Object.assign(base, {
-      accepted: true,
-      platformSubmitted: true,
-      historySynced: true,
-      accountDurationSync: 'unsupported',
-      note: 'Qishui accepted a recent-play item, but its PC endpoint carries no listening duration.',
-    });
-    rememberListenSyncSubmission(journalKey, submitted);
-    return submitted;
-  }
-
   return Object.assign(base, {
     accepted: true,
     reason: 'PLATFORM_DURATION_WRITE_UNAVAILABLE',
@@ -4976,11 +4843,6 @@ const server = http.createServer(async (req, res) => {
   // Removed providers keep their explicit 404 contract even before auth so
   // older clients do not mistake the removal for a login/session failure.
   if (pn === '/api/spotify' || pn.indexOf('/api/spotify/') === 0) {
-    sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
-    return;
-  }
-
-  if (pn === '/api/kugou' || pn.indexOf('/api/kugou/') === 0) {
     sendJSON(res, { ok: false, error: 'PROVIDER_REMOVED', message: '该平台接口已从 MineTune 移除。' }, 404);
     return;
   }
@@ -5075,11 +4937,10 @@ const server = http.createServer(async (req, res) => {
         albumCollect: false, commentsRead: true, commentsWrite: false,
         listenReport: false,
       },
-      qishui: {
-        playlists: true, likeRead: true, likeWrite: qishuiCookieHasLogin(qishuiCookie),
-        albumRead: false, albumCollect: qishuiCookieHasLogin(qishuiCookie),
-        commentsRead: qishuiCookieHasLogin(qishuiCookie), commentsWrite: qishuiCookieHasLogin(qishuiCookie),
-        recentPlayReport: qishuiCookieHasLogin(qishuiCookie), listenReport: false,
+      kugou: {
+        playlists: true, likeRead: true, likeWrite: true, albumRead: false,
+        albumCollect: false, commentsRead: false, commentsWrite: false,
+        listenReport: false,
       },
     });
     return;
@@ -5335,328 +5196,182 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pn === '/api/qishui/login/qrcode') {
-    try {
-      const result = await qishuiQrLogin.createQrCode();
-      const data = result && result.data || {};
-      sendJSON(res, {
-        provider: 'qishui',
-        token: String(data.token || ''),
-        qrcode: String(data.qrcode || ''),
-        qrcodeIndexUrl: String(data.qrcode_index_url || ''),
-        expireTime: Number(data.expire_time || 0),
-        message: '请使用抖音 App 扫码并确认登录',
-      });
-    } catch (err) {
-      console.error('[QishuiQRCode]', err);
-      sendJSON(res, {
-        provider: 'qishui',
-        token: '',
-        qrcode: '',
-        error: err && err.code || 'QISHUI_QR_CREATE_FAILED',
-        message: err && err.message || '汽水音乐二维码生成失败',
-        electronRequired: !!(err && err.code === 'QISHUI_QR_ELECTRON_REQUIRED'),
-      }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/login/check') {
-    try {
-      const token = String(url.searchParams.get('token') || '').trim();
-      if (!token) {
-        sendJSON(res, {
-          provider: 'qishui',
-          loggedIn: false,
-          status: 'missing_token',
-          error: 'QISHUI_QR_TOKEN_REQUIRED',
-          message: '二维码登录 token 缺失',
-        }, 400);
-        return;
-      }
-      const result = await qishuiQrLogin.checkQrConnect(token);
-      const data = result && result.data || {};
-      const errorCode = Number(data.error_code || 0);
-      const bridgeStatus = qishuiQrLogin.getStatus();
-      if (data.confirmed === true && errorCode === 0 && bridgeStatus.loggedIn) {
-        const cookie = qishuiQrLogin.getCookie();
-        if (!qishuiCookieHasLogin(cookie)) throw new Error('QISHUI_QR_SESSION_COOKIE_MISSING');
-        const status = await handleQishuiStatus(cookie);
-        if (status.reauthRequired) {
-          sendJSON(res, { ...status, ok: false, status: 'reauth_required' });
-          return;
-        }
-        if (status.loggedIn !== true) {
-          sendJSON(res, { ...status, ok: false, status: 'verifying' });
-          return;
-        }
-        const qishuiCookieSaved = saveQishuiCookie(cookie) === true;
-        sendJSON(res, {
-          ...status,
-          provider: 'qishui',
-          ok: true,
-          loggedIn: true,
-          webSession: true,
-          cookieReady: true,
-          status: 'confirmed',
-          errorCode: 0,
-          error_code: 0,
-          message: '登录成功',
-          saved: qishuiCookieSaved,
-          ...(qishuiCookieSaved ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
-        });
-        return;
-      }
-      let status = String(data.status || '').trim();
-      if (errorCode === 2) status = 'expired';
-      else if (errorCode === 7) status = 'rate_limited';
-      else if (status === '2') status = 'scanned';
-      else if (!status || status === '1') status = 'waiting';
-      sendJSON(res, {
-        provider: 'qishui',
-        loggedIn: false,
-        status,
-        errorCode,
-        error_code: errorCode,
-        retryAfterMs: errorCode === 7 ? 60000 : 0,
-        message: result && result.message || data.description || '',
-      });
-    } catch (err) {
-      console.error('[QishuiLoginCheck]', err);
-      const cancelled = err && err.code === 'QISHUI_MFA_CANCELLED';
-      sendJSON(res, {
-        provider: 'qishui',
-        loggedIn: false,
-        status: cancelled ? 'mfa_cancelled' : 'error',
-        error: err && err.code || 'QISHUI_QR_CHECK_FAILED',
-        message: err && err.message || '汽水音乐登录状态检查失败',
-      }, cancelled ? 409 : 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/status' || pn === '/api/qishui/login/status') {
-    try {
-      sendJSON(res, await handleQishuiStatus(qishuiCookie));
-    } catch (err) {
-      console.error('[QishuiStatus]', err);
-      sendJSON(res, { provider: 'qishui', configured: false, loggedIn: false, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/logout') {
-    let qrClearWarning = '';
-    try {
-      await qishuiQrLogin.clear();
-    } catch (err) {
-      qrClearWarning = err && (err.code || err.message) || 'QISHUI_QR_SESSION_CLEAR_FAILED';
-      console.warn('[QishuiLogout] QR session clear failed:', qrClearWarning);
-    }
-    let cookieOk = false;
-    try {
-      cookieOk = saveQishuiCookie('') === true;
-    } catch (err) {
-      cookieOk = false;
-      console.warn('[QishuiLogout] cookie clear failed:', err && err.message || err);
-    }
-    let tokenResult;
-    try {
-      tokenResult = clearQishuiAccessToken();
-    } catch (err) {
-      tokenResult = { ok: false, error: err && (err.code || err.message) || 'QISHUI_TOKEN_CLEAR_FAILED' };
-    }
-    const tokenOk = !tokenResult || tokenResult.ok !== false;
-    const ok = cookieOk && tokenOk;
-    const status = getQishuiStatus('');
-    const payload = {
-      ...tokenResult,
-      provider: 'qishui',
-      ok,
-      qrSessionCleared: !qrClearWarning,
-      webSession: false,
-      cookieReady: false,
-      configured: status.configured,
-      loggedIn: status.loggedIn,
-    };
-    if (!ok) payload.error = tokenResult && tokenResult.error || 'QISHUI_COOKIE_CLEAR_FAILED';
-    if (qrClearWarning) payload.warning = qrClearWarning;
-    sendJSON(res, payload, ok ? 200 : 500);
-    return;
-  }
-
-  if (pn === '/api/qishui/search') {
+  if (pn === '/api/kugou/search') {
     try {
       const kw = url.searchParams.get('keywords') || '';
       const limit = Math.max(4, Math.min(20, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
       const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
-      sendJSON(res, await handleQishuiSearch(kw, limit, qishuiCookie, offset));
+      const songs = await handleKugouSearch(kw, limit, kugouCookie, offset);
+      sendJSON(res, { provider: 'kugou', songs, offset, limit, nextOffset: offset + songs.length, hasMore: songs.length >= limit });
     } catch (err) {
-      console.error('[QishuiSearch]', err);
-      sendJSON(res, { provider: 'qishui', configured: getQishuiStatus(qishuiCookie).configured, error: err.message, songs: [] }, 500);
+      console.error('[KugouSearch]', err);
+      sendJSON(res, { provider: 'kugou', error: err.message, songs: [] }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
 
-  if (pn === '/api/qishui/feed') {
+  if (pn === '/api/kugou/recommendations') {
     try {
-      const limit = Math.max(4, Math.min(12, parseInt(url.searchParams.get('limit') || '8', 10) || 8));
-      sendJSON(res, await handleQishuiFeed(limit, qishuiCookie));
+      const limit = Math.max(4, Math.min(20, parseInt(url.searchParams.get('limit') || '12', 10) || 12));
+      sendJSON(res, await handleKugouGuessLike(kugouCookie, limit));
     } catch (err) {
-      console.error('[QishuiFeed]', err);
-      sendJSON(res, { provider: 'qishui', configured: getQishuiStatus(qishuiCookie).configured, error: err.message, songs: [] }, 500);
+      console.error('[KugouRecommendations]', err);
+      sendJSON(res, { provider: 'kugou', error: err.message, songs: [] }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
 
-  if (pn === '/api/qishui/user/playlists') {
+  if (pn === '/api/kugou/song/url') {
     try {
-      sendJSON(res, await handleQishuiUserPlaylists(qishuiCookie));
-    } catch (err) {
-      console.error('[QishuiUserPlaylists]', err);
-      sendJSON(res, { provider: 'qishui', loggedIn: getQishuiStatus(qishuiCookie).configured, configured: getQishuiStatus(qishuiCookie).configured, error: err.message, playlists: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/playlist/tracks') {
-    try {
-      const id = url.searchParams.get('id') || 'qishui-feed';
-      const limit = parseInt(url.searchParams.get('limit') || '0', 10) || 0;
-      const offset = parseInt(url.searchParams.get('offset') || '0', 10) || 0;
-      sendJSON(res, await handleQishuiPlaylistTracks(id, limit || offset ? { limit: limit || 50, offset } : {}, qishuiCookie));
-    } catch (err) {
-      console.error('[QishuiPlaylistTracks]', err);
-      sendJSON(res, { provider: 'qishui', configured: getQishuiStatus(qishuiCookie).configured, error: err.message, tracks: [] }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/song/like/check') {
-    try {
-      const ids = String(url.searchParams.get('ids') || url.searchParams.get('id') || '')
-        .split(',').map(value => value.trim()).filter(Boolean);
-      sendJSON(res, await handleQishuiCheckTracksLiked(ids, qishuiCookie));
-    } catch (err) {
-      console.error('[QishuiLikeCheck]', err);
-      sendJSON(res, { provider: 'qishui', liked: {}, error: err.message }, 500);
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/song/like') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'qishui', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      const song = body.song || body;
-      const id = song.providerSongId || song.trackId || song.id || '';
-      const liked = String(body.like != null ? body.like : 'true') !== 'false';
-      const result = await handleQishuiSetTrackLiked(id, liked, qishuiCookie);
-      sendJSON(res, Object.assign({ success: true }, result));
-    } catch (err) {
-      console.error('[QishuiLike]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/playlist/collect') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'qishui', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      const collected = String(body.collected != null ? body.collected : 'true') !== 'false';
-      const result = await handleQishuiSetPlaylistCollected(body.id || body.playlistId || '', collected, qishuiCookie);
-      sendJSON(res, Object.assign({ success: true }, result));
-    } catch (err) {
-      console.error('[QishuiPlaylistCollect]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/playlist/add-song') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'qishui', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      sendJSON(res, await handleQishuiPlaylistAddSong(body.pid || body.playlistId || '', body.song || body, qishuiCookie));
-    } catch (err) {
-      console.error('[QishuiPlaylistAddSong]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/album/collect') {
-    try {
-      if (req.method !== 'POST') {
-        sendJSON(res, { provider: 'qishui', success: false, error: 'METHOD_NOT_ALLOWED' }, 405);
-        return;
-      }
-      const body = await readRequestBody(req);
-      const collected = String(body.collected != null ? body.collected : 'true') !== 'false';
-      const result = await handleQishuiSetAlbumCollected(body.id || body.albumId || '', collected, qishuiCookie);
-      sendJSON(res, Object.assign({ success: true }, result));
-    } catch (err) {
-      console.error('[QishuiAlbumCollect]', err);
-      sendJSON(res, { provider: 'qishui', success: false, error: err.message }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/song/comments') {
-    try {
-      const id = url.searchParams.get('id') || url.searchParams.get('trackId') || '';
-      if (req.method === 'POST') {
-        const body = await readRequestBody(req);
-        sendJSON(res, await handleQishuiCreateComment(id || body.id || body.trackId || '', body.content || body.text || '', qishuiCookie));
-      } else {
-        const limit = Math.max(1, Math.min(50, parseInt(url.searchParams.get('limit') || '18', 10) || 18));
-        sendJSON(res, await handleQishuiComments(id, {
-          limit,
-          cursor: url.searchParams.get('cursor') || '',
-        }, qishuiCookie));
-      }
-    } catch (err) {
-      console.error('[QishuiComments]', err);
-      sendJSON(res, { provider: 'qishui', comments: [], error: err.message }, qishuiWriteErrorStatus(err));
-    }
-    return;
-  }
-
-  if (pn === '/api/qishui/song/url') {
-    try {
-      sendJSON(res, await handleQishuiSongUrl({
-        id: url.searchParams.get('id') || url.searchParams.get('trackId') || '',
+      const info = await handleKugouSongUrl({
+        hash: url.searchParams.get('hash') || url.searchParams.get('id') || '',
+        albumId: url.searchParams.get('albumId') || url.searchParams.get('album_id') || '',
+        albumAudioId: url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || url.searchParams.get('mixSongId') || '',
+        mixSongId: url.searchParams.get('mixSongId') || url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || '',
+        hqHash: url.searchParams.get('hqHash') || url.searchParams.get('hq_hash') || '',
+        sqHash: url.searchParams.get('sqHash') || url.searchParams.get('sq_hash') || '',
+        resHash: url.searchParams.get('resHash') || url.searchParams.get('res_hash') || '',
         quality: url.searchParams.get('quality') || '',
         vipRequired: url.searchParams.get('vipRequired') || '',
         needVip: url.searchParams.get('needVip') || url.searchParams.get('need_vip') || '',
         onlyVipPlayable: url.searchParams.get('onlyVipPlayable') || url.searchParams.get('only_vip_playable') || '',
         privilege: url.searchParams.get('privilege') || url.searchParams.get('mediaPrivilege') || url.searchParams.get('media_privilege') || '',
         fee: url.searchParams.get('fee') || '',
-      }, qishuiCookie));
+      }, kugouCookie);
+      sendJSON(res, info);
     } catch (err) {
-      console.error('[QishuiSongUrl]', err);
-      sendJSON(res, { provider: 'qishui', url: '', playable: false, error: err.message }, 500);
+      console.error('[KugouSongUrl]', err);
+      sendJSON(res, { provider: 'kugou', url: '', playable: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
 
-  if (pn === '/api/qishui/lyric') {
+  if (pn === '/api/kugou/lyric') {
     try {
-      const id = url.searchParams.get('id') || url.searchParams.get('trackId') || '';
-      sendJSON(res, await handleQishuiLyric(id, qishuiCookie));
+      const hash = url.searchParams.get('hash') || url.searchParams.get('id') || '';
+      const albumAudioId = url.searchParams.get('albumAudioId') || url.searchParams.get('album_audio_id') || '';
+      const duration = url.searchParams.get('duration') || '';
+      if (!hash) { sendJSON(res, { provider: 'kugou', error: 'Missing Kugou hash', lyric: '' }, 400); return; }
+      const data = await handleKugouLyric(hash, albumAudioId, duration);
+      sendJSON(res, data);
     } catch (err) {
-      console.error('[QishuiLyric]', err);
-      sendJSON(res, { provider: 'qishui', error: err.message, lyric: '', tlyric: '' }, 500);
+      console.error('[KugouLyric]', err);
+      sendJSON(res, { provider: 'kugou', error: err.message, lyric: '' }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/login/status') {
+    try {
+      sendJSON(res, await getKugouLoginInfo(kugouCookie));
+    } catch (err) {
+      console.error('[KugouLoginStatus]', err);
+      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/login/cookie') {
+    try {
+      const body = await readRequestBody(req);
+      const raw = body.cookie || body.data || body.text || '';
+      const normalized = normalizeKugouCookieInput(raw);
+      const auth = extractKugouAuth(normalized);
+      if (!auth.loggedIn && !parseCookieString(normalized).kg_mid) {
+        sendJSON(res, { provider: 'kugou', loggedIn: false, error: 'INVALID_KUGOU_COOKIE', message: '酷狗 cookie 无效或缺少登录标识' }, 400);
+        return;
+      }
+      const writeOk = saveKugouCookie(normalized) === true;
+      const info = await getKugouLoginInfo(kugouCookie);
+      sendJSON(res, {
+        ...info,
+        saved: writeOk,
+        partial: auth.loggedIn && !auth.playbackReady,
+        ...(writeOk ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
+      });
+    } catch (err) {
+      console.error('[KugouLoginCookie]', err);
+      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/logout') {
+    saveKugouCookie('');
+    sendJSON(res, { provider: 'kugou', loggedIn: false, ok: true });
+    return;
+  }
+
+  if (pn === '/api/kugou/user/playlists') {
+    try {
+      sendJSON(res, await handleKugouUserPlaylists(kugouCookie));
+    } catch (err) {
+      console.error('[KugouUserPlaylists]', err);
+      sendJSON(res, { provider: 'kugou', loggedIn: false, error: err.message, playlists: [] }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/playlist/tracks') {
+    try {
+      const id = url.searchParams.get('id') || url.searchParams.get('global_collection_id') || '';
+      const paged = url.searchParams.has('limit') || url.searchParams.has('offset');
+      const limit = Math.max(10, Math.min(50, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
+      const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
+      sendJSON(res, await handleKugouPlaylistTracks(id, kugouCookie, paged ? { limit, offset, paged: true } : {}));
+    } catch (err) {
+      console.error('[KugouPlaylistTracks]', err);
+      sendJSON(res, { provider: 'kugou', error: err.message, tracks: [] }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/song/like/check') {
+    try {
+      if (!kugouCookieHasPlayback(kugouCookie)) {
+        sendJSON(res, { provider: 'kugou', loggedIn: false, liked: {}, error: 'KUGOU_AUTH_REQUIRED' });
+        return;
+      }
+      const hashes = url.searchParams.get('hashes') || url.searchParams.get('hash') || '';
+      sendJSON(res, await handleKugouLikeCheck({ hashes }, kugouCookie));
+    } catch (err) {
+      console.error('[KugouLikeCheck]', err);
+      sendJSON(res, { provider: 'kugou', liked: {}, error: err.message }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/song/like') {
+    try {
+      if (!kugouCookieHasPlayback(kugouCookie)) {
+        sendJSON(res, { provider: 'kugou', success: false, error: 'KUGOU_AUTH_REQUIRED' }, 401);
+        return;
+      }
+      const body = await readRequestBody(req);
+      const song = body.song || {};
+      const like = String(body.like != null ? body.like : (url.searchParams.get('like') || 'true')) !== 'false';
+      sendJSON(res, await handleKugouLikeToggle(song, like, kugouCookie));
+    } catch (err) {
+      console.error('[KugouLike]', err);
+      sendJSON(res, { provider: 'kugou', success: false, error: err.message }, requestBodyErrorStatus(err, 500));
+    }
+    return;
+  }
+
+  if (pn === '/api/kugou/playlist/add-song') {
+    try {
+      if (!kugouCookieHasPlayback(kugouCookie)) {
+        sendJSON(res, { provider: 'kugou', success: false, error: 'KUGOU_AUTH_REQUIRED' }, 401);
+        return;
+      }
+      const body = await readRequestBody(req);
+      const pid = body.pid || url.searchParams.get('pid') || '';
+      const song = body.song || body;
+      if (!pid) { sendJSON(res, { provider: 'kugou', success: false, error: 'Missing playlist id' }, 400); return; }
+      sendJSON(res, await handleKugouPlaylistAddSong(pid, song, kugouCookie));
+    } catch (err) {
+      console.error('[KugouPlaylistAddSong]', err);
+      sendJSON(res, { provider: 'kugou', success: false, error: err.message }, requestBodyErrorStatus(err, 500));
     }
     return;
   }
@@ -6751,13 +6466,6 @@ const server = http.createServer(async (req, res) => {
       const audioUrl = url.searchParams.get('url');
       if (!audioUrl) { res.writeHead(400); res.end('Missing url'); return; }
       const range = req.headers.range || '';
-      if (audioUrl.includes('#auth=')) {
-        const decrypted = await getQishuiDecryptedAudio(audioUrl);
-        if (decrypted && decrypted.buffer) {
-          sendAudioBuffer(res, decrypted.buffer, decrypted.contentType, range);
-          return;
-        }
-      }
       const hdr = audioProxyHeadersFor(audioUrl, range);
       const totalController = new AbortController();
       const totalTimer = setTimeout(() => totalController.abort(), AUDIO_PROXY_MAX_DURATION_MS);

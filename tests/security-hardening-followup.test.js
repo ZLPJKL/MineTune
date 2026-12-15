@@ -70,72 +70,8 @@ test('login and main windows guard both top-level navigation and redirects', () 
   assert.match(main, /installTopLevelNavigationGuard\(loginWindow, isTrustedNeteaseLoginUrl\)/);
   assert.match(main, /installTopLevelNavigationGuard\(win, isTrustedQQLoginUrl\)/);
   assert.match(main, /installTopLevelNavigationGuard\(warmupWindow, isTrustedQQLoginUrl, \{ openExternal: false \}\)/);
-  const qishuiAuth = read('qishui-auth-v6.js');
-  assert.match(qishuiAuth, /isAllowedAssetNavigation/);
-  assert.match(qishuiAuth, /webContents\.on\('will-navigate'/);
-  assert.match(qishuiAuth, /webContents\.on\('will-redirect'/);
-  assert.match(qishuiAuth, /setWindowOpenHandler\(\(\) => \(\{ action: 'deny' \}\)\)/);
-});
-
-test('Qishui MFA script URLs are restricted to official HTTPS domains', () => {
-  const html = read('qishui-auth-v6/security_host.html');
-  const start = html.indexOf('const VERIFY_SCRIPT_DOMAIN_SUFFIXES');
-  const end = html.indexOf('const trace =', start);
-  assert.ok(start > 0 && end > start);
-  const context = { URL };
-  vm.runInNewContext(html.slice(start, end) + '\nglobalThis.check = isAllowedVerifyScriptUrl;', context);
-  for (const url of [
-    'https://api.qishui.com/passport/safe/verify.js',
-    'https://lf3-static.bytednsdoc.com/verify.js',
-    'https://lf-c-flwb.bytetos.com/verify.js',
-    'https://lf1-cdn-tos.bytegoofy.com/verify.js',
-  ]) assert.equal(context.check(url), true, 'should allow ' + url);
-  for (const url of [
-    'http://api.qishui.com/verify.js',
-    'https://evil.example/verify.js',
-    'https://api.qishui.com.evil.example/verify.js',
-    'https://user:pass@api.qishui.com/verify.js',
-    'file:///tmp/verify.js',
-  ]) assert.equal(context.check(url), false, 'should reject ' + url);
-  assert.match(html, /if \(!isAllowedVerifyScriptUrl\(resource\.toString\(\)\)\)/);
-  assert.match(html, /if \(!isAllowedVerifyScriptUrl\(url\)\)/);
-});
-
-test('Qishui verification window keeps webSecurity enabled while allowing official API CORS', () => {
-  const auth = read('qishui-auth-v6.js');
-  assert.match(auth, /webSecurity: true/);
-  assert.doesNotMatch(auth, /webSecurity:\s*false/);
-  assert.match(auth, /Access-Control-Allow-Headers/);
-  assert.match(auth, /Access-Control-Allow-Methods/);
-  assert.match(auth, /Access-Control-Allow-Credentials/);
-  const html = read('qishui-auth-v6/security_host.html');
-  assert.doesNotMatch(html, /crossOrigin\s*=\s*['"]anonymous['"]/);
-});
-
-test('Qishui API helpers reject absolute and path-traversal apiPath values', () => {
-  const api = read('qishui-api.js');
-  const guardSource = namedFunctionSource(api, 'qishuiRequireRelativeApiPath');
-  assert.ok(guardSource, 'expected qishuiRequireRelativeApiPath()');
-  const context = {};
-  vm.runInNewContext(guardSource + '\nglobalThis.check = qishuiRequireRelativeApiPath;', context);
-  for (const value of ['/luna/pc/me', '/luna/pc/search/track', '/luna/feed/song-tab']) {
-    assert.equal(context.check(value), value);
-  }
-  for (const value of [
-    'https://evil.example/path',
-    '//evil.example/path',
-    '/luna/../admin',
-    '/luna/%2e%2e/admin',
-    '/luna/path?x=1',
-    '/luna\\path',
-    '',
-  ]) {
-    assert.throws(() => context.check(value), (error) => error && error.code === 'QISHUI_API_PATH_INVALID', value);
-  }
-  assert.match(namedFunctionSource(api, 'qishuiPcUrl'), /qishuiRequireRelativeApiPath\(apiPath\)/);
-  const webRequest = namedFunctionSource(api, 'qishuiWebRequestJson');
-  assert.match(webRequest, /qishuiRequireRelativeApiPath\(apiPath\)/);
-  assert.doesNotMatch(webRequest, /\^https\?:/);
+  assert.match(main, /function isTrustedKugouLoginUrl/);
+  assert.match(main, /installTopLevelNavigationGuard\(loginWindow, isTrustedKugouLoginUrl\)/);
 });
 
 test('idle guide renders the shelf cue without ticking it and stops when idle', () => {

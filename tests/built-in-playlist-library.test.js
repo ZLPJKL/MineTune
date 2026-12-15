@@ -18,30 +18,29 @@ test('built-in playlists persist mixed-provider songs without changing their sou
   await library.addTrack(id, { provider: 'netease', id: 1001, name: '网易云歌曲', artist: 'A', cover: 'https://example.com/ne.jpg' });
   await library.addTrack(id, { provider: 'qq', id: 'qq-1', mid: '003QQMID', mediaMid: '004MEDIA', name: 'QQ 歌曲', artist: 'B' });
   await library.addTrack(id, { provider: 'kugou', id: 'kg-1', hash: 'ABCDEF', albumAudioId: '900', name: '酷狗歌曲', artist: 'C' });
-  await library.addTrack(id, { provider: 'qishui', id: 'qs-1', providerSongId: 'qs-1', name: '汽水歌曲', artist: 'D' });
   await library.addTrack(id, { provider: 'local', id: 'local:0123456789abcdef01234567', localFileId: '0123456789abcdef01234567', localKey: '0123456789abcdef01234567', localUrl: 'minetune-local://audio/0123456789abcdef01234567?cap=test', name: '本地歌曲', artist: 'E' });
 
   const duplicate = await library.addTrack(id, { provider: 'qq', mid: '003QQMID', name: '同一首 QQ 歌曲', artist: 'B' });
   assert.equal(duplicate.duplicate, true);
-  assert.equal(duplicate.playlist.trackCount, 5);
+  assert.equal(duplicate.playlist.trackCount, 4);
 
   const firstPage = library.page(id, { offset: 0, limit: 3 });
   assert.deepEqual(firstPage.tracks.map((track) => track.provider), ['netease', 'qq', 'kugou']);
   assert.equal(firstPage.hasMore, true);
-  assert.equal(firstPage.total, 5);
+  assert.equal(firstPage.total, 4);
   assert.equal(firstPage.tracks[1].mid, '003QQMID');
   assert.equal(firstPage.tracks[2].hash, 'ABCDEF');
 
   const restored = new BuiltInPlaylistLibrary({ userDataPath: root });
   const restoredPage = restored.page(id, { offset: 3, limit: 10 });
-  assert.deepEqual(restoredPage.tracks.map((track) => track.provider), ['qishui', 'local']);
+  assert.deepEqual(restoredPage.tracks.map((track) => track.provider), ['local']);
   assert.equal(restored.listSync().playlists[0].cover, 'https://example.com/ne.jpg');
 
   await restored.rename(id, '常听合集');
-  await restored.reorderTrack(id, 4, 0);
+  await restored.reorderTrack(id, 3, 0);
   assert.equal(restored.page(id, { limit: 1 }).tracks[0].provider, 'local');
   await restored.removeTrack(id, 0);
-  assert.equal(restored.page(id, { limit: 20 }).total, 4);
+  assert.equal(restored.page(id, { limit: 20 }).total, 3);
 
   await assert.rejects(
     () => restored.addTrack(id, { provider: 'spotify', spotifyId: 'blocked', id: 'blocked', name: '已移除平台' }),
