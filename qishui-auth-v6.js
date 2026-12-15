@@ -130,15 +130,41 @@ function mergeDecision(envelope) {
   return decision;
 }
 
-function officialScanUrl(indexUrl, computerName) {
-  const source = new URL(String(indexUrl || ''));
-  const token = source.searchParams.get('token');
-  if (!token) throw new Error('qrcode_index_url 缺少 token');
-  const target = new URL('https://bff-pc.qishui.com/light/invoke/scan_login');
-  target.searchParams.set('token', token);
-  target.searchParams.set('os', 'Windows');
-  target.searchParams.set('computer_name', computerName || 'Windows-PC');
-  return target.toString().replace(/\+/g, '%20');
+function officialScanUrl(indexUrl) {
+  const raw = String(indexUrl || '').trim();
+  let source;
+  try {
+    source = new URL(raw);
+  } catch (_) {
+    throw new Error('qrcode_index_url 无效');
+  }
+  const host = source.hostname.toLowerCase();
+  const officialHost = host === 'qishui.com' || host.endsWith('.qishui.com')
+    || host === 'douyin.com' || host.endsWith('.douyin.com');
+  if (source.protocol !== 'https:' || source.username || source.password || !officialHost) {
+    throw new Error('qrcode_index_url 不是官方安全地址');
+  }
+  if (!source.searchParams.get('token')) throw new Error('qrcode_index_url 缺少 token');
+  // The official mobile scanner expects this URL byte-for-byte. Rewriting it
+  // to the light scan_login endpoint makes confirmation stay on "scanned"
+  // until the QR expires.
+  return raw;
+}
+
+function officialQrRedirectUrl(rawUrl) {
+  const raw = String(rawUrl || '').trim();
+  if (!raw) return '';
+  let target;
+  try {
+    target = new URL(raw);
+  } catch (_) {
+    return '';
+  }
+  if (target.protocol !== 'https:' || target.username || target.password) return '';
+  const host = target.hostname.toLowerCase();
+  const officialHost = host === 'qishui.com' || host.endsWith('.qishui.com')
+    || host === 'douyin.com' || host.endsWith('.douyin.com');
+  return officialHost ? target.href : '';
 }
 
 function parseCookieString(raw) {
@@ -272,7 +298,10 @@ class QishuiAuthRuntime {
       (details, callback) => {
         const headers = { ...(details.responseHeaders || {}) };
         const cors = this.corsOrigins.get(details.id);
-        const origin = cors && cors.origin ? cors.origin : '*';
+        const localOrigin = (() => {
+          try { return new URL(this.assetBase).origin; } catch (_) { return '*'; }
+        })();
+        const origin = cors && cors.origin ? cors.origin : localOrigin;
         setHeader(headers, 'Access-Control-Allow-Origin', origin);
         setHeader(headers, 'Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
         setHeader(headers, 'Access-Control-Allow-Headers', cors && cors.headers ? cors.headers : '*');
@@ -527,7 +556,7 @@ class QishuiAuthRuntime {
     if (envelope.message !== 'success' || Number(data.error_code) !== 0) {
       throw new Error(`二维码生成失败：code=${data.error_code} ${data.description || envelope.message || ''}`);
     }
-    const scanUrl = officialScanUrl(data.qrcode_index_url, identity.computerName);
+    const scanUrl = officialScanUrl(data.qrcode_index_url);
     const qrDataUrl = await QRCode.toDataURL(scanUrl, {
       errorCorrectionLevel: 'M',
       margin: 2,
@@ -631,9 +660,35 @@ class QishuiAuthRuntime {
       }
     }
     if (generation === this.qrGeneration && Number(data.error_code) === 0 && (String(data.status) === '3' || String(data.status) === 'confirmed' || data.session_cookie)) {
-      await this.persistSessionCookies(data.session_cookie || '', generation);
+      await this.followQrLoginRedirect(envelope, data, generation);
+      if (generation === this.qrGeneration) await this.persistSessionCookies(data.session_cookie || '', generation);
     }
     return envelope;
+  }
+
+  async followQrLoginRedirect(envelope, data, generation) {
+    if (generation !== this.qrGeneration) return false;
+    const raw = (data && (data.redirect_url || data.redirectUrl))
+      || (envelope && (envelope.redirect_url || envelope.redirectUrl))
+      || '';
+    const target = officialQrRedirectUrl(raw);
+    if (!target) return false;
+    try {
+      // The confirmed login state lives in the signed browser session's cookie
+      // jar, not in the check response body. Follow the official redirect in
+      // that same session so its Set-Cookie headers are stored before we read
+      // the qishui.com session cookies back into the encrypted config.
+      const response = await this.authSession.fetch(target, {
+        method: 'GET',
+        redirect: 'follow',
+        credentials: 'include',
+      });
+      try { if (response.body && typeof response.body.cancel === 'function') await response.body.cancel(); } catch (_) { }
+      return generation === this.qrGeneration;
+    } catch (error) {
+      console.warn('[QishuiAuth] QR login redirect failed:', error && error.message || error);
+      return false;
+    }
   }
 
   async persistSessionCookies(sessionCookie, generation) {
@@ -718,5 +773,7 @@ module.exports = {
   getQrCode,
   checkQrConnect,
   clear,
+  officialScanUrl,
+  officialQrRedirectUrl,
   constants: { API_BASE, AID, APP_VERSION, AUTH_PARTITION },
 };

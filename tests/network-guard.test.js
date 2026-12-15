@@ -88,6 +88,8 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
   assert.equal(isProviderMediaCdnHostname('aqqmusic.tc.qq.com'), true);
   assert.equal(isProviderMediaCdnHostname('y.qq.com'), true);
   assert.equal(isProviderMediaCdnHostname('y.gtimg.cn'), true);
+  assert.equal(isProviderMediaCdnHostname('thirdqq.qlogo.cn'), true);
+  assert.equal(isProviderMediaCdnHostname('q1.qlogo.cn'), true);
   assert.equal(isProviderMediaCdnHostname('v26-web.douyinvod.com'), true);
   assert.equal(isProviderMediaCdnHostname('p3.douyinpic.com'), true);
   assert.equal(isProviderMediaCdnHostname('p1.byteimg.com'), true);
@@ -100,6 +102,7 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
   assert.equal(isProviderMediaCdnHostname('audio-cf.spotifycdn.com'), false);
   assert.equal(isProviderMediaCdnHostname('qpic.cn'), false);
   assert.equal(isProviderMediaCdnHostname('music.tc.qq.com'), false);
+  assert.equal(isProviderMediaCdnHostname('qlogo.cn.evil.example'), false);
 
   const fakeLookup = async () => [{ address: '198.18.0.219', family: 4 }];
   for (const url of [
@@ -108,6 +111,8 @@ test('official provider CDN hosts may use TUN fake-IP answers while other hosts 
     'https://aqqmusic.tc.qq.com/media.m4a',
     'https://y.qq.com/music/photo_new/cover.jpg',
     'https://y.gtimg.cn/music/photo_new/cover.jpg',
+    'https://thirdqq.qlogo.cn/g?b=qq&nk=10000&s=100',
+    'https://q1.qlogo.cn/g?b=qq&nk=10000&s=100',
     'https://v26-web.douyinvod.com/media.m4a',
     'https://p3.douyinpic.com/media.jpg',
     'https://p1.byteimg.com/media.jpg',

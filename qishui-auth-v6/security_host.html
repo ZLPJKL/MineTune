@@ -214,6 +214,11 @@
         return new Promise((resolve, reject) => {
           const xhr = new XMLHttpRequest();
           xhr.open(request.method || 'GET', request.url, true);
+          // The security host page is localhost while Passport lives on
+          // api.qishui.com. Credentials must be enabled explicitly so cookies
+          // from get_qrcode/check_qrconnect (and the final login redirect) are
+          // stored in the persistent auth partition.
+          xhr.withCredentials = true;
           for (const [name, value] of Object.entries(request.headers || {})) {
             xhr.setRequestHeader(name, String(value));
           }

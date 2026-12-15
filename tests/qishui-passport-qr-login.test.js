@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const { createQishuiQrLoginBridge, hasLoginCookie } = require('../qishui-qr-login');
+const { officialScanUrl, officialQrRedirectUrl } = require('../qishui-auth-v6');
 
 test('Qishui Passport QR bridge persists a confirmed official web session and clears it', async (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-qishui-passport-'));
@@ -126,6 +127,31 @@ test('a failed browser-storage clear still wipes the persisted QR credential', a
   assert.equal(cleared.msToken, '');
 });
 
+test('Qishui QR uses the exact server-issued URL and only follows official login redirects', () => {
+  const issued = 'https://api.qishui.com/passport/web/get_qrcode/?token=official-token&next=https%3A%2F%2Fapi.qishui.com';
+  assert.equal(officialScanUrl(issued), issued, 'the QR must encode qrcode_index_url unchanged for the mobile scanner');
+  assert.throws(() => officialScanUrl('http://api.qishui.com/passport/web/get_qrcode/?token=x'), /不是官方安全地址/);
+  assert.throws(() => officialScanUrl('https://evil.example/passport/web/get_qrcode/?token=x'), /不是官方安全地址/);
+  assert.throws(() => officialScanUrl('https://api.qishui.com/passport/web/get_qrcode/'), /缺少 token/);
+
+  for (const url of [
+    'https://www.qishui.com/login/callback?code=fixture',
+    'https://api.qishui.com/passport/web/callback?token=fixture',
+    'https://qishui.douyin.com/s/fixture',
+  ]) {
+    assert.equal(officialQrRedirectUrl(url), new URL(url).href);
+  }
+  for (const url of [
+    '',
+    'http://www.qishui.com/login',
+    'https://evil.example/login',
+    'https://api.qishui.com.evil.example/login',
+    'https://user:password@www.qishui.com/login',
+  ]) {
+    assert.equal(officialQrRedirectUrl(url), '');
+  }
+});
+
 test('Qishui login product surface uses only the signed Passport QR flow', () => {
   const root = path.resolve(__dirname, '..');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
@@ -133,6 +159,7 @@ test('Qishui login product surface uses only the signed Passport QR flow', () =>
   const preload = fs.readFileSync(path.join(root, 'desktop/preload.js'), 'utf8');
   const ui = fs.readFileSync(path.join(root, 'public/js/modules/08-account/03-login-modal-flows.js'), 'utf8');
   const auth = fs.readFileSync(path.join(root, 'qishui-auth-v6.js'), 'utf8');
+  const hostPage = fs.readFileSync(path.join(root, 'qishui-auth-v6/security_host.html'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
   assert.match(server, /require\('\.\/qishui-qr-login'\)/);
@@ -158,6 +185,14 @@ test('Qishui login product surface uses only the signed Passport QR flow', () =>
   assert.match(auth, /\/passport\/web\/get_qrcode\//);
   assert.match(auth, /\/passport\/web\/check_qrconnect\//);
   assert.match(auth, /secondVerify/);
+  assert.match(hostPage, /xhr\.withCredentials\s*=\s*true/);
+  assert.match(auth, /officialScanUrl\(data\.qrcode_index_url\)/);
+  assert.doesNotMatch(auth, /light\/invoke\/scan_login/, 'the official QR URL must not be rewritten to the light scan endpoint');
+  assert.match(auth, /async followQrLoginRedirect\(envelope, data, generation\)/);
+  assert.match(auth, /authSession\.fetch\(target,/);
+  assert.match(auth, /redirect:\s*'follow'/);
+  assert.match(auth, /credentials:\s*'include'/);
+  assert.match(auth, /const origin = cors && cors\.origin \? cors\.origin : localOrigin/);
   assert.match(
     auth,
     /async function clear\(\)[\s\S]{0,420}session\.fromPartition\(AUTH_PARTITION\)[\s\S]{0,260}clearStorageData/,

@@ -6,7 +6,9 @@ const path = require('node:path');
 const { app } = require('electron');
 
 const configFile = path.join(os.tmpdir(), `minetune-qishui-passport-live-${process.pid}.json`);
+const secretKeyFile = path.join(os.tmpdir(), `minetune-qishui-passport-live-key-${process.pid}.json`);
 process.env.QISHUI_QR_CONFIG_FILE = configFile;
+process.env.MINETUNE_SECRET_KEY_FILE = secretKeyFile;
 
 let timeout = null;
 let bridge = null;
@@ -21,6 +23,9 @@ async function finish(code) {
   try {
     fs.rmSync(configFile, { force: true });
   } catch (_) {}
+  try {
+    fs.rmSync(secretKeyFile, { force: true });
+  } catch (_) {}
   app.exit(code);
 }
 
@@ -30,8 +35,12 @@ app.whenReady().then(async () => {
   const token = String(qr && qr.data && qr.data.token || '');
   const image = String(qr && qr.data && qr.data.qrcode || '');
   const indexUrl = String(qr && qr.data && qr.data.qrcode_index_url || '');
+  const scanUrl = String(qr && qr.data && qr.data.scan_url || '');
   if (!token || !image.startsWith('data:image/png;base64,') || !indexUrl) {
     throw new Error('QISHUI_LIVE_QR_INVALID');
+  }
+  if (scanUrl !== indexUrl) {
+    throw new Error('QISHUI_LIVE_QR_SCAN_URL_REWRITTEN');
   }
 
   const firstPoll = await bridge.checkQrConnect(token);
