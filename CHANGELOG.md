@@ -1,5 +1,12 @@
 # Changelog
 
+## MineTune 1.4.2（2026-12-16）
+
+### 修复
+
+- 补全 1.4.1 Chromium 资料迁移的缓存路径：没有 D 盘时默认缓存位于 `%APPDATA%\MineTune\cache\chromium`，安装器此前漏掉这一候选；在安装时迁移的优先级调整为“配置的缓存根 → D 盘默认 → AppData 默认 → cache-fallback”。
+- 增加真实 Electron 启动验证：旧缓存目录里的 Chromium 资料迁入稳定 `chromium-profile` 后，`safeStorage` 加密钥匙、加密 Cookie 和声明确认状态在重启后仍保持；同时保留安装器迁移脚本的单元测试。
+
 ## MineTune 1.4.1（2026-12-16）
 
 ### 修复

@@ -155,3 +155,25 @@ test('installer profile preservation script copies key/profile state and skips c
   assert.equal(fs.readFileSync(path.join(target, 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
   assert.equal(fs.existsSync(path.join(target, 'Cache')), false);
 });
+
+test('installer finds the appData cache profile without a settings file', {
+  skip: process.platform !== 'win32',
+}, (t) => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-installer-profile-default-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const appData = path.join(tempRoot, 'appdata');
+  const appName = path.join(appData, 'MineTune');
+  const noDriveLegacy = path.join(appName, 'cache', 'chromium', 'MineTune');
+  fs.mkdirSync(noDriveLegacy, { recursive: true });
+  writeLegacyProfile(noDriveLegacy);
+  const scriptPath = path.join(tempRoot, 'preserve-profile.ps1');
+  fs.writeFileSync(scriptPath, embeddedProfilePreservationScript(), 'utf8');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
+    env: Object.assign({}, process.env, { APPDATA: appData }),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const target = path.join(appName, 'chromium-profile');
+  assert.equal(fs.readFileSync(path.join(target, 'Local State'), 'utf8'), 'synthetic-os-crypt-key');
+  assert.equal(fs.readFileSync(path.join(target, 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
+});
