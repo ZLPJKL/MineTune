@@ -3441,6 +3441,18 @@ app.whenReady().then(async () => {
   await win.loadFile(pagePath);
   await new Promise(resolve => setTimeout(resolve, 3000));
 
+  const rendererState = await win.webContents.executeJavaScript(
+    "(() => { if (typeof renderer === 'undefined' || !renderer) return 'missing'; return renderer.__minetuneFallback ? 'fallback' : 'webgl'; })()"
+  );
+  if (rendererState === 'fallback') {
+    finish(0, { ok: true, skipped: 'WEBGL_UNAVAILABLE', logs });
+    return;
+  }
+  if (rendererState !== 'webgl') {
+    finish(1, { ok: false, reason: 'renderer state: ' + rendererState, logs });
+    return;
+  }
+
   const result = await win.webContents.executeJavaScript(\`
     (async () => {
       const failures = [];
@@ -5052,6 +5064,10 @@ try {
       process.stdout.write(result.stdout || '');
       process.stderr.write(result.stderr || '');
       fail(`Electron runtime smoke check failed. Exit code: ${result.status}`);
+    }
+    if (payload.skipped) {
+      console.log(`[SKIP] Electron runtime smoke check: ${payload.skipped === 'WEBGL_UNAVAILABLE' ? 'WebGL unavailable in this environment' : payload.skipped}`);
+      return;
     }
     const qa = payload.result || {};
     const render = qa.render || {};
