@@ -2,7 +2,7 @@
 
 本仓库是 **Mineradio** 的非官方二创版本，上游已停更、作者公开源码供二创。以下是接手开发时需要知道的运行方式、设计决策与本次整理记录。原作者与项目地址见 [DISCLAIMER.md](../DISCLAIMER.md)。
 
-> 源码文件夹在桌面的 `ZZZ\MineTune`；实际运行目录由安装器记录在注册表与 `.minetune-install-root` 标记中（默认优先 D–Z 盘，均不可用时回退 `%LOCALAPPDATA%\Programs\MineTune`）。桌面与开始菜单快捷方式指向该实际目录。
+> 源码文件夹在桌面的 `ZZZ\MineTune`；实际运行目录由安装器记录在注册表与 `.minetune-install-root` 标记中（已有有效安装沿用原目录，全新安装默认 `D:\MineTune`，没有 D 盘时回退 C 盘的 `%LOCALAPPDATA%\Programs\MineTune`）。桌面与开始菜单快捷方式指向该实际目录。
 
 ## 桌面歌词冻结约定（用户明确要求）
 
@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.3.13**（Tag `v1.3.13`，基于上游 Mineradio 2.2.0 源码）
-- v1.3.13 Release 资产：`MineTune-1.3.13-Setup.exe`、`MineTune-1.3.13-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.3.14**（Tag `v1.3.14`，基于上游 Mineradio 2.2.0 源码）
+- v1.3.14 Release 资产：`MineTune-1.3.14-Setup.exe`、`MineTune-1.3.14-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -88,7 +88,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **安装/卸载前先关闭正在运行的实例**：安装器与卸载器都会按安装目录结束仍在运行的 `MineTune.exe`，避免 exe/dll 被占用导致覆盖安装或卸载失败。
 - **安装流程自动化检查**：`npm run check:installer` 会做"全新安装 → 运行中同路径覆盖 → 运行中换目录覆盖并清理旧目录 → 移动/改名后自愈并重装清理 → 不带 `/D` 复用已有安装目录 → 运行中卸载 → 目录/快捷方式/注册表/缓存/个人配置检查"。运行前需关闭已安装的 MineTune；测试使用 `D:\MineTuneQA`、独立用户目录和缓存备份，结束后恢复真实安装的注册表、快捷方式与缓存。验证旧版本升级可用 `-PreviousSetup <旧版 Setup>`。
 - **NSIS 路径检测的寄存器陷阱**：安装器的路径辅助函数（Trim/Normalize/Adopted）会改写 `$1`–`$4`。`MineTuneOldInstallPathNeedsQuarantine` 和 `MineTuneExistingInstallPathCanBeAdopted` 必须把中间值放进专用 `Var` 或栈里，不能直接依赖调用方的临时寄存器；否则旧安装会被统统判成“不安全”，导致旧卸载器被跳过、旧目录残留，默认目录也无法复用已有安装。
-- **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → D–Z 第一个可用盘 → `%LOCALAPPDATA%\Programs\MineTune`。在目录页只选择盘符（如 `D:\` 或 `D:`）时，`.onVerifyInstDir` 会立即把路径补全为该盘下的 `MineTune` 文件夹；安装时自动创建该文件夹。
+- **安装界面使用系统标准页面，并恢复原生目录选择**：自定义 nsDialogs 页面在当前 NSIS 模板里可用高度极小（实测约 110px），按对话框单位排版的布局会被裁掉；因此安装位置改用 electron-builder 自带的目录页（`allowToChangeInstallationDirectory: true`），只用一个校验页兜底，正常路径自动跳过。程序仍必须装进独立的 `MineTune` 文件夹：非空且不属于 MineTune 的目录会提示返回重选，默认值仍是已有安装 → `/D=` → D 盘可用时 `D:\MineTune` → 没有 D 盘时 C 盘的 `%LOCALAPPDATA%\Programs\MineTune`（不再自动尝试 E–Z）。强制当前用户安装的模板会在安装模式页的 PRE 里调用 `setInstallModePerUser` 并把 `$INSTDIR` 重置为 per-user 默认，因此 `customInstallmode` 必须在安装器分支自己显式执行这一步、随后调用 `MineTuneUsePreferredInstallDir` 再 `Abort` 跳过安装模式页；不要在顶层定义 `MUI_PAGE_CUSTOMFUNCTION_*`（会先被安装模式页消费）或改 `MUI_PAGE_CUSTOMFUNCTION_PRE`（会被 `skipPageIfUpdated` 覆盖）。已显式指定或已进入过目录页后不要再次覆盖。在目录页只选择盘符（如 `D:\` 或 `D:`）时，`.onVerifyInstDir` 会立即把路径补全为该盘下的 `MineTune` 文件夹；安装时自动创建该文件夹。
 
 ## 移动安装目录
 

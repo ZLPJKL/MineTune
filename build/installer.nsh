@@ -200,12 +200,28 @@
 ; NOTE: the template tests !ifmacrodef customInstallmode (lowercase "mode");
 ; keep this exact spelling or the install-mode page shows up blank.
 !macro customInstallmode
-  StrCpy $isForceCurrentInstall "1"
+  !ifndef BUILD_UNINSTALLER
+    ; The template's forced-current-user branch calls setInstallModePerUser,
+    ; which resets $INSTDIR to the electron-builder per-user default. Do that
+    ; branch ourselves here so we can reapply the MineTune preference before
+    ; skipping the install-mode page and showing the native directory page.
+    StrCpy $hasPerMachineInstallation "0"
+    StrCpy $hasPerUserInstallation "1"
+    !insertmacro setInstallModePerUser
+    ${If} $MineTuneExplicitInstallDir == "0"
+    ${AndIf} $MineTuneUserPickedDir == "0"
+      Call MineTuneUsePreferredInstallDir
+      StrCpy $MineTuneExplicitInstallDir "1"
+    ${EndIf}
+    Abort
+  !else
+    StrCpy $isForceCurrentInstall "1"
+  !endif
 !macroend
 
 ; The custom directory page is clipped by the same short page template, so the
-; installer goes straight to the progress page and uses the preferred install
-; directory (first available D-Z drive, else %LOCALAPPDATA%\Programs\MineTune).
+; installer uses the native directory page and the preferred install directory
+; (D:\MineTune when D: exists, else %LOCALAPPDATA%\Programs\MineTune).
 
 !ifndef BUILD_UNINSTALLER
 Function MineTuneFinishShow
@@ -376,102 +392,13 @@ FunctionEnd
 
 Function MineTuneUseFirstAvailableInstallDir
   IfFileExists "D:\*.*" driveD 0
-  IfFileExists "E:\*.*" driveE 0
-  IfFileExists "F:\*.*" driveF 0
-  IfFileExists "G:\*.*" driveG 0
-  IfFileExists "H:\*.*" driveH 0
-  IfFileExists "I:\*.*" driveI 0
-  IfFileExists "J:\*.*" driveJ 0
-  IfFileExists "K:\*.*" driveK 0
-  IfFileExists "L:\*.*" driveL 0
-  IfFileExists "M:\*.*" driveM 0
-  IfFileExists "N:\*.*" driveN 0
-  IfFileExists "O:\*.*" driveO 0
-  IfFileExists "P:\*.*" driveP 0
-  IfFileExists "Q:\*.*" driveQ 0
-  IfFileExists "R:\*.*" driveR 0
-  IfFileExists "S:\*.*" driveS 0
-  IfFileExists "T:\*.*" driveT 0
-  IfFileExists "U:\*.*" driveU 0
-  IfFileExists "V:\*.*" driveV 0
-  IfFileExists "W:\*.*" driveW 0
-  IfFileExists "X:\*.*" driveX 0
-  IfFileExists "Y:\*.*" driveY 0
-  IfFileExists "Z:\*.*" driveZ 0
-  ; No non-system drive is available.  Keep the per-user install in
-  ; LocalAppData instead of C:\MineTune: the per-user installer cannot
-  ; reliably create a directory at the root of the system drive.
+  ; No D: drive is available. Keep the per-user install in LocalAppData on C:
+  ; instead of C:\MineTune, which a per-user installer cannot reliably create.
   StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${MINETUNE_INSTALL_DIR_NAME}"
   Return
 
   driveD:
     StrCpy $INSTDIR "D:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveE:
-    StrCpy $INSTDIR "E:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveF:
-    StrCpy $INSTDIR "F:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveG:
-    StrCpy $INSTDIR "G:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveH:
-    StrCpy $INSTDIR "H:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveI:
-    StrCpy $INSTDIR "I:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveJ:
-    StrCpy $INSTDIR "J:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveK:
-    StrCpy $INSTDIR "K:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveL:
-    StrCpy $INSTDIR "L:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveM:
-    StrCpy $INSTDIR "M:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveN:
-    StrCpy $INSTDIR "N:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveO:
-    StrCpy $INSTDIR "O:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveP:
-    StrCpy $INSTDIR "P:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveQ:
-    StrCpy $INSTDIR "Q:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveR:
-    StrCpy $INSTDIR "R:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveS:
-    StrCpy $INSTDIR "S:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveT:
-    StrCpy $INSTDIR "T:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveU:
-    StrCpy $INSTDIR "U:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveV:
-    StrCpy $INSTDIR "V:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveW:
-    StrCpy $INSTDIR "W:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveX:
-    StrCpy $INSTDIR "X:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveY:
-    StrCpy $INSTDIR "Y:\${MINETUNE_INSTALL_DIR_NAME}"
-    Return
-  driveZ:
-    StrCpy $INSTDIR "Z:\${MINETUNE_INSTALL_DIR_NAME}"
     Return
 FunctionEnd
 

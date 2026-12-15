@@ -76,6 +76,33 @@ test('directory verification expands a drive root to the dedicated app folder', 
   assert.match(installerText, /\$\{If\} \$0 == 2[\s\S]*\$\{ElseIf\} \$0 == 3[\s\S]*\$\{AndIf\} \$3 == "\\"/);
 });
 
+test('fresh installs default to D:\\MineTune and fall back to the per-user C: folder without D:', () => {
+  const installModeMacro = installerText.slice(
+    installerText.indexOf('!macro customInstallmode'),
+    installerText.indexOf('!macroend', installerText.indexOf('!macro customInstallmode')),
+  );
+  assert.ok(installModeMacro.includes('!insertmacro setInstallModePerUser'), 'the forced per-user mode must run explicitly');
+  assert.ok(installModeMacro.includes('Call MineTuneUsePreferredInstallDir'), 'the preferred folder must be reapplied after the template resets $INSTDIR');
+  assert.match(installModeMacro, /MineTuneExplicitInstallDir == "0"/);
+  assert.match(installModeMacro, /MineTuneUserPickedDir == "0"/);
+  assert.match(installModeMacro, /StrCpy \$MineTuneExplicitInstallDir "1"/);
+  assert.match(installModeMacro, /Abort/);
+  assert.doesNotMatch(installerText, /MUI_PAGE_CUSTOMFUNCTION_SHOW MineTunePrepareInstallDirPage/);
+
+  const preferred = nsisFunctionSource(installerText, 'MineTuneUsePreferredInstallDir');
+  assert.ok(preferred, 'expected MineTuneUsePreferredInstallDir()');
+  assert.ok(preferred.indexOf('"/D="') < preferred.indexOf('MineTuneUseRegisteredInstallDir'));
+  assert.ok(preferred.indexOf('MineTuneUseRegisteredInstallDir') < preferred.indexOf('MineTuneUseFirstAvailableInstallDir'));
+
+  const firstAvailable = nsisFunctionSource(installerText, 'MineTuneUseFirstAvailableInstallDir');
+  assert.ok(firstAvailable, 'expected MineTuneUseFirstAvailableInstallDir()');
+  assert.ok(firstAvailable.includes('IfFileExists "D:\\*.*" driveD 0'));
+  assert.ok(firstAvailable.includes('StrCpy $INSTDIR "D:\\${MINETUNE_INSTALL_DIR_NAME}"'));
+  assert.ok(firstAvailable.includes('StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\${MINETUNE_INSTALL_DIR_NAME}"'));
+  assert.ok(firstAvailable.indexOf('IfFileExists "D:') < firstAvailable.indexOf('$LOCALAPPDATA'));
+  assert.doesNotMatch(firstAvailable, /drive[E-Z]:/, 'a missing D: drive must fall back to C:, not E-Z');
+});
+
 test('uninstaller accepts owned folders after relocation/rename', () => {
   assert.match(installerText, /A moved\/renamed install still carries the ownership marker/);
   assert.match(installerText, /Push "\$0"\s+Call un\.MineTuneInstallDirLooksOwned/);

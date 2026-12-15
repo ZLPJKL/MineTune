@@ -12,13 +12,13 @@
 
 MineTune 是一款 Windows 桌面沉浸式音乐播放器：搜索播放、歌词舞台、粒子视觉、3D 歌单架与完整桌面模式组合成一个更接近现场感的私人音乐空间。本项目基于 **Mineradio 2.2.0** 源码，保留原有全部核心体验，并做了命名、稳定性与工程流程上的整理。
 
-**当前版本：1.3.13**（Tag `v1.3.13`） · **下载：** [Releases · MineTune v1.3.13](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.13)（`MineTune-1.3.13-Setup.exe` / `MineTune-1.3.13-Portable.exe` 与 SHA-256 校验文件）
+**当前版本：1.3.14**（Tag `v1.3.14`） · **下载：** [Releases · MineTune v1.3.14](https://github.com/ZLPJKL/MineTune/releases/tag/v1.3.14)（`MineTune-1.3.14-Setup.exe` / `MineTune-1.3.14-Portable.exe` 与 SHA-256 校验文件）
 
 > 软件内更新检查只查询本仓库 Releases，不会拉取原作者仓库；更新结果只用于提示新版本并打开对应发布页，不在客户端内下载安装包。安装包仅在本仓库发布，未做代码签名，SmartScreen 可能提示；其他第三方“MineTune 下载站”均非本项目渠道。
 
 ## 安装与卸载
 
-- 安装向导使用系统标准页面，并提供“选择安装位置”页，可以自由选择盘符和父目录；程序始终安装在该位置下独立的 `MineTune` 文件夹中（例如选择 `D:\Apps` 会装到 `D:\Apps\MineTune`）。默认沿用已有有效安装目录，否则按 D–Z 盘顺序选择，没有可用盘时回退到 `%LOCALAPPDATA%\Programs\MineTune`。
+- 安装向导使用系统标准页面，并提供“选择安装位置”页，可以自由选择盘符和父目录；程序始终安装在该位置下独立的 `MineTune` 文件夹中（例如选择 `D:\Apps` 会装到 `D:\Apps\MineTune`）。默认沿用已有有效安装目录，否则优先 `D:\MineTune`，没有 D 盘时回退到 C 盘的 `%LOCALAPPDATA%\Programs\MineTune`。
 - 如果电脑里已经装过 MineTune（包括被移动或改名的安装），覆盖安装会先清理旧版本的安装目录、快捷方式和卸载登记，不会留下两份安装或重复卸载入口。
 - 需要移动时，先完全退出 MineTune（包括托盘和桌面歌词），把整个 `MineTune` 文件夹移到新位置，再从新位置运行一次 `MineTune.exe`；桌面/开始菜单快捷方式和卸载入口会自动更新到新位置。移动后首次启动前，旧快捷方式仍可能指向旧位置。
 - 卸载前会关闭正在运行的 MineTune，移除安装目录、快捷方式和缓存；`%APPDATA%\MineTune` 中的个人配置与登录状态默认保留。
