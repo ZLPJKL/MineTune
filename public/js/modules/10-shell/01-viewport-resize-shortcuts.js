@@ -19,20 +19,34 @@ window.addEventListener('resize', function () {
   scheduleMainRendererViewportRefresh('resize');
   if (desktopRuntimeState.fullscreen || desktopFullscreenActive || document.fullscreenElement || document.body.classList.contains('desktop-fullscreen')) layoutFullscreenDiyZone();
 });
+function handleSpaceKeyboardShortcut(e) {
+  if (e.defaultPrevented) return false;
+  if (shouldYieldSpaceToFocusedControl(e.target)) return false;
+  if (handleConfiguredLocalHotkey(e)) return true;
+  if (shouldSuppressDefaultConfiguredHotkey(e)) return false;
+  if (e.ctrlKey || e.altKey || e.metaKey) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  if (freeCamera && freeCamera.active) return true;
+  if (e.repeat) return true;
+  togglePlay();
+  return true;
+}
+// Take Space in the capture phase so a pointer-focused control's inline
+// onkeydown (search results, album covers, custom roles) cannot replay its
+// action before we honor the in-app play/pause hotkey. Keyboard Tab focus and
+// text editing are detected by shouldYieldSpaceToFocusedControl() and keep
+// their native Space behavior.
 document.addEventListener('keydown', function (e) {
+  if (e.code === 'Space') handleSpaceKeyboardShortcut(e);
+}, true);
+document.addEventListener('keydown', function (e) {
+  if (e.code === 'Space') return;
   if (isTypingTarget(e.target)) return;
-  if (e.code === 'Space' && isInteractiveActivationTarget(e.target)) return;
   if (handleConfiguredLocalHotkey(e)) return;
   if (shouldSuppressDefaultConfiguredHotkey(e)) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.code === 'Space') {
-    e.preventDefault();
-    e.stopPropagation();
-    if (freeCamera && freeCamera.active) return;
-    if (e.repeat) return;
-    togglePlay();
-  }
-  else if (e.code === 'Home') { e.preventDefault(); goHome(); }
+  if (e.code === 'Home') { e.preventDefault(); goHome(); }
   else if (e.code === 'ArrowUp') { e.preventDefault(); adjustVolumeByKeyboard(0.05); }
   else if (e.code === 'ArrowDown') { e.preventDefault(); adjustVolumeByKeyboard(-0.05); }
   else if (e.code === 'ArrowRight') nextTrack(true);

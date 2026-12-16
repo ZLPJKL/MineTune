@@ -697,7 +697,7 @@ document.addEventListener('DOMContentLoaded', function () {
       e.preventDefault();
       requestSplashEnter();
     }
-  });
+  }, true);
   if (reduceSplashMotion) {
     s.classList.add('reduce-motion');
     splashTimer = setTimeout(markSplashReadyToEnter, 650);

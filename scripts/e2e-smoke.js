@@ -148,10 +148,45 @@ async function main() {
         target.dispatchEvent(new KeyboardEvent('keyup', init));
       })()`);
     };
+    const dispatchSpace = async () => {
+      const key = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32, text: ' ' };
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      await sleep(120);
+    };
+    const dispatchTab = async (shiftKey = false) => {
+      const key = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: shiftKey ? 8 : 0 };
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+      await sleep(120);
+    };
+    const realClick = async (selector) => {
+      const point = await evaluate(`(() => {
+        const node = document.querySelector(${JSON.stringify(selector)});
+        if (!node) return null;
+        const rect = node.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return null;
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      })()`);
+      assert.ok(point, 'missing visible click target: ' + selector);
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+      await sleep(120);
+    };
 
     await send('Runtime.enable');
     await waitFor(() => evaluate('!!document.getElementById("splash")'), 15000, 'splash');
-    await click('#splash');
+    await waitFor(
+      () => evaluate('typeof splashReadyToEnter !== "undefined" && splashReadyToEnter === true'),
+      15000,
+      'splash ready'
+    );
+    await dispatchSpace();
+    await waitFor(
+      () => evaluate('!document.body.classList.contains("splash-active")'),
+      15000,
+      'splash dismissed by Space'
+    );
     await sleep(1200);
 
     // First-run disclaimer may cover the shell; dismiss it before the rest.
@@ -159,6 +194,143 @@ async function main() {
       await click('#disclaimer-modal .disclaimer-accept-btn');
       await sleep(300);
     }
+
+    // A pointer click leaves DOM focus on the clicked control. Space must
+    // still trigger the in-app play/pause hotkey; only real text editing and
+    // controls intentionally reached with keyboard Tab may keep native Space.
+    await waitFor(() => evaluate('!document.body.classList.contains("splash-active")'), 5000, 'splash inactive');
+    assert.equal(await evaluate('!!diyPlayerMode'), false);
+    await evaluate(`(() => {
+      window.__spaceHotkeyProbe = { originalTogglePlay: togglePlay, plays: 0, diyClicks: 0, inlineClicks: 0, inlineSpace: 0 };
+      togglePlay = function () { window.__spaceHotkeyProbe.plays += 1; return Promise.resolve(); };
+      window.__spaceHotkeyProbe.diyListener = function () { window.__spaceHotkeyProbe.diyClicks += 1; };
+      document.getElementById('diy-mode-btn').addEventListener('click', window.__spaceHotkeyProbe.diyListener);
+      const host = document.createElement('div');
+      host.id = 'space-hotkey-qa-probe';
+      host.style.cssText = 'position:fixed;left:430px;top:320px;z-index:2147483647;display:flex;gap:10px;align-items:center;';
+      host.innerHTML = '<button id="space-hotkey-inline-probe" type="button" style="width:64px;height:32px">inline</button>' +
+        '<input id="space-hotkey-checkbox-probe" type="checkbox" style="width:28px;height:28px;margin:0">' +
+        '<input id="space-hotkey-range-probe" type="range" min="0" max="100" value="10" style="width:48px">' +
+        '<input id="space-hotkey-text-probe" type="text" style="width:44px;height:28px;margin:0">';
+      document.body.appendChild(host);
+      document.getElementById('space-hotkey-inline-probe').addEventListener('click', function () {
+        window.__spaceHotkeyProbe.inlineClicks += 1;
+      });
+      document.getElementById('space-hotkey-inline-probe').addEventListener('keydown', function (e) {
+        if (e.code !== 'Space') return;
+        window.__spaceHotkeyProbe.inlineSpace += 1;
+        e.preventDefault();
+      });
+    })()`);
+
+    await realClick('#diy-mode-btn');
+    let spaceProbe = await evaluate(`({
+      activeId: document.activeElement && document.activeElement.id,
+      plays: window.__spaceHotkeyProbe.plays,
+      diyClicks: window.__spaceHotkeyProbe.diyClicks,
+      diy: !!diyPlayerMode
+    })`);
+    assert.equal(spaceProbe.activeId, 'diy-mode-btn', 'pointer click must focus the DIY button (reproduces the original bug context)');
+    assert.equal(spaceProbe.diyClicks, 1);
+    assert.equal(spaceProbe.diy, true);
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      activeId: document.activeElement && document.activeElement.id,
+      plays: window.__spaceHotkeyProbe.plays,
+      diyClicks: window.__spaceHotkeyProbe.diyClicks,
+      diy: !!diyPlayerMode
+    })`);
+    assert.equal(spaceProbe.plays, 1, 'Space after pointer-clicking DIY must run togglePlay');
+    assert.equal(spaceProbe.diyClicks, 1, 'Space must not re-activate the focused DIY button');
+    assert.equal(spaceProbe.diy, true);
+    assert.equal(spaceProbe.activeId, 'diy-mode-btn');
+
+    // Tab focus is a keyboard interaction: Space may activate that control.
+    await dispatchTab();
+    let tabProbe = await evaluate(`({
+      activeId: document.activeElement && document.activeElement.id,
+      action: document.activeElement && document.activeElement.getAttribute && document.activeElement.getAttribute('data-window-action'),
+      yields: shouldYieldSpaceToFocusedControl(document.activeElement)
+    })`);
+    assert.equal(tabProbe.action, 'minimize');
+    assert.equal(tabProbe.yields, true, 'keyboard Tab focus must still yield Space to native button activation');
+    await dispatchTab(true);
+    tabProbe = await evaluate(`({
+      activeId: document.activeElement && document.activeElement.id,
+      yields: shouldYieldSpaceToFocusedControl(document.activeElement)
+    })`);
+    assert.equal(tabProbe.activeId, 'diy-mode-btn');
+    assert.equal(tabProbe.yields, true);
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      plays: window.__spaceHotkeyProbe.plays,
+      diyClicks: window.__spaceHotkeyProbe.diyClicks,
+      diy: !!diyPlayerMode
+    })`);
+    assert.equal(spaceProbe.plays, 1, 'keyboard-focused button Space must not also run the playback hotkey');
+    assert.equal(spaceProbe.diyClicks, 2, 'keyboard-focused DIY button must keep native Space activation');
+    assert.equal(spaceProbe.diy, false);
+
+    // The capture-phase Space route must preempt inline onkeydown handlers on
+    // pointer-focused controls, while pointer-focused native inputs (checkbox,
+    // range) must no longer be mistaken for text-entry fields.
+    await realClick('#space-hotkey-inline-probe');
+    assert.equal(await evaluate('document.activeElement && document.activeElement.id'), 'space-hotkey-inline-probe');
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      plays: window.__spaceHotkeyProbe.plays,
+      inlineClicks: window.__spaceHotkeyProbe.inlineClicks,
+      inlineSpace: window.__spaceHotkeyProbe.inlineSpace
+    })`);
+    assert.equal(spaceProbe.plays, 2);
+    assert.equal(spaceProbe.inlineClicks, 1, 'Space must not click the pointer-focused inline button');
+    assert.equal(spaceProbe.inlineSpace, 0, 'the inline onkeydown must not run before the global Space hotkey');
+
+    await realClick('#space-hotkey-checkbox-probe');
+    assert.equal(await evaluate('document.getElementById("space-hotkey-checkbox-probe").checked'), true);
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      plays: window.__spaceHotkeyProbe.plays,
+      checked: document.getElementById('space-hotkey-checkbox-probe').checked
+    })`);
+    assert.equal(spaceProbe.plays, 3, 'Space after pointer-focusing a checkbox must play/pause');
+    assert.equal(spaceProbe.checked, true, 'Space must not toggle the pointer-focused checkbox');
+
+    await realClick('#space-hotkey-range-probe');
+    const rangeValue = await evaluate('document.getElementById("space-hotkey-range-probe").value');
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      plays: window.__spaceHotkeyProbe.plays,
+      range: document.getElementById('space-hotkey-range-probe').value
+    })`);
+    assert.equal(spaceProbe.plays, 4, 'Space after pointer-focusing a range input must play/pause');
+    assert.equal(spaceProbe.range, rangeValue, 'Space must not alter the pointer-focused range input');
+
+    await realClick('#space-hotkey-text-probe');
+    await evaluate(`(() => {
+      const input = document.getElementById('space-hotkey-text-probe');
+      input.value = 'a';
+      input.setSelectionRange(1, 1);
+    })()`);
+    await dispatchSpace();
+    spaceProbe = await evaluate(`({
+      plays: window.__spaceHotkeyProbe.plays,
+      value: document.getElementById('space-hotkey-text-probe').value
+    })`);
+    assert.equal(spaceProbe.plays, 4, 'text entry must keep Space for typing instead of playback');
+    assert.equal(spaceProbe.value, 'a ', 'Space must still insert a space into a focused text input');
+
+    await evaluate(`(() => {
+      const p = window.__spaceHotkeyProbe;
+      const diy = document.getElementById('diy-mode-btn');
+      if (p && p.diyListener) diy.removeEventListener('click', p.diyListener);
+      if (p && p.originalTogglePlay) togglePlay = p.originalTogglePlay;
+      const host = document.getElementById('space-hotkey-qa-probe');
+      if (host) host.remove();
+      if (document.activeElement && typeof document.activeElement.blur === 'function') document.activeElement.blur();
+      delete window.__spaceHotkeyProbe;
+      if (!!diyPlayerMode) toggleDiyMode();
+    })()`);
 
     assert.match(await evaluate('document.body.className'), /desktop-shell/);
     assert.equal(

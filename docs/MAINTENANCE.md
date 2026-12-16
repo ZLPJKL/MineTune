@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.4.2**（Tag `v1.4.2`，基于上游 Mineradio 2.2.0 源码）
-- v1.4.2 Release 资产：`MineTune-1.4.2-Setup.exe`、`MineTune-1.4.2-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.4.3**（Tag `v1.4.3`，基于上游 Mineradio 2.2.0 源码）
+- v1.4.3 Release 资产：`MineTune-1.4.3-Setup.exe`、`MineTune-1.4.3-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -79,6 +79,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。
 - **桌面歌词锁定默认值的迁移**：1.3.3 把 `desktopLyricsClickThrough` 默认值改成 `true`，但 schema 仍是 `desktop-lyrics-v3`。老存档靠独立标记 `desktopLyricsLockMigration: 'locked-by-default-v1'` 只在缺失时重置这一个开关；**不要直接升 schema 版本**，那会连带重置 cinema/highlight/fps。
 - **完整桌面模式的退出入口**：Esc 由主进程负责——桌面模式激活时注册全局 `Escape`，并用焦点窗口的 `before-input-event` 兜底；退出后必须注销，否则会一直抢占系统的 Esc。桌面控制器里另有可见的"退出桌面模式"按钮，与热键、fx 面板共用 `setWallpaperModeFromUi(false)`；渲染层不要再重复接管 Esc。
+- **鼠标点击留下的焦点不能劫持空格局内热键**：空格的统一路由在 `10-shell/01-viewport-resize-shortcuts.js` 的 `handleSpaceKeyboardShortcut()` 中，用 document capture 监听，早于按钮原生激活和搜索/封面等目标元素的内联 `onkeydown`。是否让给控件由 `shouldYieldSpaceToFocusedControl()` 决定：真正的文字输入永远让给输入，其他控件只认键盘 Tab 焦点。不要用 `isInteractiveActivationTarget(e.target)` 直接放行所有焦点控件——那会让点击 DIY 后空格再次开关 DIY、点击最小化后空格再次最小化（1.3.10–1.4.2 的回归）。也不要在 Space keydown 里直接查 live `:focus-visible`：Chromium 在随后按键时可能把鼠标聚焦按钮的 live 状态翻成 true，必须在 `focusin` 时缓存焦点来源（`spaceKeyboardFocusTargets`），并在 pointerdown 时移除旧的键盘焦点标记。`04-shelf/06` 的 `isPlaybackSpaceKey` 使用同一谓词；`07-fx/06` 的 `handleConfiguredLocalHotkey` 只对 `isTypingTarget` 为 Space 加这个例外。`03-splash.js` 的 Space 跳过监听必须保持 capture，否则会被统一的 capture Space 路由截停。E2E 用真实 CDP 鼠标/键盘输入覆盖 DIY、键盘 Tab、内联 onkeydown、checkbox、range 与 splash。
 - **系统媒体会话（SMTC）**：媒体浮层和硬件媒体键走 Windows 的 System Media Transport Controls。渲染层 `05-playback/19-media-session.js` 通过 `navigator.mediaSession` 发布元数据与播放状态，并注册 play/pause/next/prev/stop/seek；主进程必须保留 `MediaSessionService` 与 `HardwareMediaKeyHandling` 两个 Chromium 特性，否则页面有 `mediaSession` 但 Windows 不会登记会话。渲染层报告可用后，主进程会注销 `globalShortcut` 的三个媒体键（在此之前它们会从所有播放器手里抢键）；只有在渲染层报告不可用时才继续用全局快捷键兜底。
 - **桌面歌词窗口可能"建了但没显示"**：透明无边框窗口在启动阶段不保证触发 `ready-to-show`，因此可见性不能只押在它上面。主进程在 `did-finish-load`、每次状态推送和 2.5s 看门狗里都会检查并补 `showInactive()`；渲染层启动 1.6s 后也会再同步一次。看到 `[DesktopLyrics] window was still hidden at …` 属于正常自愈日志。
 - **桌面歌词位置记忆**：用户拖动后的窗口位置存在用户目录 `desktop-lyrics-bounds.json`。只由真实拖动路径（`minetune-desktop-lyrics-move-by`）写入；启动定位和滑杆定位都是程序性移动，不能当作偏好保存（Windows 上无边框窗口的 `move` 事件对程序性定位也会触发，不能拿它当用户拖动依据）。每次创建时校验位置仍落在已连接显示器内；改动"桌面歌词高度"滑杆会清除这份记忆，让滑杆重新接管。

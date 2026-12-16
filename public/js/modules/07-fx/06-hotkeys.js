@@ -130,7 +130,8 @@ function desktopInteractionHotkeyHint() {
   return binding ? ('按 ' + formatHotkey(binding) + ' 进入 / 退出完整桌面模式') : '可在热键设置中配置完整桌面模式切换';
 }
 function handleConfiguredLocalHotkey(e) {
-  if (!hotkeySettings || !hotkeySettings.local || isTypingTarget(e.target)) return false;
+  if (!hotkeySettings || !hotkeySettings.local) return false;
+  if (isTypingTarget(e.target) && !(e.code === 'Space' && !shouldYieldSpaceToFocusedControl(e.target))) return false;
   if (hotkeyCaptureState || document.getElementById('hotkey-modal') && document.getElementById('hotkey-modal').classList.contains('show')) return false;
   if (freeCamera && freeCamera.active && /^(KeyW|KeyA|KeyS|KeyD|KeyQ|KeyE|Space|ShiftLeft|ShiftRight|ControlLeft|ControlRight)$/.test(e.code)) return false;
   var combo = normalizeHotkeyEvent(e);

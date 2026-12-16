@@ -34,8 +34,7 @@ function isPlaybackSpaceKey(e) {
     !e.shiftKey &&
     !e.metaKey &&
     !(freeCamera && freeCamera.active) &&
-    !isTypingTarget(e.target) &&
-    !isInteractiveActivationTarget(e.target)
+    !shouldYieldSpaceToFocusedControl(e.target)
   );
 }
 document.addEventListener('keydown', function (e) {

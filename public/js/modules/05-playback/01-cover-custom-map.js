@@ -4,9 +4,40 @@ function isTypingTarget(target) {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   return !!(target.isContentEditable || (target.closest && target.closest('[contenteditable="true"]')));
 }
-function isInteractiveActivationTarget(target) {
-  if (!target || typeof target.closest !== 'function') return false;
-  return !!target.closest('button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], input[type="button"], input[type="submit"], input[type="reset"]');
+function isTextEntryTarget(target) {
+  if (!target) return false;
+  var tag = String(target.tagName || '').toUpperCase();
+  if (tag === 'TEXTAREA') return true;
+  if (target.isContentEditable || (target.closest && target.closest('[contenteditable="true"]'))) return true;
+  if (tag !== 'INPUT') return false;
+  var type = String(target.getAttribute('type') || 'text').toLowerCase();
+  return !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(type);
+}
+// Space belongs to text editing and to controls reached with keyboard Tab.
+// A button merely clicked with the mouse keeps DOM focus, but that focus must
+// not steal the global play/pause hotkey. Cache the focus-visible state when
+// focus is acquired: Chromium can flip :focus-visible to true during the next
+// keydown, so consulting the live pseudo-class inside a Space handler would
+// incorrectly see a mouse-clicked button as keyboard-focused.
+var spaceKeyboardFocusTargets = new WeakSet();
+document.addEventListener('pointerdown', function () {
+  var active = document.activeElement;
+  if (active && spaceKeyboardFocusTargets) spaceKeyboardFocusTargets.delete(active);
+}, true);
+document.addEventListener('focusin', function (e) {
+  var target = e.target;
+  if (!target || typeof target.matches !== 'function' || !spaceKeyboardFocusTargets) return;
+  try {
+    if (!isTextEntryTarget(target) && target.matches(':focus-visible')) spaceKeyboardFocusTargets.add(target);
+    else spaceKeyboardFocusTargets.delete(target);
+  } catch (_) {
+    spaceKeyboardFocusTargets.delete(target);
+  }
+}, true);
+function shouldYieldSpaceToFocusedControl(target) {
+  if (!target) return false;
+  if (isTextEntryTarget(target)) return true;
+  return !!(spaceKeyboardFocusTargets && spaceKeyboardFocusTargets.has(target));
 }
 function readCustomCoverMap() {
   try {
