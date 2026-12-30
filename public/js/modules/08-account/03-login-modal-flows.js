@@ -863,7 +863,7 @@ function scheduleSpotifySetupAutoCheck() {
     if (loginProvider === 'spotify' && spotifyLoginStatus && spotifyLoginStatus.loggedIn) await runSpotifySetupDiagnostics(false);
   }, 80);
 }
-function updateLoginProviderUi() {
+function updateLoginProviderUi(preserveStatus) {
   var meta = platformMeta(loginProvider);
   var isQQ = loginProvider === 'qq';
   var isKugou = loginProvider === 'kugou';
@@ -991,7 +991,7 @@ function updateLoginProviderUi() {
       ? (qqWebLoginBusy ? '等待扫码确认' : (qqLoginStatus.loggedIn ? '重新打开官方窗口同步会员' : '打开官方扫码窗口'))
       : (isKugou ? (kugouWebLoginBusy ? '等待登录确认' : '打开官方登录窗口') : (neteaseWebLoginBusy ? '等待扫码确认' : '打开官方登录窗口'));
   }
-  if (st) {
+  if (st && !preserveStatus) {
     st.className = isManualCookieProvider ? 'preview' : '';
     st.textContent = isQQ
       ? qqLoginStatusText(qqLoginStatus)
@@ -1446,7 +1446,9 @@ async function submitNeteaseCookieLogin() {
   } finally {
     qqCookieBusy = false;
     if (saveBtn) saveBtn.classList.remove('busy');
-    updateLoginProviderUi();
+    // Refresh buttons without replacing a success/failure message just
+    // written to #qr-status by the login attempt.
+    updateLoginProviderUi(true);
   }
 }
 async function checkQr() {

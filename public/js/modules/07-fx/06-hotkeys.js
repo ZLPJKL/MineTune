@@ -241,8 +241,57 @@ function renderHotkeyScope(scope) {
   });
   wrap.innerHTML = html;
 }
+function hotkeyFocusDescriptor(element) {
+  if (!element || typeof element.getAttribute !== 'function') return null;
+  if (element.getAttribute('data-hotkey-bind')) {
+    return { kind: 'bind', scope: element.getAttribute('data-hotkey-bind'), action: element.getAttribute('data-hotkey-action') || '' };
+  }
+  if (element.getAttribute('data-hotkey-reset')) {
+    return { kind: 'reset', scope: element.getAttribute('data-hotkey-reset'), action: element.getAttribute('data-hotkey-action') || '' };
+  }
+  if (element.getAttribute('data-hotkey-scope')) return { kind: 'scope', scope: element.getAttribute('data-hotkey-scope') };
+  if (element.hasAttribute && element.hasAttribute('data-hotkey-close')) return { kind: 'close' };
+  return null;
+}
+function restoreHotkeyFocus(modal, descriptor) {
+  if (!modal || !descriptor) return;
+  var selector = descriptor.kind === 'bind' ? '[data-hotkey-bind]'
+    : descriptor.kind === 'reset' ? '[data-hotkey-reset]'
+      : descriptor.kind === 'scope' ? '[data-hotkey-scope]' : '[data-hotkey-close]';
+  var candidates = modal.querySelectorAll(selector);
+  for (var i = 0; i < candidates.length; i += 1) {
+    var candidate = candidates[i];
+    if (descriptor.kind === 'close') return focusHotkeyControl(candidate);
+    if (descriptor.kind === 'scope') {
+      if (candidate.getAttribute('data-hotkey-scope') === descriptor.scope) return focusHotkeyControl(candidate);
+      continue;
+    }
+    if (candidate.getAttribute(descriptor.kind === 'bind' ? 'data-hotkey-bind' : 'data-hotkey-reset') === descriptor.scope
+      && candidate.getAttribute('data-hotkey-action') === descriptor.action) return focusHotkeyControl(candidate);
+  }
+}
+function focusHotkeyControl(element) {
+  if (!element || typeof element.focus !== 'function') return;
+  try { element.focus({ preventScroll: true }); } catch (_) { try { element.focus(); } catch (__) { } }
+}
+function hotkeyModalTabStops(modal) {
+  if (!modal) return [];
+  return Array.prototype.slice.call(modal.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+    .filter(function (element) { return element.getClientRects().length > 0; });
+}
+function trapHotkeyModalTab(e, modal) {
+  var stops = hotkeyModalTabStops(modal);
+  if (!stops.length) return;
+  var current = stops.indexOf(document.activeElement);
+  var next;
+  if (e.shiftKey) next = current <= 0 ? stops[stops.length - 1] : stops[current - 1];
+  else next = current < 0 || current >= stops.length - 1 ? stops[0] : stops[current + 1];
+  e.preventDefault();
+  focusHotkeyControl(next);
+}
 function renderHotkeySettings() {
   var modal = ensureHotkeyModal();
+  var focusToRestore = hotkeyFocusDescriptor(document.activeElement && document.activeElement.closest && document.activeElement.closest('#hotkey-modal') ? document.activeElement : null);
   var active = modal.getAttribute('data-scope') || 'local';
   modal.classList.toggle('capturing', !!hotkeyCaptureState);
   modal.querySelectorAll('[data-hotkey-scope]').forEach(function (btn) {
@@ -254,23 +303,37 @@ function renderHotkeySettings() {
   if (global) global.classList.toggle('active', active === 'global');
   renderHotkeyScope('local');
   renderHotkeyScope('global');
+  restoreHotkeyFocus(modal, focusToRestore);
 }
 function setHotkeyModalScope(scope) {
   var modal = ensureHotkeyModal();
   modal.setAttribute('data-scope', scope === 'global' ? 'global' : 'local');
   renderHotkeySettings();
 }
+var hotkeySettingsReturnFocus = null;
 function openHotkeySettings() {
   var modal = ensureHotkeyModal();
+  if (!modal.classList.contains('show')) hotkeySettingsReturnFocus = document.activeElement;
   modal.classList.add('show');
+  modal.setAttribute('aria-hidden', 'false');
   modal.setAttribute('data-scope', modal.getAttribute('data-scope') || 'local');
   renderHotkeySettings();
+  var selectedTab = modal.querySelector('[data-hotkey-scope="' + (modal.getAttribute('data-scope') || 'local') + '"]');
+  focusHotkeyControl(selectedTab || modal.querySelector('[data-hotkey-close]'));
   registerGlobalHotkeys();
 }
 function closeHotkeySettings() {
   hotkeyCaptureState = null;
   var modal = document.getElementById('hotkey-modal');
-  if (modal) modal.classList.remove('show', 'capturing');
+  if (modal) {
+    modal.classList.remove('show', 'capturing');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+  var returnFocus = hotkeySettingsReturnFocus;
+  hotkeySettingsReturnFocus = null;
+  if (returnFocus && typeof returnFocus.focus === 'function' && document.contains(returnFocus)) {
+    setTimeout(function () { focusHotkeyControl(returnFocus); }, 0);
+  }
 }
 function startHotkeyCapture(action, scope) {
   hotkeyCaptureState = { action: action, scope: scope === 'global' ? 'global' : 'local' };
@@ -337,15 +400,20 @@ function bindHotkeySettings() {
 document.addEventListener('keydown', function (e) {
   var hotkeyModal = document.getElementById('hotkey-modal');
   if (!hotkeyCaptureState) {
-    if (hotkeyModal && hotkeyModal.classList.contains('show') && e.code === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeHotkeySettings();
+    if (hotkeyModal && hotkeyModal.classList.contains('show')) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        // Also stops the later document listeners (global Esc / Space routes).
+        e.stopImmediatePropagation();
+        closeHotkeySettings();
+        return;
+      }
+      if (e.key === 'Tab') trapHotkeyModalTab(e, hotkeyModal);
     }
     return;
   }
   e.preventDefault();
-  e.stopPropagation();
+  e.stopImmediatePropagation();
   if (e.code === 'Escape') {
     hotkeyCaptureState = null;
     renderHotkeySettings();

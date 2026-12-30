@@ -241,6 +241,7 @@ function renderAlbumSongList(songs) {
 function playAlbumDetailSong(i) {
   var song = detailAlbumSongs[i];
   if (!song) return;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('album-detail-play');
   var taggedSongs = tagAlbumSongsForGapless(detailAlbumSongs, detailAlbumContext);
   playQueue = taggedSongs;
   currentIdx = i;
@@ -391,6 +392,7 @@ function renderArtistSongList(songs) {
 function playArtistDetailSong(i) {
   var song = detailArtistSongs[i];
   if (!song) return;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('artist-detail-play');
   playQueue = detailArtistSongs.map(cloneSong);
   currentIdx = i;
   safeRenderQueuePanel('artist-detail-play');
@@ -1034,12 +1036,17 @@ function setCustomLyricStatus(text, tone) {
   el.classList.toggle('good', tone === 'good');
   el.classList.toggle('fail', tone === 'fail');
 }
+var customLyricModalTarget = null;
 function openCustomLyricModal() {
   var song = currentLyricSong();
   if (!song) {
     showToast('先播放或选择一首歌');
     return;
   }
+  // The editor keeps the song it was opened for. A track change must not
+  // silently retarget the typed text (or a delete) to the new current song.
+  var key = songCustomLyricKey(song);
+  customLyricModalTarget = key ? { song: cloneSong(song), key: key } : null;
   if (immersiveMode) setImmersiveMode(false);
   var entry = getCustomLyricEntry(song);
   var title = document.getElementById('custom-lyric-title');
@@ -1053,16 +1060,18 @@ function openCustomLyricModal() {
   setTimeout(function () { if (input) input.focus(); }, 120);
 }
 function closeCustomLyricModal() {
+  customLyricModalTarget = null;
   closeGsapModal(document.getElementById('custom-lyric-modal'));
 }
 function saveCustomLyricForCurrent() {
-  var song = currentLyricSong();
-  var key = songCustomLyricKey(song);
+  var target = customLyricModalTarget;
+  var song = target && target.song;
+  var key = target && target.key;
   var input = document.getElementById('custom-lyric-input');
   var text = input ? String(input.value || '').trim() : '';
   if (!song || !key) {
-    setCustomLyricStatus('请先播放或选择一首歌', 'fail');
-    showToast('先播放或选择一首歌');
+    setCustomLyricStatus('编辑目标已失效，请关闭后重新打开歌词编辑', 'fail');
+    showToast('请重新打开歌词编辑');
     return;
   }
   if (!text) {
@@ -1078,27 +1087,33 @@ function saveCustomLyricForCurrent() {
   customLyricPrefs[key] = 'custom';
   var saved = saveCustomLyricMap();
   saveCustomLyricPrefs();
-  applyCustomLyricState(song, true);
+  var current = currentLyricSong();
+  if (current && songCustomLyricKey(current) === key) applyCustomLyricState(song, true);
   setCustomLyricStatus(saved ? ('已保存 ' + lines.length + ' 行，并切换为自定义歌词') : '已应用，但本地存储空间不足', saved ? 'good' : 'fail');
   showToast(saved ? '自定义歌词已保存' : '自定义歌词已应用');
-  setTimeout(function () { closeCustomLyricModal(); }, 520);
+  var closeTarget = target;
+  setTimeout(function () {
+    if (customLyricModalTarget === closeTarget) closeCustomLyricModal();
+  }, 520);
 }
 function deleteCustomLyricForCurrent() {
-  var song = currentLyricSong();
-  var key = songCustomLyricKey(song);
+  var target = customLyricModalTarget;
+  var song = target && target.song;
+  var key = target && target.key;
   if (!song || !key) {
-    setCustomLyricStatus('请先播放或选择一首歌', 'fail');
+    setCustomLyricStatus('编辑目标已失效，请关闭后重新打开歌词编辑', 'fail');
     return;
   }
   if (!customLyricMap[key]) {
-    setCustomLyricStatus('当前歌曲没有自定义歌词', 'fail');
+    setCustomLyricStatus('这首歌没有自定义歌词', 'fail');
     return;
   }
   delete customLyricMap[key];
   delete customLyricPrefs[key];
   saveCustomLyricMap();
   saveCustomLyricPrefs();
-  applyOriginalLyricsState();
+  var current = currentLyricSong();
+  if (current && songCustomLyricKey(current) === key) applyOriginalLyricsState();
   var input = document.getElementById('custom-lyric-input');
   if (input) input.value = '';
   setCustomLyricStatus('已删除，恢复原歌词', 'good');

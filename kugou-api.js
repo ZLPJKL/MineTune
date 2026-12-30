@@ -86,6 +86,8 @@ function clearKugouSessionCaches() {
   kugouProfileCache.clear();
   kugouVipCache.clear();
   kugouVerifiedVipHistory.clear();
+  kugouLikeFileIdByHash.clear();
+  kugouFavoriteListCache = { listId: '', userId: '', at: 0 };
 }
 
 const KUGOU_QUALITY_CHAIN = [
@@ -1749,12 +1751,22 @@ function mapKugouPlaylistTrack(item) {
   return mapped;
 }
 
-async function handleKugouUserPlaylists(cookie) {
-  const auth = extractKugouAuth(cookie);
-  if (!auth.playbackReady) {
-    return { provider: 'kugou', loggedIn: auth.loggedIn, playbackReady: false, playlists: [], error: 'KUGOU_AUTH_REQUIRED', message: '酷狗登录未完成，请重新网页登录' };
-  }
-  try {
+function kugouPlaylistListResponseValid(json) {
+  const data = (json && json.data) || {};
+  const info = data.info || data;
+  return Number(json && json.status) === 1
+    && [data.info, data.list, info.collect, info.love, info.self, info.list].some(Array.isArray);
+}
+
+// get_all_list is paged. Only taking page 1 with pagesize 50 silently hides
+// every playlist after the first fifty (and can hide a renamed/favorite list).
+async function fetchAllKugouPlaylistLists(cookie, auth, opts) {
+  opts = opts || {};
+  const pageSize = Math.max(1, Math.min(50, Number(opts.pageSize) || 50));
+  const maxPages = Math.max(1, Math.min(50, Number(opts.maxPages) || 40));
+  const out = [];
+  const seen = new Set();
+  for (let page = 1; page <= maxPages; page += 1) {
     const json = await kugouH5GatewayRequest('/v7/get_all_list', {
       method: 'POST',
       cookie,
@@ -1765,15 +1777,33 @@ async function handleKugouUserPlaylists(cookie) {
         token: auth.token,
         total_ver: 979,
         type: 2,
-        page: 1,
-        pagesize: 50,
+        page,
+        pagesize: pageSize,
       },
     });
-    const data = (json && json.data) || {};
-    const info = data.info || data;
-    const hasListShape = [data.info, data.list, info.collect, info.love, info.self, info.list].some(Array.isArray);
-    if (Number(json && json.status) !== 1 || !hasListShape) throw new Error('KUGOU_PLAYLIST_RESPONSE_INVALID');
-    const lists = extractKugouGatewayPlaylistLists(data);
+    if (!kugouPlaylistListResponseValid(json)) throw new Error('KUGOU_PLAYLIST_RESPONSE_INVALID');
+    const lists = extractKugouGatewayPlaylistLists((json && json.data) || {});
+    let added = 0;
+    lists.forEach(item => {
+      if (!item || typeof item !== 'object') return;
+      const key = String(item.global_collection_id || item.specialid || item.listid || item.list_id || item.id || item.name || item.listname || item.specialname || JSON.stringify(item));
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+      added += 1;
+    });
+    if (lists.length < pageSize || added === 0) break;
+  }
+  return out;
+}
+
+async function handleKugouUserPlaylists(cookie) {
+  const auth = extractKugouAuth(cookie);
+  if (!auth.playbackReady) {
+    return { provider: 'kugou', loggedIn: auth.loggedIn, playbackReady: false, playlists: [], error: 'KUGOU_AUTH_REQUIRED', message: '酷狗登录未完成，请重新网页登录' };
+  }
+  try {
+    const lists = await fetchAllKugouPlaylistLists(cookie, auth);
     const profile = pickKugouProfileFromLists(lists, auth);
     if (profile.nickname || profile.avatar) kugouProfileCache.set(kugouProfileCacheKey(auth), profile, 5 * 60 * 1000);
     const playlists = lists.map(mapKugouPlaylistItem).filter(pl => pl.id && pl.name);
@@ -1948,6 +1978,9 @@ function kugouAudioReferer(audioUrl) {
 
 let kugouFavoriteListCache = { listId: '', userId: '', at: 0 };
 const kugouLikeFileIdByHash = new Map();
+function kugouLikeFileIdCacheKey(userId, listId, hash) {
+  return String(userId || '') + '|' + String(listId || '') + '|' + String(hash || '').toLowerCase();
+}
 
 function extractKugouGatewayPlaylistLists(data) {
   data = (data && data.data) || data || {};
@@ -1994,21 +2027,7 @@ async function resolveKugouFavoriteListId(cookie) {
   if (kugouFavoriteListCache.listId && kugouFavoriteListCache.userId === auth.userid && Date.now() - kugouFavoriteListCache.at < 300000) {
     return kugouFavoriteListCache.listId;
   }
-  const json = await kugouH5GatewayRequest('/v7/get_all_list', {
-    method: 'POST',
-    cookie,
-    router: 'cloudlist.service.kugou.com',
-    params: { plat: 1 },
-    body: {
-      userid: Number(auth.userid),
-      token: auth.token,
-      total_ver: 979,
-      type: 2,
-      page: 1,
-      pagesize: 50,
-    },
-  });
-  const lists = extractKugouGatewayPlaylistLists(json);
+  const lists = await fetchAllKugouPlaylistLists(cookie, auth);
   const fav = pickKugouFavoritePlaylist(lists);
   const listId = resolveKugouFavoriteListIdFromItem(fav);
   if (listId) kugouFavoriteListCache = { listId, userId: auth.userid, at: Date.now() };
@@ -2036,6 +2055,7 @@ function buildKugouSongResource(song) {
 }
 
 async function fetchKugouFavoriteHashSet(cookie, hashSet, maxPages) {
+  const auth = extractKugouAuth(cookie);
   const listId = await resolveKugouFavoriteListId(cookie);
   const liked = {};
   if (!listId || !hashSet || !hashSet.size) return { listId, liked };
@@ -2059,7 +2079,7 @@ async function fetchKugouFavoriteHashSet(cookie, hashSet, maxPages) {
       const hash = String(track.hash || track.fileHash || '').toLowerCase();
       if (!hash || !hashSet.has(hash)) return;
       liked[hash] = true;
-      if (track.fileId) kugouLikeFileIdByHash.set(hash, String(track.fileId));
+      if (track.fileId) kugouLikeFileIdByHash.set(kugouLikeFileIdCacheKey(auth.userid, listId, hash), String(track.fileId));
     });
     if (Object.keys(liked).length >= hashSet.size) break;
   }
@@ -2106,16 +2126,18 @@ async function handleKugouAddSongToList(listId, song, cookie) {
     },
     body,
   });
-  if (resource.hash) kugouLikeFileIdByHash.delete(resource.hash);
+  if (resource.hash) kugouLikeFileIdByHash.delete(kugouLikeFileIdCacheKey(auth.userid, targetListId, resource.hash));
   return { provider: 'kugou', success: true, liked: true, listId: targetListId, body: json };
 }
 
 async function findKugouFavoriteFileId(song, cookie, listId) {
+  const auth = extractKugouAuth(cookie);
   const hash = String((song && (song.hash || song.fileHash || song.id)) || '').trim().toLowerCase();
   if (!hash) return '';
-  if (kugouLikeFileIdByHash.has(hash)) return kugouLikeFileIdByHash.get(hash);
   listId = String(listId || '').trim() || await resolveKugouFavoriteListId(cookie);
   if (!listId) return '';
+  const cacheKey = kugouLikeFileIdCacheKey(auth.userid, listId, hash);
+  if (kugouLikeFileIdByHash.has(cacheKey)) return kugouLikeFileIdByHash.get(cacheKey);
   for (let page = 1; page <= 6; page += 1) {
     const chunk = await handleKugouPlaylistTracks(listId, cookie, { limit: 50, offset: (page - 1) * 50, paged: true });
     const tracks = chunk.tracks || [];
@@ -2124,7 +2146,7 @@ async function findKugouFavoriteFileId(song, cookie, listId) {
       const trackHash = String(track.hash || track.fileHash || '').toLowerCase();
       if (trackHash !== hash) continue;
       if (track.fileId) {
-        kugouLikeFileIdByHash.set(hash, String(track.fileId));
+        kugouLikeFileIdByHash.set(cacheKey, String(track.fileId));
         return String(track.fileId);
       }
     }
@@ -2155,7 +2177,7 @@ async function handleKugouRemoveSongFromList(listId, song, cookie) {
     body,
   });
   const hash = String((song && (song.hash || song.fileHash || song.id)) || '').trim().toLowerCase();
-  if (hash) kugouLikeFileIdByHash.delete(hash);
+  if (hash) kugouLikeFileIdByHash.delete(kugouLikeFileIdCacheKey(auth.userid, targetListId, hash));
   return { provider: 'kugou', success: true, liked: false, listId: targetListId, body: json };
 }
 
@@ -2261,5 +2283,7 @@ module.exports = {
     stabilizeKugouVipProbe,
     clearKugouSessionCaches,
     extractKugouAuth,
+    kugouLikeFileIdByHash,
+    kugouLikeFileIdCacheKey,
   },
 };

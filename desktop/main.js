@@ -100,8 +100,18 @@ const APP_METADATA = APP_PACKAGE_INFO.minetune || {};
 const APP_NAME = process.env.MINETUNE_RUNTIME_NAME || APP_METADATA.runtimeName || APP_PACKAGE_INFO.productName || 'MineTune';
 const APP_USER_MODEL_ID = process.env.MINETUNE_APP_USER_MODEL_ID || APP_METADATA.appUserModelId || (APP_PACKAGE_INFO.build && APP_PACKAGE_INFO.build.appId) || 'com.minetune.desktop';
 const APP_ICON_ICO = path.join(__dirname, '..', 'build', 'icon.ico');
-// Must stay in sync with build/installer.nsh and package.json build.appId.
-const MINETUNE_UNINSTALL_GUID = '264e9b1a-882b-599a-a562-478eabe3394e';
+// electron-builder's NSIS target derives this namespace UUID from APP_ID.
+// Compute it for the active build so the internal-beta app self-heals its own
+// uninstall registry entry instead of the stable app's entry.
+function electronBuilderNsisGuid(appId) {
+  const namespace = Buffer.from('50e065bc-3134-11e6-9bab-38c9862bdaf3'.replace(/-/g, ''), 'hex');
+  const hash = crypto.createHash('sha1').update(namespace).update(String(appId)).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString('hex');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+const MINETUNE_UNINSTALL_GUID = electronBuilderNsisGuid(APP_USER_MODEL_ID);
 const MINETUNE_STABLE_REGISTRY_KEY = 'HKCU\\Software\\MineTune';
 const MINETUNE_UNINSTALL_REGISTRY_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\' + MINETUNE_UNINSTALL_GUID;
 const CURRENT_FX_AUTOSAVE_FILE = 'current-fx-autosave.json';
@@ -333,13 +343,21 @@ function legacyChromiumProfileExists(profilePath) {
 
 function copyLegacyChromiumProfileMissing(source, target) {
   fs.mkdirSync(target, { recursive: true });
+  let copied = 0;
   for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
     const from = path.join(source, entry.name);
     const to = path.join(target, entry.name);
-    if (fs.existsSync(to)) continue;
-    if (entry.isDirectory()) copyLegacyChromiumProfileMissing(from, to);
-    else if (entry.isFile()) fs.copyFileSync(from, to);
+    if (entry.isDirectory()) {
+      // Recurse into an existing directory too: a previous interrupted copy
+      // may have created the top-level folder but missed files inside it.
+      copied += copyLegacyChromiumProfileMissing(from, to);
+    } else if (entry.isFile()) {
+      if (fs.existsSync(to)) continue;
+      fs.copyFileSync(from, to);
+      copied += 1;
+    }
   }
+  return copied;
 }
 
 // Electron's safeStorage key (Chromium's "Local State" oscrypt key) and the
@@ -349,7 +367,6 @@ function copyLegacyChromiumProfileMissing(source, target) {
 // and made the disclaimer appear again after every update.
 function migrateLegacyChromiumSessionData() {
   const target = chromiumSessionDataPath();
-  if (legacyChromiumProfileExists(target)) return false;
   const candidates = [];
   const addCandidate = (value) => {
     if (!value) return;
@@ -372,9 +389,14 @@ function migrateLegacyChromiumSessionData() {
           if (error && error.code !== 'EXDEV' && error.code !== 'EPERM' && error.code !== 'ENOTEMPTY') throw error;
         }
       }
-      copyLegacyChromiumProfileMissing(source, target);
-      console.log('[ChromiumProfile] copied legacy sessionData into stable userData');
-      return true;
+      const copied = copyLegacyChromiumProfileMissing(source, target);
+      if (copied > 0) {
+        console.log('[ChromiumProfile] completed missing legacy sessionData files in stable userData');
+        return true;
+      }
+      // Nothing was missing from an existing plain profile; no migration was
+      // required (the source may still exist until the installer cleans it).
+      if (legacyChromiumProfileExists(target)) return false;
     } catch (error) {
       console.warn('[ChromiumProfile] legacy sessionData migration skipped:', error && error.message || error);
     }
@@ -570,8 +592,6 @@ async function pruneLyricCache() {
 
 let cacheSettings = INITIAL_CACHE_SETTINGS;
 try {
-  migrateLegacyChromiumSessionData();
-  fs.mkdirSync(chromiumSessionDataPath(), { recursive: true });
   // Keep the Chromium profile (safeStorage key, localStorage, session cookies)
   // in stable userData. Only regenerable caches use the selectable cache root.
   app.setPath('cache', cacheSettings.chromiumPath);
@@ -5616,9 +5636,9 @@ async function ensureInstallRegistryEntry() {
   } catch (_) {
     return;
   }
-  if (!marker.includes('appId=com.minetune.desktop')) return;
-  const exeFile = path.join(installDir, 'MineTune.exe');
-  const uninstallerFile = path.join(installDir, 'Uninstall MineTune.exe');
+  if (!marker.includes('appId=' + APP_USER_MODEL_ID)) return;
+  const exeFile = path.join(installDir, APP_NAME + '.exe');
+  const uninstallerFile = path.join(installDir, 'Uninstall ' + APP_NAME + '.exe');
   if (!fs.existsSync(exeFile) || !fs.existsSync(uninstallerFile)) return;
 
   const version = app.getVersion();
@@ -5630,7 +5650,7 @@ async function ensureInstallRegistryEntry() {
   await registryAddValue('HKCU\\Software\\' + MINETUNE_UNINSTALL_GUID, 'InstallLocation', 'REG_SZ', installDir);
   await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'InstallLocation', 'REG_SZ', installDir);
   await registryAddValue(MINETUNE_STABLE_REGISTRY_KEY, 'UninstallString', 'REG_SZ', uninstallString);
-  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayName', 'REG_SZ', 'MineTune ' + version);
+  await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayName', 'REG_SZ', APP_NAME + ' ' + version);
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'DisplayVersion', 'REG_SZ', version);
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'Publisher', 'REG_SZ', 'MineTune');
   await registryAddValue(MINETUNE_UNINSTALL_REGISTRY_KEY, 'InstallLocation', 'REG_SZ', installDir);
@@ -6325,6 +6345,15 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
+  // Only the lock-owning instance may touch the real profile. A second
+  // instance launched from a portable/new build must not rename or partially
+  // copy the profile still used by the running app.
+  try {
+    migrateLegacyChromiumSessionData();
+    fs.mkdirSync(chromiumSessionDataPath(), { recursive: true });
+  } catch (error) {
+    console.warn('[ChromiumProfile] startup migration failed:', error && error.message || error);
+  }
   writeStartupState('module-loaded', {
     runtimeName: APP_NAME,
     userData: STABLE_USER_DATA_PATH,

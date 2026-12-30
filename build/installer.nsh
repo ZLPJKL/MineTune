@@ -83,6 +83,7 @@
   Var MineTuneAdoptNormalized
   Var MineTuneAdoptResult
   Var MineTuneDirVerifyGuard
+  Var MineTuneProfilePreserveFailed
 !else
   Var MineTuneDeleteAppData
   Var MineTuneCustomCacheRoot
@@ -155,7 +156,7 @@
   WriteRegStr SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr SHELL_CONTEXT "${MINETUNE_STABLE_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr SHELL_CONTEXT "${MINETUNE_STABLE_REGISTRY_KEY}" "UninstallString" '"$INSTDIR\Uninstall MineTune.exe" /currentuser'
+  WriteRegStr SHELL_CONTEXT "${MINETUNE_STABLE_REGISTRY_KEY}" "UninstallString" '"$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe" /currentuser'
   FileOpen $0 "$INSTDIR\${MINETUNE_INSTALL_MARKER}" w
   ${IfNot} ${Errors}
     FileWrite $0 "MineTune install root$\r$\n"
@@ -263,11 +264,10 @@ Function MineTunePreserveLegacyChromiumProfile
   FileOpen $9 "$TEMP\minetune-preserve-chromium-profile.ps1" w
   IfErrors preserveProfileDone
   FileWrite $9 "$\r$\n"
-  FileWrite $9 "$$ErrorActionPreference = 'SilentlyContinue'$\r$\n"
+  FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
   FileWrite $9 "$$appName = '${MINETUNE_INSTALL_DIR_NAME}'$\r$\n"
   FileWrite $9 "$$appData = Join-Path $$env:APPDATA $$appName$\r$\n"
   FileWrite $9 "$$target = Join-Path $$appData 'chromium-profile'$\r$\n"
-  FileWrite $9 "if (Test-Path -LiteralPath (Join-Path $$target 'Local State')) { exit 0 }$\r$\n"
   FileWrite $9 "$$roots = @()$\r$\n"
   FileWrite $9 "try {$\r$\n"
   FileWrite $9 "  $$settingsFile = Join-Path $$appData 'cache-settings.json'$\r$\n"
@@ -283,26 +283,64 @@ Function MineTunePreserveLegacyChromiumProfile
   FileWrite $9 "  $$profile = Join-Path $$root $$appName$\r$\n"
   FileWrite $9 "  $$hasProfile = (Test-Path -LiteralPath (Join-Path $$profile 'Local State')) -or (Test-Path -LiteralPath (Join-Path $$profile 'Local Storage'))$\r$\n"
   FileWrite $9 "  if (-not $$hasProfile) { continue }$\r$\n"
-  FileWrite $9 "  New-Item -ItemType Directory -Force -Path $$target | Out-Null$\r$\n"
-  FileWrite $9 "  foreach ($$entry in @('Local State','Local Storage','Network','Partitions','Preferences','IndexedDB','Session Storage','WebStorage','Shared Dictionary','DIPS','blob_storage')) {$\r$\n"
-  FileWrite $9 "    $$source = Join-Path $$profile $$entry$\r$\n"
-  FileWrite $9 "    if (-not (Test-Path -LiteralPath $$source)) { continue }$\r$\n"
-  FileWrite $9 "    $$destination = Join-Path $$target $$entry$\r$\n"
-  FileWrite $9 "    if (Test-Path -LiteralPath $$destination) { Remove-Item -LiteralPath $$destination -Recurse -Force }$\r$\n"
-  FileWrite $9 "    Copy-Item -LiteralPath $$source -Destination $$destination -Recurse -Force$\r$\n"
-  FileWrite $9 "  }$\r$\n"
-  FileWrite $9 "  break$\r$\n"
+  FileWrite $9 "  try {$\r$\n"
+  FileWrite $9 "    New-Item -ItemType Directory -Force -Path $$target | Out-Null$\r$\n"
+  FileWrite $9 "    foreach ($$entry in @('Local State','Local Storage','Network','Partitions','Preferences','IndexedDB','Session Storage','WebStorage','Shared Dictionary','DIPS','blob_storage')) {$\r$\n"
+  FileWrite $9 "      $$source = Join-Path $$profile $$entry$\r$\n"
+  FileWrite $9 "      if (-not (Test-Path -LiteralPath $$source)) { continue }$\r$\n"
+  FileWrite $9 "      $$destination = Join-Path $$target $$entry$\r$\n"
+  FileWrite $9 "      if (Test-Path -LiteralPath $$source -PathType Container) {$\r$\n"
+  FileWrite $9 "        New-Item -ItemType Directory -Force -Path $$destination | Out-Null$\r$\n"
+  FileWrite $9 "        Get-ChildItem -LiteralPath $$source -Recurse -Force -File | ForEach-Object {$\r$\n"
+  FileWrite $9 "          $$relative = $$_.FullName.Substring($$source.Length).TrimStart('\')$\r$\n"
+  FileWrite $9 "          $$destinationFile = Join-Path $$destination $$relative$\r$\n"
+  FileWrite $9 "          if (-not (Test-Path -LiteralPath $$destinationFile)) {$\r$\n"
+  FileWrite $9 "            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $$destinationFile) | Out-Null$\r$\n"
+  FileWrite $9 "            Copy-Item -LiteralPath $$_.FullName -Destination $$destinationFile -Force$\r$\n"
+  FileWrite $9 "          }$\r$\n"
+  FileWrite $9 "        }$\r$\n"
+  FileWrite $9 "      } elseif (-not (Test-Path -LiteralPath $$destination)) {$\r$\n"
+  FileWrite $9 "        Copy-Item -LiteralPath $$source -Destination $$destination -Force$\r$\n"
+  FileWrite $9 "      }$\r$\n"
+  FileWrite $9 "    }$\r$\n"
+  FileWrite $9 "    break$\r$\n"
+  FileWrite $9 "  } catch { Write-Error ($$_.Exception.Message); exit 1 }$\r$\n"
   FileWrite $9 "}$\r$\n"
   FileClose $9
   nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\minetune-preserve-chromium-profile.ps1"`
   Pop $0
   Pop $1
   Delete "$TEMP\minetune-preserve-chromium-profile.ps1"
+  ${If} $0 != 0
+    StrCpy $MineTuneProfilePreserveFailed "1"
+  ${EndIf}
   preserveProfileDone:
 FunctionEnd
 !endif
 
 !ifndef BUILD_UNINSTALLER
+Function MineTuneRejectOtherRunningInstances
+  ; _CHECK_APP_RUNNING only matches processes below the newly chosen $INSTDIR.
+  ; When the user changes the install directory, an older copy may still be
+  ; running from another directory and locking/writing the same Chromium data.
+  Push $0
+  Push $1
+  nsExec::ExecToStack `"$SYSDIR\cmd.exe" /C tasklist /FI "IMAGENAME eq ${PRODUCT_FILENAME}.exe" /FO CSV /NH | "$SYSDIR\findstr.exe" /B /I /C:"\"${PRODUCT_FILENAME}.exe\""`
+  Pop $0
+  Pop $1
+  ${If} $0 == 0
+    ${If} ${Silent}
+      SetErrorLevel 4
+      Quit
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONSTOP "检测到另一个 MineTune 实例仍在运行（可能位于其它安装目录）。请完全退出 MineTune 后重新运行安装程序。"
+    SetErrorLevel 4
+    Quit
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 !include "getProcessInfo.nsh"
 Var pid
 !macro customCheckAppRunning
@@ -310,9 +348,21 @@ Var pid
   ; old MineTune, so the Chromium profile files are no longer locked.
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro _CHECK_APP_RUNNING
+  Call MineTuneRejectOtherRunningInstances
   ; Must happen before uninstallOldVersion runs the old uninstaller, which
   ; deletes the configurable cache directory (and previously our profile).
+  StrCpy $MineTuneProfilePreserveFailed "0"
   Call MineTunePreserveLegacyChromiumProfile
+  ${If} $MineTuneProfilePreserveFailed == "1"
+    DetailPrint "Chromium profile migration failed; aborting before the old cache is removed."
+    ${If} ${Silent}
+      SetErrorLevel 4
+      Quit
+    ${EndIf}
+    MessageBox MB_OK|MB_ICONSTOP "升级未能保存原有的 MineTune 登录资料，安装已停止，旧版本与缓存均未删除。请关闭其它 MineTune 进程或杀毒软件拦截后重试。"
+    SetErrorLevel 4
+    Quit
+  ${EndIf}
 !macroend
 !endif
 
@@ -1325,7 +1375,7 @@ Function un.MineTuneRemoveInstalledFiles
   StrCpy $MineTuneBackupDir "$TEMP\MineTuneUninstallBackup"
   CreateDirectory "$MineTuneBackupDir"
   Delete "$MineTuneBackupDir\*.*"
-  CopyFiles /SILENT "$INSTDIR\Uninstall MineTune.exe" "$MineTuneBackupDir\"
+  CopyFiles /SILENT "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe" "$MineTuneBackupDir\"
   CopyFiles /SILENT "$INSTDIR\${MINETUNE_INSTALL_MARKER}" "$MineTuneBackupDir\"
 
   StrCpy $R1 0
@@ -1344,7 +1394,7 @@ Function un.MineTuneRemoveInstalledFiles
 
   ${If} $0 == "1"
     CreateDirectory "$INSTDIR"
-    CopyFiles /SILENT "$MineTuneBackupDir\Uninstall MineTune.exe" "$INSTDIR\"
+    CopyFiles /SILENT "$MineTuneBackupDir\Uninstall ${PRODUCT_FILENAME}.exe" "$INSTDIR\"
     CopyFiles /SILENT "$MineTuneBackupDir\${MINETUNE_INSTALL_MARKER}" "$INSTDIR\"
     DetailPrint "部分文件被占用，已保留卸载入口以便重试。"
   ${EndIf}

@@ -661,6 +661,9 @@ async function switchCurrentSongSource(provider) {
       resumeAt: currentResumeSeconds(0),
       preserveHomeState: true,
       sourceSwitch: true,
+      // A manual source switch must not reorder the queue in shuffle mode:
+      // the rollback below addresses the original queue slot by index.
+      skipShuffleOrder: true,
       suppressPlayFailureNotice: true
     });
     if (switched === false) throw new Error('SOURCE_SWITCH_PLAYBACK_FAILED');

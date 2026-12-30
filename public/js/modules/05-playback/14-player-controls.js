@@ -560,12 +560,31 @@ function reorderQueueForShufflePlaybackOrder(startIdx, opts) {
 }
 function nextTrack(userInitiated) {
   if (!playQueue.length) return;
+  if (userInitiated && typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('manual-next');
   playToggleBusy = false;
   forcePlaybackControlsInteractive();
   if (currentIdx >= playQueue.length - 1 && queueHydrationState && queueHydrationState.queueRef === playQueue && (queueHydrationState.active || queueHydrationState.loading) && !queueHydrationState.error) {
     var previousTail = currentIdx;
+    var tailQueueRef = playQueue;
+    var tailHydrationState = queueHydrationState;
+    var tailHydrationToken = tailHydrationState.token;
+    var tailTrackToken = trackSwitchToken;
+    var tailPlayMode = playMode;
+    var tailSongKey = queueItemKey(playQueue[previousTail]);
     Promise.resolve(hydratePlaylistQueueNextPage('queue-tail')).then(function () {
-      if (playQueue.length <= previousTail + 1 && queueHydrationState && queueHydrationState.error) {
+      // Loading the tail can take time. If the user picked another song,
+      // changed the queue or started another playlist while waiting, this
+      // continuation must not pull playback back to the old tail.
+      if (playQueue !== tailQueueRef
+        || queueHydrationState !== tailHydrationState
+        || !tailHydrationState
+        || tailHydrationState.token !== tailHydrationToken
+        || trackSwitchToken !== tailTrackToken
+        || currentIdx !== previousTail
+        || playMode !== tailPlayMode
+        || !tailQueueRef[previousTail]
+        || queueItemKey(tailQueueRef[previousTail]) !== tailSongKey) return false;
+      if (playQueue.length <= previousTail + 1 && tailHydrationState.error) {
         showToast('后续歌曲载入失败，当前歌曲保持不变');
         return false;
       }
@@ -584,6 +603,7 @@ function nextTrack(userInitiated) {
 }
 function prevTrack(userInitiated) {
   if (!playQueue.length) return;
+  if (userInitiated && typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('manual-prev');
   playToggleBusy = false;
   forcePlaybackControlsInteractive();
   currentIdx = (currentIdx - 1 + playQueue.length) % playQueue.length;
@@ -667,6 +687,7 @@ function clearQueue() {
 function removeFromQueue(idx) {
   idx = Math.round(Number(idx));
   if (!isFinite(idx) || idx < 0 || idx >= playQueue.length) return;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('remove-queue-item');
   var wasCurrent = idx === currentIdx;
   playQueue.splice(idx, 1);
   if (typeof pruneSessionLocalAudioObjectUrls === 'function') pruneSessionLocalAudioObjectUrls();

@@ -1,6 +1,7 @@
 function queueSong(song, opts) {
   opts = opts || {};
   if (!song) return -1;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('queue-song');
   var cloned = cloneSong(song);
   var insertAt = playQueue.length;
   if (opts.position === 'next') {
@@ -55,6 +56,7 @@ function moveQueueIndexToTop(idx) {
   idx = Number(idx);
   if (!isFinite(idx) || idx < 0 || idx >= playQueue.length) return -1;
   if (idx === 0) return 0;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('queue-move-top');
   var item = playQueue.splice(idx, 1)[0];
   playQueue.unshift(item);
   if (currentIdx === idx) currentIdx = 0;
@@ -70,6 +72,7 @@ function moveQueueIndex(fromIdx, toIdx, opts) {
   if (fromIdx < 0 || fromIdx >= playQueue.length) return false;
   toIdx = Math.max(0, Math.min(playQueue.length - 1, toIdx));
   if (fromIdx === toIdx) return false;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('queue-reorder');
   var currentSong = currentIdx >= 0 && currentIdx < playQueue.length ? playQueue[currentIdx] : null;
   var item = playQueue.splice(fromIdx, 1)[0];
   playQueue.splice(toIdx, 0, item);
@@ -86,6 +89,7 @@ function moveQueueIndex(fromIdx, toIdx, opts) {
 }
 function playSearchResult(i) {
   var song = playlist[i]; if (!song) return;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('search-result-play');
   homeForcedOpen = false;
   homeSuppressed = false;
   setHomeControlsLocked(false);
@@ -99,5 +103,9 @@ function playSearchResult(i) {
   }
   $results.classList.remove('show');
   $input.value = ''; $input.blur();
-  playQueueAt(currentIdx);
+  playQueueAt(currentIdx, { manual: true });
+}
+function playQueueFromUi(index) {
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('queue-item-play');
+  return playQueueAt(index);
 }

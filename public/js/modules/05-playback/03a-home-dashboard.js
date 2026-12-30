@@ -769,6 +769,7 @@ function playHomeDashboardDiscoverySong(index) {
     openHomeDashboardLibrary();
     return;
   }
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-discovery');
   playQueue = homeDashboardDiscoveryCache.map(function (song) { return cloneSong(song); });
   currentIdx = Math.max(0, Math.min(playQueue.length - 1, Number(index) || 0));
   homeForcedOpen = false;
@@ -812,6 +813,7 @@ function renderHomeInsightDock() {
 function playHomeNextFromDock() {
   var next = homeDashboardNextQueueInfo();
   if (next.song && next.queued) {
+    if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-next');
     homeForcedOpen = false;
     homeSuppressed = false;
     if (typeof setHomeControlsLocked === 'function') setHomeControlsLocked(false);
@@ -823,6 +825,7 @@ function playHomeNextFromDock() {
     return;
   }
   if (next.song) {
+    if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-next');
     playQueue = [cloneSong(next.song)];
     currentIdx = 0;
     if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('home-dashboard-next');
@@ -1157,6 +1160,7 @@ function playHomePlatformFeedSong(source, index) {
   var feedState = homePlatformRecommendationState.feeds[source];
   var songs = feedState && feedState.songs || [];
   if (!config || !songs.length) return;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-platform-feed');
   playQueue = songs.map(cloneSong);
   currentIdx = Math.max(0, Math.min(playQueue.length - 1, Number(index) || 0));
   homeForcedOpen = false;
@@ -1247,6 +1251,7 @@ function openHomeDashboardRadio() {
 
 var homeRandomLoading = false;
 var homeRandomLastNote = '';
+var homeRandomRequestSeq = 0;
 
 function homeRandomProvider() {
   // This hint is rendered during startup, before the account module may
@@ -1370,6 +1375,7 @@ function updateHomeRandomEntryHint() {
 }
 
 function playHomeRandomSongNow(song, candidates) {
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-random');
   var queue = (Array.isArray(candidates) && candidates.length ? candidates : [song]).map(cloneSong);
   var pickedId = String(homeRandomSongId(song));
   var pickedIndex = queue.findIndex(function (item) {
@@ -1410,9 +1416,14 @@ async function playHomeRandomSong() {
     return;
   }
   setHomeRandomLoading(true);
+  var requestSeq = ++homeRandomRequestSeq;
+  var switchTokenBefore = typeof trackSwitchToken !== 'undefined' ? trackSwitchToken : 0;
   try {
     var vipLevel = homeRandomVipLevel(provider);
     var songs = await homeRandomCandidates(provider);
+    if (requestSeq !== homeRandomRequestSeq
+      || homeRandomProvider() !== provider
+      || (typeof trackSwitchToken !== 'undefined' && trackSwitchToken !== switchTokenBefore)) return;
     var current = playQueue && playQueue[currentIdx];
     var currentId = homeRandomSongId(current);
     var candidates = (songs || []).filter(function (song) {

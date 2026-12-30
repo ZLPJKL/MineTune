@@ -1058,6 +1058,29 @@ function makeContentListManager() {
         if (smRadio) safeShelfCloseContent('content-play-podcast-radio');
         return;
       }
+      // Podcast collections such as "喜欢的声音" contain ordinary podcast
+      // episodes (not radio cards). They have no platform playlist id to
+      // reload, so play the already loaded rows directly instead of falling
+      // into the playlist branch where an empty contentSource is a no-op.
+      if (contentKind === 'podcast' && !contentSource) {
+        var podcastSongs = allTracks.filter(function (song) { return song && (song.id || song.programId); }).map(function (song) {
+          return cloneSong(song);
+        });
+        var podcastIndex = allTracks.slice(0, idx + 1).filter(function (song) { return song && (song.id || song.programId); }).length - 1;
+        if (!podcastSongs.length || podcastIndex < 0) return;
+        if (typeof invalidatePlaylistQueueLoadRequests === 'function') invalidatePlaylistQueueLoadRequests('shelf-podcast-voice');
+        playQueue = podcastSongs;
+        currentIdx = podcastIndex;
+        currentLocalSong = null;
+        activeRadioContext = null;
+        if (typeof safeRenderQueuePanel === 'function') safeRenderQueuePanel('shelf-podcast-voice', { scrollCurrent: true });
+        if (typeof safeShelfRebuild === 'function') safeShelfRebuild('shelf-podcast-voice', true);
+        if (typeof forcePlaybackControlsInteractive === 'function') forcePlaybackControlsInteractive();
+        Promise.resolve(playQueueAt(podcastIndex, { manual: true })).catch(function (e) { console.warn('[ShelfPodcastVoicePlay]', e); });
+        var smVoice = shelfManager;
+        if (smVoice) safeShelfCloseContent('content-play-podcast-voice');
+        return;
+      }
       var playIndex = allTracks.slice(0, idx + 1).filter(function (song) { return song && song.id; }).length - 1;
       var allSongs = allTracks.filter(function (song) { return song && song.id; }).map(function (song) {
         return cloneSong(song);

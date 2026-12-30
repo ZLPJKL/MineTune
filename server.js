@@ -2643,13 +2643,18 @@ async function fetchNeteasePlaylistTracksPage(id, limit, offset) {
       playlistMeta = index.playlistMeta || playlistMeta;
       total = index.trackIds.length;
       const pageIds = index.trackIds.slice(offset, offset + limit);
-      requestedCount = pageIds.length;
       if (pageIds.length) {
         const detail = await song_detail({ ids: pageIds.join(','), cookie: userCookie, timestamp: Date.now() });
         const body = detail.body || detail || {};
         const rows = body.songs || body.tracks || [];
+        if (!Array.isArray(rows) || !rows.length) throw new Error('song_detail returned no tracks');
         const byId = new Map(rows.map(track => [String(track && track.id || ''), track]));
         rawTracks = pageIds.map(trackId => byId.get(String(trackId))).filter(Boolean);
+        if (!rawTracks.length) throw new Error('song_detail returned no matching tracks');
+        // Only mark this page as requested after song_detail actually
+        // succeeded. Otherwise the catch below would skip both fallback
+        // paths and turn a failed page into an empty successful response.
+        requestedCount = pageIds.length;
       }
     }
   } catch (err) {
@@ -6252,9 +6257,14 @@ const server = http.createServer(async (req, res) => {
         console.warn('[LyricNew]', errNew.message);
       }
       if (!lyricBodyHasPrimary(body) || !lyricBodyHasTranslation(body)) {
-        const r = await lyric({ id, cookie: userCookie, timestamp: Date.now() });
-        body = mergeLyricBodies(body, r.body || {});
-        source = source === 'lyric_new' ? 'lyric_new+lyric' : 'lyric';
+        try {
+          const r = await lyric({ id, cookie: userCookie, timestamp: Date.now() });
+          body = mergeLyricBodies(body, r.body || {});
+          source = source === 'lyric_new' ? 'lyric_new+lyric' : 'lyric';
+        } catch (fallbackError) {
+          console.warn('[LyricFallback]', fallbackError.message);
+          if (!lyricBodyHasPrimary(body)) throw fallbackError;
+        }
       }
       sendJSON(res, {
         lyric: (body.lrc && body.lrc.lyric) || '',

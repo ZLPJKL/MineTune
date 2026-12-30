@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -112,11 +113,20 @@ test('relocated install registration and managed shortcuts are repaired on start
   const selfHeal = namedFunctionSource(mainText, 'ensureInstallRegistryEntry');
   const shortcutRepair = namedFunctionSource(mainText, 'repairManagedAppShortcuts');
   const shortcutWriter = namedFunctionSource(mainText, 'repairExistingAppShortcut');
+  const guidBuilder = namedFunctionSource(mainText, 'electronBuilderNsisGuid');
   assert.ok(selfHeal, 'expected ensureInstallRegistryEntry()');
   assert.ok(shortcutRepair, 'expected repairManagedAppShortcuts()');
   assert.ok(shortcutWriter, 'expected repairExistingAppShortcut()');
   assert.match(selfHeal, /MINETUNE_UNINSTALL_GUID, 'InstallLocation'/);
   assert.match(selfHeal, /repairManagedAppShortcuts\(installDir, exeFile\)/);
+  assert.match(selfHeal, /appId=' \+ APP_USER_MODEL_ID/);
+  assert.match(selfHeal, /APP_NAME \+ '\.exe'/);
+  assert.match(selfHeal, /'Uninstall ' \+ APP_NAME \+ '\.exe'/);
+  assert.doesNotMatch(selfHeal, /com\.minetune\.desktop|MineTune\.exe|Uninstall MineTune\.exe/);
+  const sandbox = { crypto, Buffer };
+  vm.runInNewContext(guidBuilder + '\nglobalThis.guidFor = electronBuilderNsisGuid;', sandbox);
+  assert.equal(sandbox.guidFor('com.minetune.desktop'), '264e9b1a-882b-599a-a562-478eabe3394e');
+  assert.equal(sandbox.guidFor('com.minetune.beat.internal'), 'ba312554-0405-572f-96db-fb81ee36d232');
   assert.match(shortcutRepair, /app\.getPath\('desktop'\)/);
   assert.match(shortcutRepair, /'Start Menu', 'Programs'/);
   assert.match(shortcutRepair, /'User Pinned', 'TaskBar'/);
@@ -222,6 +232,7 @@ test('uninstaller retries locked-file cleanup and uses a path-independent proces
   assert.match(remove, /taskkill \/F \/IM/);
   assert.match(remove, /MineTuneRemoveRetry/);
   assert.match(remove, /\$\{AndIf\} \$R1 < 6/);
-  assert.match(remove, /CopyFiles \/SILENT .*Uninstall MineTune\.exe/);
+  assert.match(remove, /CopyFiles \/SILENT .*Uninstall \$\{PRODUCT_FILENAME\}\.exe/);
+  assert.doesNotMatch(remove, /Uninstall MineTune\.exe/);
   assert.doesNotMatch(remove, /Call un\.MineTuneHasLeftovers\s*\r?\n\s*Pop \$0/);
 });

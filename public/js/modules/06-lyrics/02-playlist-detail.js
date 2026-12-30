@@ -1,4 +1,12 @@
 var playlistPanelDetailState = { key: '', loading: false, loadingMore: false, playlist: null, tracks: [], token: 0, total: 0, nextOffset: 0, hasMore: false, scrollTop: 0, controller: null, warmTimer: 0, renderLimit: PLAYLIST_DETAIL_INITIAL_RENDER, error: '', message: '' };
+function clearPlaylistPanelDetailForSessionChange() {
+  if (typeof cancelPlaylistPanelDetailRequest === 'function') cancelPlaylistPanelDetailRequest();
+  playlistPanelDetailState = {
+    key: '', loading: false, loadingMore: false, playlist: null, tracks: [], token: (playlistPanelDetailState.token || 0) + 1,
+    total: 0, nextOffset: 0, hasMore: false, scrollTop: 0, controller: null, warmTimer: 0,
+    renderLimit: PLAYLIST_DETAIL_INITIAL_RENDER, error: '', message: ''
+  };
+}
 function queueVirtualSpacerHtml(height) {
   height = Math.max(0, Math.round(Number(height) || 0));
   return height ? '<div class="queue-virtual-spacer" aria-hidden="true" style="height:' + height + 'px"></div>' : '';

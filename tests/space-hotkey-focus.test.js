@@ -44,11 +44,21 @@ function createTarget(tagName, attributes = {}) {
     getAttribute(name) {
       return attributes[name] || '';
     },
-    closest() {
-      return null;
+    closest(selector) {
+      if (attributes.modalRoot && String(selector).includes('.modal-mask.show')) return attributes.modalRoot;
+      const match = String(selector).split(',').some((part) => this.matches(part.trim()));
+      return match ? target : null;
     },
     matches(selector) {
-      return selector === ':focus-visible' && state.focusVisible;
+      if (selector === ':focus-visible') return state.focusVisible;
+      if (selector === '[contenteditable="true"]') return attributes.contenteditable === 'true';
+      if (selector === 'button') return tagName.toUpperCase() === 'BUTTON';
+      if (selector === 'a[href]') return tagName.toUpperCase() === 'A' && !!attributes.href;
+      if (selector === 'summary') return tagName.toUpperCase() === 'SUMMARY';
+      if (selector === 'input' || selector === 'select' || selector === 'textarea') return tagName.toUpperCase() === selector.toUpperCase();
+      if (/^\[role="[^"]+"\]$/.test(selector)) return selector.slice(6, -1) === attributes.role;
+      if (selector.includes('.modal-mask.show') || selector.includes('.hotkey-modal.show')) return false;
+      return false;
     },
   };
   return { target, state };
@@ -84,6 +94,15 @@ test('Space yields to text editing but not to a mouse-clicked button or form con
 
   harness.dispatch('focusin', text.target);
   assert.equal(harness.shouldYield(text.target), true, 'text edits keep their own Space key');
+
+  const canvas = createTarget('CANVAS');
+  canvas.state.focusVisible = true;
+  harness.dispatch('focusin', canvas.target);
+  assert.equal(harness.shouldYield(canvas.target), false, 'a tabbable render surface has no Space activation and must not swallow playback');
+
+  const modalButton = createTarget('BUTTON', { modalRoot: {} });
+  harness.dispatch('focusin', modalButton.target);
+  assert.equal(harness.shouldYield(modalButton.target), true, 'a button programmatically focused by an open dialog owns Space');
 });
 
 test('Space routing only yields to keyboard-focused controls and bypasses inline target keydown handlers', () => {
@@ -91,6 +110,7 @@ test('Space routing only yields to keyboard-focused controls and bypasses inline
   assert.match(shortcutsSource, /document\.addEventListener\('keydown', function \(e\) \{\s*if \(e\.code === 'Space'\) return;/);
   assert.match(shortcutsSource, /function handleSpaceKeyboardShortcut\(e\) \{\s*if \(e\.defaultPrevented\) return false;/);
   assert.match(shortcutsSource, /if \(shouldYieldSpaceToFocusedControl\(e\.target\)\) return false;/);
+  assert.match(shortcutsSource, /hasOpenShortcutModal\(\)/);
   assert.doesNotMatch(shortcutsSource, /isInteractiveActivationTarget\(e\.target\)/);
   assert.match(shelfSource, /!shouldYieldSpaceToFocusedControl\(e\.target\)/);
   assert.doesNotMatch(shelfSource, /isInteractiveActivationTarget\(e\.target\)/);

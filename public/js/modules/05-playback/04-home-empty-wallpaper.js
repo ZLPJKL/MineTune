@@ -210,6 +210,7 @@ async function playHomeDaily() {
     runHomeSearch('每日推荐');
     return;
   }
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-daily');
   playQueue = homeDiscoverState.songs.map(cloneSong);
   currentIdx = 0;
   safeRenderQueuePanel('home-daily');
@@ -230,6 +231,7 @@ async function playHomePrivateRadio() {
     await loadHomeDiscover(true);
   }
   if (homeDiscoverState.songs.length) {
+    if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-private');
     playQueue = homeDiscoverState.songs.map(cloneSong);
     currentIdx = 0;
     safeRenderQueuePanel('home-private-radio');
@@ -255,6 +257,7 @@ function playHomeSong(index) {
     else playHomeDaily();
     return;
   }
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-song');
   playQueue = homeDiscoverState.songs.map(cloneSong);
   currentIdx = Math.max(0, Math.min(playQueue.length - 1, index));
   safeRenderQueuePanel('home-song-card');

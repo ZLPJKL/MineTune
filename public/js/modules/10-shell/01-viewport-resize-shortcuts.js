@@ -22,6 +22,11 @@ window.addEventListener('resize', function () {
 function handleSpaceKeyboardShortcut(e) {
   if (e.defaultPrevented) return false;
   if (shouldYieldSpaceToFocusedControl(e.target)) return false;
+  if (typeof hasOpenShortcutModal === 'function' && hasOpenShortcutModal()) {
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
   if (handleConfiguredLocalHotkey(e)) return true;
   if (shouldSuppressDefaultConfiguredHotkey(e)) return false;
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
@@ -42,6 +47,7 @@ document.addEventListener('keydown', function (e) {
 }, true);
 document.addEventListener('keydown', function (e) {
   if (e.code === 'Space') return;
+  if (e.defaultPrevented) return;
   if (isTypingTarget(e.target)) return;
   if (handleConfiguredLocalHotkey(e)) return;
   if (shouldSuppressDefaultConfiguredHotkey(e)) return;

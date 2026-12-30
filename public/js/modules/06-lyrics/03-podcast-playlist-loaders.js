@@ -48,6 +48,13 @@ function invalidatePlaylistQueueLoadRequests(reason) {
     cancelPlaylistQueueHydration(reason || 'playlist-load-invalidated');
   }
 }
+// Queue edits and explicit user playback only invalidate an in-flight
+// first-page load. They must not stop the current playlist's background
+// tail hydration, which is independent from the pending replacement queue.
+function cancelPendingPlaylistInitialLoad(reason) {
+  playlistQueueLoadSequence += 1;
+  return reason || '';
+}
 function playlistQueueLoadRequestIsCurrent(seq) {
   return seq === playlistQueueLoadSequence;
 }

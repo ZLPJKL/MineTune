@@ -85,14 +85,36 @@ test('legacy Chromium profile copy fallback preserves the key when the profile d
   assert.equal(fs.readFileSync(path.join(context.profilePath(), 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
 });
 
-test('Chromium profile migration is wired before sessionData is pointed at the stable directory', () => {
+test('Chromium profile migration runs only after the single-instance lock and before app ready', () => {
   const startup = main.slice(main.indexOf('let cacheSettings = INITIAL_CACHE_SETTINGS;'));
-  const migrateAt = startup.indexOf('migrateLegacyChromiumSessionData();');
+  const lockAt = startup.indexOf('const gotSingleInstanceLock = app.requestSingleInstanceLock();');
+  const migrateAt = startup.indexOf('migrateLegacyChromiumSessionData();', lockAt);
+  const readyAt = startup.indexOf('app.whenReady().then(async () => {', migrateAt);
   const setSessionAt = startup.indexOf("app.setPath('sessionData', chromiumSessionDataPath());");
-  assert.ok(migrateAt > 0, 'startup must migrate the legacy Chromium profile');
-  assert.ok(setSessionAt > migrateAt, 'migration must happen before app.setPath(sessionData)');
+  assert.ok(lockAt > 0 && migrateAt > lockAt, 'only the lock-owning instance may migrate the legacy Chromium profile');
+  assert.ok(readyAt > migrateAt, 'migration must happen before the app is ready to use sessionData');
+  assert.ok(setSessionAt > 0 && setSessionAt < lockAt);
+  const beforeLock = startup.slice(0, lockAt);
+  assert.doesNotMatch(beforeLock, /^\s*migrateLegacyChromiumSessionData\(\);/m, 'do not migrate before the single-instance lock');
   assert.doesNotMatch(startup, /app\.setPath\('sessionData', chromiumSessionDataPath\(cacheSettings\)\)/);
   assert.match(main, /const CHROMIUM_PROFILE_DIR_NAME = 'chromium-profile'/);
+});
+
+test('a partial Chromium profile copy retries nested missing files without overwriting existing data', (t) => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-profile-resume-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const cacheRoot = path.join(tempRoot, 'cache');
+  const legacyProfile = path.join(cacheRoot, 'chromium', 'MineTune');
+  writeLegacyProfile(legacyProfile);
+  const context = profileMigrationContext(tempRoot, cacheRoot);
+  const target = context.profilePath();
+  fs.mkdirSync(path.join(target, 'Local Storage', 'leveldb'), { recursive: true });
+  fs.writeFileSync(path.join(target, 'Local State'), 'current-stable-key', 'utf8');
+  assert.equal(context.migrate(), true);
+  assert.equal(fs.readFileSync(path.join(target, 'Local State'), 'utf8'), 'current-stable-key');
+  assert.equal(fs.readFileSync(path.join(target, 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
+  assert.equal(fs.readFileSync(path.join(target, 'Network', 'Cookies'), 'utf8'), 'synthetic-cookies');
+  assert.equal(context.migrate(), false, 'a complete copy has nothing left to migrate');
 });
 
 function embeddedProfilePreservationScript() {
@@ -123,11 +145,17 @@ test('installer preserves the legacy Chromium profile after closing the old app 
   const hook = installer.slice(hookStart, hookEnd);
   assert.match(hook, /!insertmacro _CHECK_APP_RUNNING/);
   assert.ok(hook.indexOf('_CHECK_APP_RUNNING') < hook.indexOf('Call MineTunePreserveLegacyChromiumProfile'));
+  assert.ok(hook.indexOf('Call MineTuneRejectOtherRunningInstances') > hook.indexOf('_CHECK_APP_RUNNING'));
+  assert.ok(hook.indexOf('Call MineTuneRejectOtherRunningInstances') < hook.indexOf('Call MineTunePreserveLegacyChromiumProfile'));
+  assert.match(hook, /MineTuneProfilePreserveFailed == "1"[\s\S]*Quit/);
   const script = embeddedProfilePreservationScript();
   assert.match(script, /Local State/);
   assert.match(script, /Local Storage/);
   assert.match(script, /chromium-profile/);
   assert.match(script, /cache-settings\.json/);
+  assert.match(script, /ErrorActionPreference = 'Stop'/);
+  assert.match(script, /exit 1/);
+  assert.doesNotMatch(script, /if \(Test-Path -LiteralPath \(Join-Path \$target 'Local State'\)\) \{ exit 0 \}/);
 });
 
 test('installer profile preservation script copies key/profile state and skips cache directories', {
@@ -176,4 +204,27 @@ test('installer finds the appData cache profile without a settings file', {
   const target = path.join(appName, 'chromium-profile');
   assert.equal(fs.readFileSync(path.join(target, 'Local State'), 'utf8'), 'synthetic-os-crypt-key');
   assert.equal(fs.readFileSync(path.join(target, 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
+});
+
+test('installer fills missing nested profile files without overwriting the current stable key', {
+  skip: process.platform !== 'win32',
+}, (t) => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'minetune-installer-profile-resume-'));
+  t.after(() => fs.rmSync(tempRoot, { recursive: true, force: true }));
+  const appData = path.join(tempRoot, 'appdata');
+  const profile = path.join(appData, 'MineTune', 'cache', 'chromium', 'MineTune');
+  writeLegacyProfile(profile);
+  const target = path.join(appData, 'MineTune', 'chromium-profile');
+  fs.mkdirSync(path.join(target, 'Local Storage', 'leveldb'), { recursive: true });
+  fs.writeFileSync(path.join(target, 'Local State'), 'current-stable-key', 'utf8');
+  const scriptPath = path.join(tempRoot, 'preserve-profile.ps1');
+  fs.writeFileSync(scriptPath, embeddedProfilePreservationScript(), 'utf8');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath], {
+    env: Object.assign({}, process.env, { APPDATA: appData }),
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(path.join(target, 'Local State'), 'utf8'), 'current-stable-key');
+  assert.equal(fs.readFileSync(path.join(target, 'Local Storage', 'leveldb', '000.log'), 'utf8'), 'disclaimer-accepted');
+  assert.equal(fs.readFileSync(path.join(target, 'Network', 'Cookies'), 'utf8'), 'synthetic-cookies');
 });

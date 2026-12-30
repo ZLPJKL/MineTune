@@ -1000,8 +1000,16 @@ async function copyUserFxArchiveShareCode(index) {
     if (copied) {
       showToast(code.length > 12000 ? '完整短码已复制，配置较长' : '用户存档短码已复制');
     } else {
-      window.prompt('复制这段 MR2 短代码', code);
-      showToast('已打开完整短码');
+      // Electron does not implement window.prompt. Put the full share code
+      // into the existing visible textarea so it can still be copied manually.
+      userFxArchiveShareDraft = code;
+      var input = userFxArchiveShareInput();
+      if (input) {
+        input.value = code;
+        try { input.scrollIntoView({ block: 'nearest' }); } catch (_) { }
+        focusUserFxArchiveShareInput(true);
+      }
+      showToast(input ? '无法自动复制，已选中输入框中的完整短码' : '剪贴板写入失败，短码生成失败');
     }
   } catch (e) {
     showToast('短码生成失败');

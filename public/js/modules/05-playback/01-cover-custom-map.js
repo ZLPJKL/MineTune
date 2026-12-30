@@ -13,6 +13,17 @@ function isTextEntryTarget(target) {
   var type = String(target.getAttribute('type') || 'text').toLowerCase();
   return !/^(button|submit|reset|checkbox|radio|range|color|file|image|hidden)$/.test(type);
 }
+function isSpaceKeyboardControlTarget(target) {
+  if (!target || typeof target.closest !== 'function') return false;
+  if (target.isContentEditable || target.closest('[contenteditable="true"]')) return true;
+  return !!target.closest('button, a[href], summary, input, select, textarea, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"]');
+}
+function isOpenShortcutModalTarget(target) {
+  return !!(target && typeof target.closest === 'function' && target.closest('.modal-mask.show, .hotkey-modal.show'));
+}
+function hasOpenShortcutModal() {
+  return !!(document.querySelector && document.querySelector('.modal-mask.show, .hotkey-modal.show'));
+}
 // Space belongs to text editing and to controls reached with keyboard Tab.
 // A button merely clicked with the mouse keeps DOM focus, but that focus must
 // not steal the global play/pause hotkey. Cache the focus-visible state when
@@ -28,7 +39,7 @@ document.addEventListener('focusin', function (e) {
   var target = e.target;
   if (!target || typeof target.matches !== 'function' || !spaceKeyboardFocusTargets) return;
   try {
-    if (!isTextEntryTarget(target) && target.matches(':focus-visible')) spaceKeyboardFocusTargets.add(target);
+    if (!isTextEntryTarget(target) && isSpaceKeyboardControlTarget(target) && target.matches(':focus-visible')) spaceKeyboardFocusTargets.add(target);
     else spaceKeyboardFocusTargets.delete(target);
   } catch (_) {
     spaceKeyboardFocusTargets.delete(target);
@@ -37,6 +48,11 @@ document.addEventListener('focusin', function (e) {
 function shouldYieldSpaceToFocusedControl(target) {
   if (!target) return false;
   if (isTextEntryTarget(target)) return true;
+  if (!isSpaceKeyboardControlTarget(target)) return false;
+  // A dialog may focus its primary button programmatically while the last
+  // input was a mouse click. That button is still the dialog's Space target;
+  // the background playback shortcut must not steal its native activation.
+  if (isOpenShortcutModalTarget(target)) return true;
   return !!(spaceKeyboardFocusTargets && spaceKeyboardFocusTargets.has(target));
 }
 function readCustomCoverMap() {

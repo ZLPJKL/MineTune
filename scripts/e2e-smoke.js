@@ -432,9 +432,17 @@ async function main() {
     await sleep(350);
     assert.equal(await evaluate('document.getElementById("disclaimer-modal").classList.contains("show")'), true);
     assert.match(await evaluate('document.querySelector("#disclaimer-modal .disclaimer-list").innerText'), /免费使用/);
-    await click('#disclaimer-modal .disclaimer-accept-btn');
+    const disclaimerSpace = await evaluate(`({
+      focusedAccept: !!(document.activeElement && document.activeElement.classList.contains('disclaimer-accept-btn')),
+      yields: shouldYieldSpaceToFocusedControl(document.activeElement),
+      plays: window.__spaceHotkeyProbe ? window.__spaceHotkeyProbe.plays : -1
+    })`);
+    assert.equal(disclaimerSpace.focusedAccept, true, 'opening the disclaimer focuses its accept button');
+    assert.equal(disclaimerSpace.yields, true, 'a dialog button owns Space even when the dialog was opened with the mouse');
+    await dispatchSpace();
     await sleep(250);
-    assert.equal(await evaluate('document.getElementById("disclaimer-modal").classList.contains("show")'), false);
+    assert.equal(await evaluate('document.getElementById("disclaimer-modal").classList.contains("show")'), false, 'Space activates the focused disclaimer button');
+    assert.equal(await evaluate('window.__spaceHotkeyProbe ? window.__spaceHotkeyProbe.plays : -1'), disclaimerSpace.plays, 'Space inside the disclaimer must not toggle background playback');
 
     // Background media must live in IndexedDB by id; autosave only references
     // that id instead of duplicating a base64 data URL into localStorage/disk.

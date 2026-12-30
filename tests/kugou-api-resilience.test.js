@@ -14,10 +14,10 @@ function withRequests(handler, task) {
   https.request = (target, options, callback) => {
     const request = new EventEmitter();
     request.setTimeout = () => request;
-    request.write = () => {};
+    request.write = chunk => { request.bodyText = (request.bodyText || '') + String(chunk); };
     request.destroy = error => process.nextTick(() => request.emit('error', error));
     request.end = () => {
-      const call = { url: new URL(target), options };
+      const call = { url: new URL(target), options, body: request.bodyText ? JSON.parse(request.bodyText) : null };
       calls.push(call);
       Promise.resolve().then(() => handler(call)).then(result => {
         const response = new EventEmitter();
@@ -222,4 +222,42 @@ test('malformed personal-library and track payloads cannot become successful cac
     }
     assert.equal(calls.length, 3);
   });
+});
+
+test('Kugou personal library drains every get_all_list page', async () => {
+  await withRequests(({ body }) => {
+    const page = Number(body.page);
+    const pageSize = Number(body.pagesize);
+    const total = 65;
+    const start = (page - 1) * pageSize;
+    const count = Math.max(0, Math.min(total - start, pageSize));
+    return {
+      body: {
+        status: 1,
+        data: {
+          info: {
+            self: Array.from({ length: count }, (_, index) => ({
+              listid: String(start + index + 1),
+              name: 'list ' + (start + index + 1),
+            })),
+          },
+        },
+      },
+    };
+  }, async calls => {
+    const result = await kugou.handleKugouUserPlaylists(memberCookie);
+    assert.equal(result.libraryReady, true);
+    assert.equal(result.playlists.length, 65);
+    assert.deepEqual(calls.map(call => call.body.page), [1, 2]);
+  });
+});
+
+test('Kugou favorite file id cache is account/list scoped and cleared with session caches', () => {
+  const cache = kugou._test.kugouLikeFileIdByHash;
+  const keyA = kugou._test.kugouLikeFileIdCacheKey('account-a', 'favorite-a', 'HASH');
+  const keyB = kugou._test.kugouLikeFileIdCacheKey('account-b', 'favorite-a', 'HASH');
+  assert.notEqual(keyA, keyB);
+  cache.set(keyA, 'file-a');
+  kugou.clearKugouSessionCaches();
+  assert.equal(cache.size, 0);
 });

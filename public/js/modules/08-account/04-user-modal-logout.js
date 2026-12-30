@@ -24,6 +24,31 @@ async function clearDesktopLoginSessionChecked(methodName) {
   return result || { ok: true };
 }
 
+function refreshUiAfterProviderLogout(reason) {
+  if (typeof clearPlaylistPanelDetailForSessionChange === 'function') clearPlaylistPanelDetailForSessionChange();
+  if (typeof homeDiscoverState !== 'undefined' && homeDiscoverState) {
+    if (typeof homeDiscoverToken !== 'undefined') homeDiscoverToken += 1;
+    homeDiscoverState.loading = false;
+    homeDiscoverState.loaded = false;
+    homeDiscoverState.error = '';
+    homeDiscoverState.songs = [];
+    homeDiscoverState.playlists = [];
+    homeDiscoverState.podcasts = [];
+    homeDiscoverState.loggedIn = hasAnyPlatformLogin();
+  }
+  if (typeof rebuildUserPlaylistsFromCatalog === 'function') {
+    rebuildUserPlaylistsFromCatalog({ animate: false, preserveScroll: true, reason: reason || 'provider-logout' });
+  } else if (typeof renderUserPlaylistsList === 'function') {
+    renderUserPlaylistsList({ animate: false, preserveScroll: true });
+  }
+  if (typeof renderMyPodcastCollections === 'function') renderMyPodcastCollections({ animate: false });
+  if (typeof safeShelfRebuild === 'function') safeShelfRebuild(reason || 'provider-logout', true);
+  if (typeof renderHomeDiscover === 'function') renderHomeDiscover();
+  if (typeof hasAnyPlatformLogin === 'function' && hasAnyPlatformLogin() && typeof loadHomeDiscover === 'function') {
+    loadHomeDiscover(true);
+  }
+}
+
 function loggedProviderCount() {
   return ['netease', 'qq', 'kugou'].filter(function (key) { return hasPlatformLogin(key); }).length;
 }
@@ -225,6 +250,7 @@ async function logoutAllAccounts() {
       return item.status === 'fulfilled' && item.value && item.value.warning ? String(item.value.warning) : '';
     }).filter(Boolean);
     resetAllProviderRendererLoginState();
+    refreshUiAfterProviderLogout('logout-all-reset');
     closeCollectModal();
     closeUserModal();
     closeLoginModal();
@@ -253,12 +279,14 @@ async function logoutAllAccounts() {
 
 async function logoutActiveAccount() {
   if (activeAccountProvider === 'kugou') {
-    try { await apiJson('/api/kugou/logout'); } catch (e) { }
     try {
-      if (window.desktopWindow && typeof window.desktopWindow.clearKugouMusicLogin === 'function') {
-        await window.desktopWindow.clearKugouMusicLogin();
-      }
-    } catch (e) { }
+      await requestAccountLogout('/api/kugou/logout');
+      await clearDesktopLoginSessionChecked('clearKugouMusicLogin');
+    } catch (error) {
+      console.warn('Kugou logout incomplete:', error);
+      showToast('酷狗音乐登录凭据未能完全清除，请重试或重启');
+      return;
+    }
     kugouLoginStatus = { provider: 'kugou', loggedIn: false, preview: false, nickname: '酷狗音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, playbackKeyReady: false };
     if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('kugou');
     if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('kugou', 'kugou-logout');
@@ -271,6 +299,7 @@ async function logoutActiveAccount() {
     renderUserBtn();
     if (hasAnyPlatformLogin()) updateUserModalUi();
     else closeUserModal();
+    refreshUiAfterProviderLogout('kugou-logout');
     showToast('已退出酷狗音乐');
     return;
   }
@@ -296,6 +325,7 @@ async function logoutActiveAccount() {
     renderUserBtn();
     if (hasAnyPlatformLogin()) updateUserModalUi();
     else closeUserModal();
+    refreshUiAfterProviderLogout('qq-logout');
     showToast('已退出 QQ 音乐');
     return;
   }
@@ -317,7 +347,6 @@ async function doLogout() {
   neteasePlaylists = [];
   if (!hasPlatformLogin('netease') || loggedProviderCount() < 2) dualAccountMode = false;
   activeAccountProvider = firstLoggedProvider();
-  userPlaylists = qqPlaylists.concat(kugouPlaylists || []);
   playlistCatalogRevision += 1;
   myPodcastCollections = [];
   myPodcastItems = {};
@@ -327,6 +356,7 @@ async function doLogout() {
   safeRenderQueuePanel('logout', { scrollCurrent: miniQueueOpen });
   renderUserBtn();
   safeShelfRebuild('logout');
+  refreshUiAfterProviderLogout('netease-logout');
   closeUserModal();
   showToast('已退出登录');
 }

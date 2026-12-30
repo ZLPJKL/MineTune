@@ -28,6 +28,7 @@ async function playHomeRecent(record) {
     return;
   }
   activeRadioContext = null;
+  if (typeof cancelPendingPlaylistInitialLoad === 'function') cancelPendingPlaylistInitialLoad('home-recent');
   playQueue = [cloneSong(song)];
   currentIdx = 0;
   safeRenderQueuePanel('home-recent-song');

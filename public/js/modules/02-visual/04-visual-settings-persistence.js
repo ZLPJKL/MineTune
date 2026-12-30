@@ -216,6 +216,10 @@ function readSavedLyricLayoutCriticalFallback(raw, err) {
     lyricTranslationMode: normalizeSavedLyricTranslationMode(raw.lyricTranslationMode || fxDefaults.lyricTranslationMode),
     lyricMotionStyle: normalizeSavedLyricMotionStyle(raw.lyricMotionStyle || fxDefaults.lyricMotionStyle),
     lyricVerticalFloat: raw.lyricVerticalFloat !== false,
+    lyricLiveViewportFit: raw.lyricLiveViewportFit !== false,
+    lyricContextHighQuality: raw.lyricContextHighQuality !== false,
+    lyricBackdropAdapt: raw.lyricBackdropAdapt !== false,
+    coverBackdropAdapt: raw.coverBackdropAdapt !== false,
     lyricCustomLineCount: layoutInteger(raw.lyricCustomLineCount, fxDefaults.lyricCustomLineCount, 1, 10),
     controlGlassChromaticOffset: layoutNumber(raw.controlGlassChromaticOffset, fxDefaults.controlGlassChromaticOffset, 30, 140)
   };
@@ -306,6 +310,10 @@ function readSavedLyricLayout() {
       lyricLineHeight: layoutNumber(raw.lyricLineHeight, 1, 0.72, 1.80),
       lyricWeight: layoutInteger(raw.lyricWeight, 900, 500, 900),
       lyricTextureClarity: normalizeLyricTextureClarity(raw.lyricTextureClarity),
+      lyricLiveViewportFit: raw.lyricLiveViewportFit !== false,
+      lyricContextHighQuality: raw.lyricContextHighQuality !== false,
+      lyricBackdropAdapt: raw.lyricBackdropAdapt !== false,
+      coverBackdropAdapt: raw.coverBackdropAdapt !== false,
       lyricGlow: raw.lyricGlow !== false,
       lyricGlowBeat: raw.lyricGlowBeat !== false,
       lyricGlowParticles: !!raw.lyricGlowParticles,
@@ -605,6 +613,7 @@ function currentFxAutosaveTouchedKeys(reason, payload) {
     shelfMode: ['shelf', 'shelfPinnedOpen', 'shelfPresence'],
     shelfPinnedOpen: ['shelfPinnedOpen', 'shelfPresence'],
     shelfCameraMode: ['shelfCameraMode', 'shelfAngleY', 'shelfAngleYManual'],
+    shelfAngleY: ['shelfAngleY', 'shelfAngleYManual'],
     shelfPresence: ['shelfPresence', 'shelfPinnedOpen'],
     shelfAccentColor: ['shelfAccentColor'],
     desktopLyrics: ['desktopLyrics'],
@@ -635,8 +644,23 @@ function scopeCurrentFxAutosavePayload(payload, opts) {
   opts = opts || {};
   payload = plainCurrentFxAutosavePayload(payload);
   if (!payload || opts.user !== true || opts.force === true) return payload;
-  var keys = currentFxAutosaveTouchedKeys(currentFxAutosaveSaveReason(opts, ''), payload);
-  if (!keys || !keys.length) return payload;
+  var reasons = Array.isArray(opts.pendingReasons) && opts.pendingReasons.length
+    ? opts.pendingReasons
+    : [currentFxAutosaveSaveReason(opts, '')];
+  var keys = [];
+  var unscoped = false;
+  for (var reasonIndex = 0; reasonIndex < reasons.length; reasonIndex += 1) {
+    var touched = currentFxAutosaveTouchedKeys(reasons[reasonIndex], payload);
+    if (!touched) {
+      unscoped = true;
+      break;
+    }
+    touched.forEach(function (key) {
+      if (keys.indexOf(key) < 0) keys.push(key);
+    });
+  }
+  if (unscoped) return payload;
+  if (!keys.length) return payload;
   var base = plainCurrentFxAutosavePayload(readCurrentFxAutosaveStorageRaw()) || {};
   var scoped = Object.assign({}, base, {
     currentAutosaveSchema: CURRENT_FX_AUTOSAVE_SCHEMA,
@@ -735,6 +759,10 @@ function currentFxAutosaveCriticalPatch() {
     lyricLineHeight: layoutNumber(fx.lyricLineHeight, 1, 0.72, 1.80),
     lyricWeight: layoutInteger(fx.lyricWeight, 900, 500, 900),
     lyricTextureClarity: normalizeLyricTextureClarity(fx.lyricTextureClarity),
+    lyricLiveViewportFit: fx.lyricLiveViewportFit !== false,
+    lyricContextHighQuality: fx.lyricContextHighQuality !== false,
+    lyricBackdropAdapt: fx.lyricBackdropAdapt !== false,
+    coverBackdropAdapt: fx.coverBackdropAdapt !== false,
     foregroundFpsMode: normalizeForegroundFpsMode(fx.foregroundFpsMode),
     lyricGlow: !!fx.lyricGlow,
     lyricGlowBeat: !!fx.lyricGlowBeat,
@@ -760,14 +788,29 @@ function currentFxAutosaveCriticalPatch() {
   };
 }
 function saveLyricLayout(opts) {
-  opts = opts || {};
+  opts = Object.assign({}, opts || {});
+  // An immediate save supersedes a pending slider save. Carry all pending
+  // touched keys forward instead of dropping them when the timer is cleared.
+  if (lyricLayoutSaveTimer || lyricLayoutSaveOpts || (Array.isArray(lyricLayoutSaveReasons) && lyricLayoutSaveReasons.length)) {
+    var carriedState = takePendingLyricLayoutSaveState();
+    var carriedOpts = carriedState.opts || {};
+    if (carriedOpts.user === true && opts.user !== true) {
+      // The caller asked for a full/internal save while a user slider change
+      // was pending. Keep the full payload instead of narrowing it to the
+      // slider reasons, but retain the user-dirty marker.
+      opts.user = true;
+      opts.force = true;
+    }
+    if (carriedOpts.syncDisk === true) opts.syncDisk = true;
+    if (!opts.reason && carriedOpts.reason) opts.reason = carriedOpts.reason;
+    var carriedReasons = Array.isArray(opts.pendingReasons) ? opts.pendingReasons.slice() : [];
+    if (opts.reason) carriedReasons.push(opts.reason);
+    carriedReasons = carriedReasons.concat(carriedState.reasons || []);
+    if (carriedOpts.reason) carriedReasons.push(carriedOpts.reason);
+    opts.pendingReasons = carriedReasons;
+  }
   if (opts.user === true) markCurrentFxAutosaveUserDirty(opts.reason || 'layout');
   try {
-    if (lyricLayoutSaveTimer) {
-      clearTimeout(lyricLayoutSaveTimer);
-      lyricLayoutSaveTimer = null;
-      lyricLayoutSaveOpts = null;
-    }
     var presetForSave = startupVisualPreviewActive && !playing && currentIdx < 0
       ? playbackVisualPreset
       : clampRange(Number(fx.preset) || 0, 0, presetMeta.length - 1);
@@ -840,6 +883,10 @@ function saveLyricLayout(opts) {
       lyricLineHeight: layoutNumber(fx.lyricLineHeight, 1, 0.72, 1.80),
       lyricWeight: layoutInteger(fx.lyricWeight, 900, 500, 900),
       lyricTextureClarity: normalizeLyricTextureClarity(fx.lyricTextureClarity),
+      lyricLiveViewportFit: fx.lyricLiveViewportFit !== false,
+      lyricContextHighQuality: fx.lyricContextHighQuality !== false,
+      lyricBackdropAdapt: fx.lyricBackdropAdapt !== false,
+      coverBackdropAdapt: fx.coverBackdropAdapt !== false,
       lyricGlow: !!fx.lyricGlow,
       lyricGlowBeat: !!fx.lyricGlowBeat,
       lyricGlowParticles: !!fx.lyricGlowParticles,
@@ -1008,8 +1055,22 @@ function saveLyricLayout(opts) {
 }
 var lyricLayoutSaveTimer = null;
 var lyricLayoutSaveOpts = null;
+var lyricLayoutSaveReasons = [];
+function takePendingLyricLayoutSaveState() {
+  if (lyricLayoutSaveTimer) clearTimeout(lyricLayoutSaveTimer);
+  lyricLayoutSaveTimer = null;
+  var state = {
+    opts: lyricLayoutSaveOpts ? Object.assign({}, lyricLayoutSaveOpts) : null,
+    reasons: Array.isArray(lyricLayoutSaveReasons) ? lyricLayoutSaveReasons.slice() : []
+  };
+  lyricLayoutSaveOpts = null;
+  lyricLayoutSaveReasons = [];
+  return state;
+}
 function flushLyricLayoutSave(reason) {
-  var pendingOpts = lyricLayoutSaveOpts ? Object.assign({}, lyricLayoutSaveOpts) : {};
+  var pendingState = takePendingLyricLayoutSaveState();
+  var pendingOpts = pendingState.opts || {};
+  if (pendingState.reasons.length) pendingOpts.pendingReasons = pendingState.reasons.slice();
   try {
     saveLyricLayout(Object.assign({}, pendingOpts, {
       syncDisk: true,
@@ -1020,12 +1081,14 @@ function flushLyricLayoutSave(reason) {
 function scheduleLyricLayoutSave(delay, opts) {
   delay = Math.max(80, Math.round(Number(delay) || 280));
   opts = opts || {};
+  if (opts.reason) lyricLayoutSaveReasons.push(String(opts.reason));
   lyricLayoutSaveOpts = Object.assign({}, lyricLayoutSaveOpts || {}, opts);
   if (lyricLayoutSaveTimer) clearTimeout(lyricLayoutSaveTimer);
   lyricLayoutSaveTimer = setTimeout(function () {
     lyricLayoutSaveTimer = null;
-    var nextOpts = lyricLayoutSaveOpts || {};
-    lyricLayoutSaveOpts = null;
+    var pendingState = takePendingLyricLayoutSaveState();
+    var nextOpts = pendingState.opts || {};
+    if (pendingState.reasons.length) nextOpts.pendingReasons = pendingState.reasons;
     saveLyricLayout(nextOpts);
   }, delay);
 }

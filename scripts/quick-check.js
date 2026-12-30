@@ -2810,8 +2810,8 @@ function checkUninstallRemovalGuard() {
   logStep('Uninstall removal guard');
   const installerText = fs.readFileSync(path.join(appRoot, 'build', 'installer.nsh'), 'utf8');
   const keepsRetryArtifacts = /Function un\.MineTuneHasLeftovers/.test(installerText)
-    && /CopyFiles \/SILENT "\$INSTDIR\\Uninstall MineTune\.exe" "\$MineTuneBackupDir\\"/.test(installerText)
-    && /CopyFiles \/SILENT "\$MineTuneBackupDir\\Uninstall MineTune\.exe" "\$INSTDIR\\"/.test(installerText);
+    && /CopyFiles \/SILENT "\$INSTDIR\\Uninstall \$\{PRODUCT_FILENAME\}\.exe" "\$MineTuneBackupDir\\"/.test(installerText)
+    && /CopyFiles \/SILENT "\$MineTuneBackupDir\\Uninstall \$\{PRODUCT_FILENAME\}\.exe" "\$INSTDIR\\"/.test(installerText);
   const macroStart = installerText.indexOf('!macro customRemoveFiles');
   const failureBranchAt = installerText.indexOf('${If} $MineTuneRemoveFailure == "1"', macroStart);
   const quitAt = installerText.indexOf('Quit', failureBranchAt);
