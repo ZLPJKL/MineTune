@@ -100,7 +100,6 @@ const {
   applyQQCredentialRefreshResponse,
   buildQQCredentialRefreshRequest,
   qqCredentialNeedsRefresh,
-  QQ_REFRESH_RETRY_MS,
 } = require('./qq-refresh-api');
 
 const PORT = process.env.PORT || 3000;
@@ -3156,18 +3155,16 @@ async function getQQLoginInfo(options) {
 }
 
 let qqCredentialRefreshPromise = null;
-let qqCredentialRefreshLastAttemptAt = 0;
+let qqCredentialRefreshBlockedCookie = '';
 async function ensureQQCredentialFresh(options) {
   options = options || {};
   if (!qqCookie) return false;
+  if (!options.force && qqCookie === qqCredentialRefreshBlockedCookie) return false;
   if (!options.force && !qqCredentialNeedsRefresh(qqCookie, Date.now())) return false;
   if (qqCredentialRefreshPromise) return qqCredentialRefreshPromise;
-  const now = Date.now();
-  if (!options.force && now - qqCredentialRefreshLastAttemptAt < QQ_REFRESH_RETRY_MS) return false;
   const attemptedCookie = qqCookie;
   const request = buildQQCredentialRefreshRequest(attemptedCookie);
   if (!request) return false;
-  qqCredentialRefreshLastAttemptAt = now;
   qqCredentialRefreshPromise = (async () => {
     try {
       let lastError = '';
@@ -3187,6 +3184,7 @@ async function ensureQQCredentialFresh(options) {
         const applied = applyQQCredentialRefreshResponse(attemptedCookie, body, Date.now());
         if (!applied.ok) {
           console.warn('[QQRefresh] rejected:', applied.error, applied.code ? 'code=' + applied.code : '');
+          qqCredentialRefreshBlockedCookie = attemptedCookie;
           return false;
         }
         // A manual login/logout may have replaced the credential while the
@@ -3195,13 +3193,16 @@ async function ensureQQCredentialFresh(options) {
         if (saveQQCookie(applied.cookie) !== true) {
           console.warn('[QQRefresh] refreshed credential could not be persisted');
         }
+        qqCredentialRefreshBlockedCookie = '';
         console.log('[QQRefresh] refreshed QQ Music playback ticket');
         return true;
       }
       console.warn('[QQRefresh] failed:', lastError || 'NO_ENDPOINT');
+      qqCredentialRefreshBlockedCookie = attemptedCookie;
       return false;
     } catch (error) {
       console.warn('[QQRefresh] failed:', error && error.message || error);
+      qqCredentialRefreshBlockedCookie = attemptedCookie;
       return false;
     } finally {
       qqCredentialRefreshPromise = null;

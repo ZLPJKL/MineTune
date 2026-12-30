@@ -16,7 +16,6 @@ const QQ_REFRESH_HEADERS = {
   Referer: 'https://y.qq.com/',
 };
 const QQ_REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
-const QQ_REFRESH_RETRY_MS = 15 * 60 * 1000;
 
 function cleanValue(value) {
   return String(value == null ? '' : value).replace(/\0/g, '').trim();
@@ -228,7 +227,6 @@ function applyQQCredentialRefreshResponse(cookieText, response, now) {
 
 module.exports = {
   QQ_REFRESH_AFTER_MS,
-  QQ_REFRESH_RETRY_MS,
   QQ_REFRESH_HEADERS,
   QQ_REFRESH_URLS,
   applyQQCredentialRefreshResponse,

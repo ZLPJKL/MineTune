@@ -186,7 +186,6 @@ test('server refresh is single-flight and never overwrites a newer manual login'
   let context;
   context = vm.createContext({
     qqCookie: state.cookie,
-    QQ_REFRESH_RETRY_MS: 15 * 60 * 1000,
     qqCredentialNeedsRefresh: refresh.qqCredentialNeedsRefresh,
     buildQQCredentialRefreshRequest: refresh.buildQQCredentialRefreshRequest,
     applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
@@ -223,7 +222,6 @@ test('server refresh is single-flight and never overwrites a newer manual login'
   let raceContext;
   raceContext = vm.createContext({
     qqCookie: raceState.cookie,
-    QQ_REFRESH_RETRY_MS: 15 * 60 * 1000,
     qqCredentialNeedsRefresh: refresh.qqCredentialNeedsRefresh,
     buildQQCredentialRefreshRequest: refresh.buildQQCredentialRefreshRequest,
     applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
@@ -247,6 +245,47 @@ test('server refresh is single-flight and never overwrites a newer manual login'
   assert.equal(await pendingRefresh, false);
   assert.equal(raceState.saved, '', 'an in-flight refresh must not overwrite a newer manual login');
   assert.match(raceContext.qqCookie, /MANUAL-NEW-KEY/);
+});
+
+test('server refresh stops after one failed attempt in the same session, then retries only for a changed credential', async () => {
+  const server = read('server.js');
+  const start = server.indexOf('let qqCredentialRefreshPromise = null;');
+  const end = server.indexOf('\nconst qqCredentialRefreshTimer', start);
+  const oldCookie = qqCookie(25, {
+    psrf_musickey_createtime: String(Math.floor(Date.now() / 1000) - 25 * 3600),
+  });
+  const state = { cookie: oldCookie, calls: 0, fail: true };
+  let context;
+  context = vm.createContext({
+    qqCookie: state.cookie,
+    qqCredentialNeedsRefresh: refresh.qqCredentialNeedsRefresh,
+    buildQQCredentialRefreshRequest: refresh.buildQQCredentialRefreshRequest,
+    applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
+    parseJSONText: JSON.parse,
+    console: { warn() {}, log() {} },
+    requestText: async () => {
+      state.calls += 1;
+      if (state.fail) return JSON.stringify({ code: 1000, request: { code: 1000 } });
+      return JSON.stringify(refreshResponse('12345678', { musickeyCreateTime: Math.floor(Date.now() / 1000) }));
+    },
+    saveQQCookie: (cookie) => {
+      state.saved = cookie;
+      context.qqCookie = cookie;
+      return true;
+    },
+  });
+  vm.runInContext(server.slice(start, end) + '\nthis.ensureQQCredentialFresh = ensureQQCredentialFresh;', context);
+  assert.equal(await context.ensureQQCredentialFresh(), false);
+  assert.equal(state.calls, 1);
+  assert.equal(await context.ensureQQCredentialFresh(), false);
+  assert.equal(state.calls, 1, 'a rejected credential must not be retried during the same run');
+  assert.equal(state.saved, undefined);
+
+  context.qqCookie = oldCookie + '; extra=manual-change';
+  state.fail = false;
+  assert.equal(await context.ensureQQCredentialFresh(), true);
+  assert.equal(state.calls, 2, 'a changed credential gets one fresh attempt');
+  assert.match(state.saved, /qm_keyst=NEW-MUSIC-KEY/);
 });
 
 test('QQ badge distinguishes a missing playback authorization from membership sync', () => {
