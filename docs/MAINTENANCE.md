@@ -44,8 +44,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.4.5**（Tag `v1.4.5`，基于上游 Mineradio 2.2.0 源码）
-- v1.4.5 Release 资产：`MineTune-1.4.5-Setup.exe`、`MineTune-1.4.5-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.4.6**（Tag `v1.4.6`，基于上游 Mineradio 2.2.0 源码）
+- v1.4.6 Release 资产：`MineTune-1.4.6-Setup.exe`、`MineTune-1.4.6-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -74,6 +74,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **背景媒体统一以 id 存 IndexedDB**：图片和视频上传成功后把 Blob 写入 `minetune-custom-background-v1`，自动存档只写 `{type,id,name,mime,size}`，不写 data URL；IDB 写入失败时标记为 `runtimeOnly` 并明确提示，本次运行可继续显示，但自动存档仍保留上一次可持久背景引用（没有旧引用时才丢弃临时媒体），重启后回退到旧背景。旧存档中的 base64 图片/视频会在启动后迁移到 IndexedDB，然后强制保存一次只含引用的存档；应用背景时要等待 IDB 取回 Blob。启动迁移完成后会清理未引用且不在上传保护中的 Blob，被取消的上传/迁移会删除自己刚写入的 Blob。图片读取失败会提示、冷却重试，自动重试最多 3 次；重置视觉或应用预设会取消尚在进行的背景上传。不要恢复“直接保存 base64 背景”的路径。
 - **登录与主窗口的顶层导航有守卫**：主窗口、网易云、QQ（含预热窗口）和酷狗登录窗口都同时拦截 `will-navigate` 与 `will-redirect` 的顶层跳转。酷狗登录窗口只允许 HTTPS 的酷狗域名及其官方 QQ/微信登录链路；弹窗在可信域名时回到当前登录窗口，其他 HTTPS 链接交给系统浏览器，禁止加载未校验页面。修改登录窗口时不要退回只处理 `window.open`。
 - **酷狗登录与凭据**：酷狗使用独立 `persist:minetune-kugou-login` 官方网页登录窗口，读取 `.kugou-cookie` 并交给 `kugou-api.js`；`openKugouMusicLoginWindow` / `clearKugouMusicLoginSession` 的 IPC 与 preload 名称必须保持一致。`/api/kugou/*` 包括搜索、推荐 FM、播放地址、歌词、登录状态/保存/退出、歌单、喜欢、加歌；`tests/kugou-login-bridge.test.js`、`tests/kugou-api-resilience.test.js`、`tests/kugou-vip-hardening.test.js` 保护这一链路。汽水登录代码和二维码资源已删除，不要恢复。
+- **QQ 播放票据自动续期**：QQ 音乐 `qm_keyst` / `qqmusic_key` 只有约 3 天有效期。`qq-refresh-api.js` 用保存的 `psrf_qqrefresh_token` / `wxrefresh_token` 调用 `music.login.LoginServer/Login`（`loginMode=2`）换新票据；服务端在票据满 24 小时后、状态查询和播放取 URL 前串行续期，后台每 30 分钟检查一次。续期响应必须校验 QQ 号与当前账号一致后才写回加密 Cookie；失败或并发期间用户已重新登录时保留现有凭据，不得用未校验的响应覆盖。
 - **不可解密的旧凭据先留底，密钥损坏后自愈**：读取 `.cookie`、`.qq-cookie`、`.kugou-cookie` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。若 `secret.key` 存在但无法解析或 DPAPI 解不开，先尝试 `loadBackupKeys()` 中可用的历史密钥并重新包装为当前 key，找不到任何可用备份时才把旧密钥保留为 `secret.key.unreadable-<时间>.enc` 并原子生成新的 DPAPI 包装密钥；读取旧凭据时会尝试历史密钥备份，能用旧密钥解开的立即用当前密钥重新加密。当前密钥可读时不要轮换，也不要删除旧密钥或旧凭据备份。汽水旧凭据会在升级启动时由 `removeQishuiUserDataFiles` / `cleanupRemovedQishuiData` 删除。
 - **启动模块包缓存与指针/货架优化**：打包态 `/js/minetune-index-bundle.js` 缓存源码与 ETag，源码运行按文件大小/mtime 签名失效。指针 UI 命中优先使用 `event.target.closest()`，只有合成坐标才调用 `elementFromPoint` 并做 80ms 缓存；关闭的面板不读取 `getBoundingClientRect()`，底部控制条矩形缓存 50ms；货架卡片的屏幕拾取复用向量/排序缓冲。货架 hover cue 只由主循环推进，idle guide 只读取当前值；没有 idle 背景且没有货架 cue 时停止 idle guide 的 rAF 轮询，由主循环负责唤醒。
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。

@@ -310,12 +310,17 @@ function providerVipBadge(provider, status, idAttr, includeNormal) {
   status = status || platformStatus(provider) || {};
   if (!status.loggedIn) return '';
   var pendingSync = providerMembershipNeedsSync(provider, status);
+  var authNeedsLogin = provider === 'qq'
+    && typeof qqLoginNeedsAuthorizationRefresh === 'function'
+    && qqLoginNeedsAuthorizationRefresh(status);
   var level = providerVipLevel(provider, status);
   if (level === 'none' && !includeNormal && !pendingSync) return '';
   var id = idAttr ? ' id="' + idAttr + '"' : '';
   var badgeLevel = pendingSync ? 'pending' : (level === 'none' ? 'normal' : level);
   var cls = 'top-account-vip ' + escHtml(provider || 'netease') + ' ' + badgeLevel;
-  var label = pendingSync ? '待同步' : (level === 'svip' ? 'SVIP' : (level === 'vip' ? 'VIP' : '普通'));
+  var label = authNeedsLogin
+    ? '需重登'
+    : (pendingSync ? '待同步' : (level === 'svip' ? 'SVIP' : (level === 'vip' ? 'VIP' : '普通')));
   return '<span' + id + ' class="' + cls + '">' + label + '</span>';
 }
 function providerAccountIdentity(provider, status) {

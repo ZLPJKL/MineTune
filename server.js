@@ -96,6 +96,12 @@ const { readSecretFile, writeSecretFile } = require('./security/secret-store');
 const { safeFetch, validateOutboundUrl } = require('./security/network-guard');
 const { createConcurrencyLimiter } = require('./security/request-limiter');
 const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge');
+const {
+  applyQQCredentialRefreshResponse,
+  buildQQCredentialRefreshRequest,
+  qqCredentialNeedsRefresh,
+  QQ_REFRESH_RETRY_MS,
+} = require('./qq-refresh-api');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
@@ -3107,6 +3113,7 @@ async function getQQLoginInfo(options) {
   // write failed; status/VIP refreshes must not overwrite it with an older
   // file and make a still-usable one-session login look logged out.
   if (options.forceCookie && !qqCookie) refreshQQConfiguredCookieStore(true);
+  await ensureQQCredentialFresh();
   const cookieObj = qqCookieObject();
   const uin = qqCookieUin(cookieObj);
   const musicKey = qqCookieMusicKey(cookieObj);
@@ -3147,6 +3154,67 @@ async function getQQLoginInfo(options) {
     return mergeQQVipStatus({ ...fallback, profileUnavailable: true }, vipProbe, vipProbe && vipProbe.vipSource);
   }
 }
+
+let qqCredentialRefreshPromise = null;
+let qqCredentialRefreshLastAttemptAt = 0;
+async function ensureQQCredentialFresh(options) {
+  options = options || {};
+  if (!qqCookie) return false;
+  if (!options.force && !qqCredentialNeedsRefresh(qqCookie, Date.now())) return false;
+  if (qqCredentialRefreshPromise) return qqCredentialRefreshPromise;
+  const now = Date.now();
+  if (!options.force && now - qqCredentialRefreshLastAttemptAt < QQ_REFRESH_RETRY_MS) return false;
+  const attemptedCookie = qqCookie;
+  const request = buildQQCredentialRefreshRequest(attemptedCookie);
+  if (!request) return false;
+  qqCredentialRefreshLastAttemptAt = now;
+  qqCredentialRefreshPromise = (async () => {
+    try {
+      let lastError = '';
+      for (const endpoint of request.urls) {
+        let body;
+        try {
+          const text = await requestText(endpoint, {
+            method: 'POST',
+            headers: request.headers,
+            timeoutMs: 7000,
+          }, request.body);
+          body = parseJSONText(text);
+        } catch (error) {
+          lastError = String(error && error.message || error || '');
+          continue;
+        }
+        const applied = applyQQCredentialRefreshResponse(attemptedCookie, body, Date.now());
+        if (!applied.ok) {
+          console.warn('[QQRefresh] rejected:', applied.error, applied.code ? 'code=' + applied.code : '');
+          return false;
+        }
+        // A manual login/logout may have replaced the credential while the
+        // refresh request was in flight; never overwrite a newer session.
+        if (qqCookie !== attemptedCookie) return false;
+        if (saveQQCookie(applied.cookie) !== true) {
+          console.warn('[QQRefresh] refreshed credential could not be persisted');
+        }
+        console.log('[QQRefresh] refreshed QQ Music playback ticket');
+        return true;
+      }
+      console.warn('[QQRefresh] failed:', lastError || 'NO_ENDPOINT');
+      return false;
+    } catch (error) {
+      console.warn('[QQRefresh] failed:', error && error.message || error);
+      return false;
+    } finally {
+      qqCredentialRefreshPromise = null;
+    }
+  })();
+  return qqCredentialRefreshPromise;
+}
+const qqCredentialRefreshTimer = setInterval(() => {
+  ensureQQCredentialFresh().catch(error => {
+    console.warn('[QQRefresh] periodic check failed:', error && error.message || error);
+  });
+}, 30 * 60 * 1000);
+if (typeof qqCredentialRefreshTimer.unref === 'function') qqCredentialRefreshTimer.unref();
 
 async function qqGetJSON(targetUrl, params, opts) {
   opts = opts || {};
@@ -3885,6 +3953,7 @@ async function probeQQAudioUrl(audioUrl, timeoutMs) {
 async function handleQQSongUrl(mid, mediaMid, qualityPreference, playbackHints) {
   const songmid = String(mid || '').trim();
   if (!songmid) return { provider: 'qq', url: '', error: 'MISSING_MID', message: 'Missing QQ song mid' };
+  await ensureQQCredentialFresh();
   const guid = String(10000000 + Math.floor(Math.random() * 90000000));
   const cookieObj = qqCookieObject();
   const uin = qqCookieUin(cookieObj) || '0';
