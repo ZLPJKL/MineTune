@@ -984,11 +984,21 @@ function classifyUpdateError(err) {
   }
   return { code: code || 'UPDATE_FAILED', reason: '更新失败：' + detail, detail };
 }
-async function fetchWithTimeout(url, opts, timeoutMs) {
+async function fetchTextWithTimeout(url, opts, timeoutMs) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs || 12000);
+  const timer = setTimeout(() => controller.abort(), Math.max(1, Number(timeoutMs) || 12000));
   try {
-    return await fetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    const resp = await fetch(url, Object.assign({}, opts || {}, { signal: controller.signal }));
+    if (!resp.ok) {
+      try {
+        if (resp.body && typeof resp.body.cancel === 'function') await resp.body.cancel();
+      } catch (_) { }
+      throw updateError('HTTP_' + resp.status, 'HTTP ' + resp.status);
+    }
+    // Keep the deadline alive while the body is read. A response can arrive
+    // with headers and then stall, which used to leave update checks pending
+    // indefinitely because the timer was cleared as soon as fetch() resolved.
+    return await resp.text();
   } finally {
     clearTimeout(timer);
   }
@@ -1101,11 +1111,10 @@ async function fetchTextFromCandidates(candidates, timeoutMs) {
   for (let i = 0; i < list.length; i++) {
     const candidate = list[i];
     try {
-      const resp = await fetchWithTimeout(candidate.url, {
+      const text = await fetchTextWithTimeout(candidate.url, {
         headers: { 'User-Agent': `MineTune/${APP_VERSION}` },
       }, timeoutMs || 6500);
-      if (!resp.ok) throw updateError('HTTP_' + resp.status, 'HTTP ' + resp.status);
-      return { text: await resp.text(), candidate };
+      return { text, candidate };
     } catch (err) {
       const info = classifyUpdateError(err);
       failures.push(candidate.label + ': ' + info.reason);
@@ -2062,26 +2071,52 @@ function requestText(targetUrl, opts, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(targetUrl);
     const lib = u.protocol === 'https:' ? https : http;
-    const req = lib.request(u, {
+    let settled = false;
+    let deadline;
+    let req;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      if (error) reject(error);
+      else resolve(value);
+    };
+    const failRequest = (error) => {
+      finish(error);
+      if (req) {
+        try { req.destroy(error); } catch (_) { }
+      }
+    };
+    req = lib.request(u, {
       method: opts.method || 'GET',
       headers: opts.headers || {},
     }, response => {
       const chunks = [];
+      let responseEnded = false;
       response.on('data', chunk => chunks.push(chunk));
       response.on('end', () => {
+        responseEnded = true;
         const text = Buffer.concat(chunks).toString('utf8');
         if (response.statusCode >= 400) {
           const err = new Error('HTTP ' + response.statusCode);
           err.statusCode = response.statusCode;
           err.body = text;
-          reject(err);
+          finish(err);
           return;
         }
-        resolve(text);
+        finish(null, text);
+      });
+      response.on('error', error => finish(error));
+      response.on('aborted', () => finish(new Error('Response aborted')));
+      response.on('close', () => {
+        if (!responseEnded) finish(new Error('Response closed before complete'));
       });
     });
-    req.setTimeout(opts.timeoutMs || 10000, () => req.destroy(new Error('Request timeout')));
-    req.on('error', reject);
+    const timeoutMs = Math.max(1, Number(opts.timeoutMs) || 10000);
+    deadline = setTimeout(() => failRequest(new Error('Request timeout')), timeoutMs);
+    if (typeof deadline.unref === 'function') deadline.unref();
+    req.setTimeout(timeoutMs, () => failRequest(new Error('Request timeout')));
+    req.on('error', error => finish(error));
     if (body) req.write(body);
     req.end();
   });

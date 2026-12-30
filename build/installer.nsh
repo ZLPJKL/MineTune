@@ -1007,7 +1007,7 @@ Function MineTuneWelcomeShow
   SendMessage $0 ${WM_SETFONT} $MineTuneHeroFont 1
   SetCtlColors $0 "111217" "FFFFFF"
 
-  ${NSD_CreateLabel} 24u 23u 254u 6u "沉浸式桌面音乐播放器 · 网易云 / QQ / 汽水"
+  ${NSD_CreateLabel} 24u 23u 254u 6u "沉浸式桌面音乐播放器 · 网易云 / QQ / 酷狗"
   Pop $0
   SendMessage $0 ${WM_SETFONT} $MineTuneTitleFont 1
   SetCtlColors $0 "4B5263" "FFFFFF"
