@@ -3220,7 +3220,6 @@ function waitForQQCredentialRefresh(promise, waitMs) {
     promise,
     new Promise((resolve) => {
       timer = setTimeout(() => resolve(false), timeoutMs);
-      if (timer && typeof timer.unref === 'function') timer.unref();
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);
