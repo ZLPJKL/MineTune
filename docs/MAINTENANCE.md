@@ -45,8 +45,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.4.9**（Tag `v1.4.9`，基于上游 Mineradio 2.2.0 源码）
-- v1.4.9 Release 资产：`MineTune-1.4.9-Setup.exe`、`MineTune-1.4.9-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.4.10**（Tag `v1.4.10`，基于上游 Mineradio 2.2.0 源码）
+- v1.4.10 Release 资产：`MineTune-1.4.10-Setup.exe`、`MineTune-1.4.10-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -70,6 +70,7 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **Chromium sessionData 必须固定在稳定用户目录**：1.4.1 起 `chromiumSessionDataPath()` 固定返回 `%APPDATA%\MineTune\chromium-profile`，不随可配置缓存根目录移动。历史版本曾把 sessionData 放在 `D:\MineTuneCache\chromium\MineTune`，而安装器每次覆盖升级都会删该缓存目录，导致 `safeStorage` 的 oscrypt 钥匙丢失、`secret.key` 被误判为损坏并轮换（所有 `.cookie` 解不开），也清掉了免责声明 localStorage。启动时 `migrateLegacyChromiumSessionData()` 会把旧缓存目录中的 profile 移/复制到稳定目录；安装器 `customCheckAppRunning` 必须在关闭旧实例后、旧卸载器清理缓存前调用 `MineTunePreserveLegacyChromiumProfile` 先复制旧 profile（`customInit` 太早，旧 app 仍可能锁住文件）。
 - **CSP 必须保留 `worker-src 'self' blob:` 并维持默认自限**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。CSP 现在是 `default-src 'self'`、`connect-src 'self'`、`media-src 'self' blob: data: minetune-local:`、`img-src` 仅放行本地协议/内置资源和各音乐平台封面 CDN；新增第三方接口或 CDN 时必须同步维护白名单，不要用 `*` 或去掉 `default-src`。可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）运行文件固定版本放在 `public/vendor/mediapipe/` 与 `public/vendor/transformers/`，由同源静态资源提供；`script-src` 只需 `'self'`、`'unsafe-inline'` 与 `'wasm-unsafe-eval'`，不要再向第三方 CDN 放开脚本来源或加入 `'unsafe-eval'`。
 - **主窗口启用 sandbox，HTML 输出统一转义**：主窗口 preload 只通过受信任 IPC 使用剪贴板（`minetune-clipboard-read-text` / `minetune-clipboard-write-text`），不要在 preload 里直接 `require('electron').clipboard`。`escHtml` 必须转义 `& < > " '`，封面/头像等 URL 进入 `innerHTML` 前必须调用 `escHtml`；不要在模板字符串里直接拼 URL、昵称或外部平台返回的字段。
+- **高刷新率下 Chromium 150+ 关闭 SVG 玻璃折射滤镜**：Chromium 150 起，给大量控件使用 `backdrop-filter: url(#…)` 会把 Windows 240Hz 屏幕上的主帧率从 240fps 拖到约 50–60fps，表现为 DIY 控制台/歌单面板点击发粘、面板开关和 3D 歌单详情关闭动画发慢。`supportsControlGlassSvgFilter()` 在 `Chrome/150+` 返回 false，回退到普通 `blur()` 玻璃；不要在性能回归修复前恢复这一路径。若未来 Chromium 修复，应先在 240Hz 真机上对比基线帧率再调整版本阈值。
 - **登录 Cookie 导出与网络定位**：`minetune-export-login-cookie` 会先在主进程弹出不可被页面脚本绕过的明文风险确认；不要删除该系统确认，也不要把 Cookie 明文写入日志。使用明文 HTTP 的 IP 定位接口已移除，具体天气功能继续使用 HTTPS 的 Open-Meteo 或用户提供的坐标。
 - **出站抓取在校验后锁定 IP**：`security/network-guard.js` 先校验协议、重定向、端口和所有 DNS 解析地址，再把已校验地址交给 `undici.Agent` 的 `connect.lookup`，后续 TCP 连接不会重新解析域名，避免 DNS 重绑定 TOCTOU。`undici` 是运行时依赖，缺失时外发请求会直接失败（`OUTBOUND_DNS_PINNING_UNAVAILABLE`），不会退回裸 `fetch`；测试只能通过 `testFetchImpl` + `allowUnpinnedFetch` 显式绕过。`/api/cover`、`/api/audio`、DJ 分析和播放 URL 探针都必须走这层校验；打包时不要移除 `undici`。**代理 fake-IP 兼容**：TUN 代理会把公共域名解析到 `198.18.0.0/15`；只有 `isProviderMediaCdnHostname()` 列出的官方音乐媒体 CDN 后缀（网易云 `music.126.net`；QQ `qqmusic.qq.com` / `aqqmusic.tc.qq.com` / `y.qq.com` / `y.gtimg.cn` / 头像 `qlogo.cn`；酷狗 `kugou.com`）在这个网段内可以连接；其他主机、回环、内网地址和任意 IP 字面量仍必须拒绝。不要加入没有实际音频/封面/头像用途的网页资源、登录脚本或已移除平台的域名（汽水的 `qishui.com` / `douyinvod.com` / `douyinpic.com` / `byteimg.com` 已移除）；不要把判断放宽成任意域名。
 - **写接口使用 POST 与来源校验**：`/api/logout`、`/api/qq/logout`、`/api/kugou/logout`、`/api/login/cookie`、`/api/qq/login/cookie`、`/api/kugou/login/cookie`、`/api/kugou/song/like`、`/api/kugou/playlist/add-song`、收藏/喜欢、创建歌单、加歌、评论点赞等写接口只接受 POST（其他方法返回 405）。所有非 GET/HEAD/OPTIONS 的 `/api` 请求，如果没有 `X-MineTune-Token`/Bearer 令牌，就必须携带应用自己的 `Origin`；带 Cookie 但无 Origin 的写请求返回 403 `WRITE_ORIGIN_REQUIRED`。渲染层用同源 `fetch` 时会自动带 Origin，不要为了方便恢复 GET 写接口。

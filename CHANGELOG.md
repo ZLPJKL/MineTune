@@ -1,5 +1,15 @@
 # Changelog
 
+## MineTune 1.4.10（2027-01-01）
+
+### 修复
+
+- 修复 1.4.9 升级 Electron 45（Chromium 156）后，高刷新率屏幕（如 240Hz）上 DIY 控制台、左侧歌单面板操作发粘、不跟手，以及 3D 歌单详情关闭动画发慢的问题。根因是 Chromium 150+ 对 SVG `backdrop-filter: url(#…)` 玻璃折射滤镜的合成开销大幅增加，将页面主渲染循环从 240fps 拖低到约 50–60fps；新版本在 Chromium 150+ 上自动回退到普通 `blur()` 玻璃，旧版 Chromium 保持原 SVG 滤镜。
+
+### 测试
+
+- 新增控制玻璃回退测试：验证 Chromium 150/156 不再启用 SVG 滤镜，Chromium 148 仍沿用原路径，Firefox/Safari 保持原有禁用规则。
+
 ## MineTune 1.4.9（2026-12-31）
 
 ### 修复

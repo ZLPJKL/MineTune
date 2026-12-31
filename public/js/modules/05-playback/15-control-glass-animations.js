@@ -49,6 +49,14 @@ function supportsControlGlassSvgFilter() {
   try {
     var ua = navigator.userAgent || '';
     if ((/Safari/.test(ua) && !/Chrome/.test(ua)) || /Firefox/.test(ua)) return false;
+    // Chromium 150+ renders `backdrop-filter: url(#svg)` much more
+    // expensively on high-refresh Windows displays. With the SVG glass
+    // surfaces active, the whole main frame cadence collapses from the
+    // display rate (240Hz on the reported machine) to roughly 60Hz, making
+    // panel opens and 3D shelf closes feel laggy. Keep the standard blurred
+    // glass fallback on these Chromium versions instead.
+    var chrome = /Chrome\/(\d+)/.exec(ua);
+    if (chrome && Number(chrome[1]) >= 150) return false;
     var div = document.createElement('div');
     div.style.backdropFilter = 'url(#minetune-control-glass-filter)';
     return div.style.backdropFilter !== '';

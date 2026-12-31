@@ -4552,15 +4552,18 @@ app.whenReady().then(async () => {
         const box = document.getElementById('search-box');
         const map = document.getElementById('search-box-glass-map');
         if (!area || !box || !map || typeof setPeek !== 'function') return { ok: false, reason: 'missing search glass nodes' };
+        const svgGlassActive = typeof supportsControlGlassSvgFilter === 'function' && supportsControlGlassSvgFilter();
         document.documentElement.classList.remove('startup-fast-skip-preload');
         document.body.classList.remove('startup-fast-skip-revealing', 'splash-active', 'immersive-mode');
         area.classList.remove('peek');
         document.documentElement.classList.remove('search-glass-ready', 'search-glass-priming', 'search-glass-fallback');
-        map.removeAttribute('href');
-        try { map.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); } catch (e) {}
-        if (typeof updateSearchBoxGlassDisplacementMap === 'function') updateSearchBoxGlassDisplacementMap();
-        if (typeof updateSearchPillGlassDisplacementMap === 'function') updateSearchPillGlassDisplacementMap();
-        if (typeof applyControlGlassChromaticOffset === 'function') applyControlGlassChromaticOffset();
+        if (svgGlassActive) {
+          map.removeAttribute('href');
+          try { map.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); } catch (e) {}
+          if (typeof updateSearchBoxGlassDisplacementMap === 'function') updateSearchBoxGlassDisplacementMap();
+          if (typeof updateSearchPillGlassDisplacementMap === 'function') updateSearchPillGlassDisplacementMap();
+          if (typeof applyControlGlassChromaticOffset === 'function') applyControlGlassChromaticOffset();
+        }
         const readSearchBoxGlassStyle = () => {
           const areaStyle = getComputedStyle(area);
           const boxStyle = getComputedStyle(box);
@@ -4739,7 +4742,7 @@ app.whenReady().then(async () => {
           const probeStyle = readSearchBoxGlassStyle();
           if (
             area.classList.contains('peek') &&
-            document.documentElement.classList.contains('search-glass-ready') &&
+            (!svgGlassActive || document.documentElement.classList.contains('search-glass-ready')) &&
             Number(probeStyle.opacity) > 0.45
           ) break;
         }
@@ -4813,30 +4816,37 @@ app.whenReady().then(async () => {
             String(afterPaint.tabsBorderTopColor || '').includes('0, 0, 0, 0') &&
             String(afterPaint.tabsBoxShadow || '') === 'none'
         };
+        const fallbackChecks = {
+          svgGlassDisabled: !svgGlassActive && !document.documentElement.classList.contains('control-glass-svg-ok'),
+          closedHidden: checks.closedHidden,
+          closedFilterOk: checks.closedFilterOk,
+          closedBodyOk: String(closed.glassContent || '') === 'none' &&
+            String(closed.directFilter || '') === 'none' &&
+            String(closed.directBackgroundColor || '').includes('0, 0, 0, 0') &&
+            String(closed.directBoxShadow || '') === 'none',
+          afterPaintPeek: checks.afterPaintPeek,
+          afterPaintVisible: checks.afterPaintVisible,
+          afterPaintUsesFallbackBlur: String(afterPaint.directFilter || '').includes('blur(') &&
+            !String(afterPaint.directFilter || '').includes('url('),
+          afterPaintBodyOk: String(afterPaint.glassContent || '') === 'none' &&
+            String(afterPaint.directBackgroundColor || '').includes('0, 0, 0') &&
+            String(afterPaint.directBoxShadow || '').includes('inset'),
+          searchPillUsesNoSvg: !String(afterPaint.pillFilter || '').includes('url(')
+        };
+        const activeChecks = svgGlassActive ? checks : fallbackChecks;
+        const activeOk = Object.keys(activeChecks).every(function (key) { return !!activeChecks[key]; });
         setPeek(area, false, 'search');
         return {
-          ok: checks.closedHidden &&
-            checks.closedFilterOk &&
-            checks.closedBodyOk &&
-            checks.immediateHeldBackUntilSvgReady &&
-            checks.immediateFilterOk &&
-            checks.immediateBodyOk &&
-            checks.afterPaintPeek &&
-            checks.afterPaintReady &&
-            checks.afterPaintVisible &&
-            checks.afterPaintFilterOk &&
-            checks.afterPaintBodyOk &&
-            checks.searchPillFilterOk &&
-            checks.searchPillBodyOk &&
-            checks.searchTabsRailOk,
-          checks,
+          ok: activeOk,
+          mode: svgGlassActive ? 'svg' : 'blur-fallback',
+          checks: activeChecks,
           closed,
           immediate,
           afterPaint
         };
       }
       const searchGlassQa = await inspectSearchGlassEntrance();
-      if (!searchGlassQa.ok) failures.push('search glass panel lost the saved RGB SVG material during reveal: ' + JSON.stringify(searchGlassQa));
+      if (!searchGlassQa.ok) failures.push('search glass panel reveal failed: ' + JSON.stringify(searchGlassQa));
       persistentLyricQa = await inspectPersistentLyricContinuity();
       if (!persistentLyricQa.ok) failures.push('persistent multi-line lyric continuity failed: ' + JSON.stringify(persistentLyricQa));
       progressDragLyricQa = await inspectProgressDragLyricContinuity();
