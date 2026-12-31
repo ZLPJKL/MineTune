@@ -18,7 +18,8 @@
 ## 环境要求
 
 - Windows 10/11 x64
-- Node.js 22+（本机验证于 Node 24 / npm 11）
+- Node.js 22.12+（Electron 45 的安装要求；本机验证于 Node 24 / npm 12）
+- Electron 45.8.3
 - 首次拉取后执行 `npm install`
 
 ## 常用命令
@@ -44,8 +45,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 
 ## 品牌与身份
 
-- 当前版本：**1.4.7**（Tag `v1.4.7`，基于上游 Mineradio 2.2.0 源码）
-- v1.4.7 Release 资产：`MineTune-1.4.7-Setup.exe`、`MineTune-1.4.7-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
+- 当前版本：**1.4.8**（Tag `v1.4.8`，基于上游 Mineradio 2.2.0 源码）
+- v1.4.8 Release 资产：`MineTune-1.4.8-Setup.exe`、`MineTune-1.4.8-Portable.exe`（未签名）+ `SHA256SUMS.txt` + GitHub 自动生成的源码归档
 - 应用名 / 可执行文件 / 安装器 / 快捷方式：**MineTune**
 - 包名：`minetune`；Windows AppUserModelId：`com.minetune.desktop`
 - 用户数据目录：`%APPDATA%\MineTune`（与旧 Mineradio 独立，不会自动迁移旧设置）
@@ -67,14 +68,17 @@ $env:ELECTRON_RUN_AS_NODE = $null
 - **登录彩蛋门禁已删除**：不再有登录彩蛋解锁界面，也没有 `MINETUNE_LOGIN_EASTER_EGG_GATE_FILE` 环境变量；登录按钮直接打开登录面板，服务端登录路由不再返回 423。升级自旧版本时用户目录里的 `login-easter-egg.json` 可安全删除。
 - **首次启动免责声明**：`public/js/modules/10-shell/06-startup-disclaimer.js` 只弹一次，确认状态存于 localStorage `minetune-disclaimer-accepted-v1`；更新面板底部有"关于 MineTune · 免责声明"可再次打开。该 localStorage 与 `safeStorage` 加密钥匙（`Local State`）都在稳定 Chromium sessionData 内，不要放回会随升级清理的缓存目录。自检脚本的 preload 会预置该键，避免遮挡 QA。
 - **Chromium sessionData 必须固定在稳定用户目录**：1.4.1 起 `chromiumSessionDataPath()` 固定返回 `%APPDATA%\MineTune\chromium-profile`，不随可配置缓存根目录移动。历史版本曾把 sessionData 放在 `D:\MineTuneCache\chromium\MineTune`，而安装器每次覆盖升级都会删该缓存目录，导致 `safeStorage` 的 oscrypt 钥匙丢失、`secret.key` 被误判为损坏并轮换（所有 `.cookie` 解不开），也清掉了免责声明 localStorage。启动时 `migrateLegacyChromiumSessionData()` 会把旧缓存目录中的 profile 移/复制到稳定目录；安装器 `customCheckAppRunning` 必须在关闭旧实例后、旧卸载器清理缓存前调用 `MineTunePreserveLegacyChromiumProfile` 先复制旧 profile（`customInit` 太早，旧 app 仍可能锁住文件）。
-- **CSP 必须保留 `worker-src 'self' blob:`**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）运行文件固定版本放在 `public/vendor/mediapipe/` 与 `public/vendor/transformers/`，由同源静态资源提供；`script-src` 只需 `'self'`、`'unsafe-inline'` 与 `'wasm-unsafe-eval'`，不要再向第三方 CDN 放开脚本来源或加入 `'unsafe-eval'`。
+- **CSP 必须保留 `worker-src 'self' blob:` 并维持默认自限**：节拍分析把 MusicTempo 跑在由 Blob URL 创建的 worker 里，缺了 `blob:` 时 worker 能建但立刻报错，异常被吞掉后全站只剩频带启发式（表现为"鼓点/运镜没以前准"）。`npm run test:e2e` 里有真实 worker 往返断言守着这条。CSP 现在是 `default-src 'self'`、`connect-src 'self'`、`media-src 'self' blob: data: minetune-local:`、`img-src` 仅放行本地协议/内置资源和各音乐平台封面 CDN；新增第三方接口或 CDN 时必须同步维护白名单，不要用 `*` 或去掉 `default-src`。可选的手势（MediaPipe）与 AI 深度（@xenova/transformers）运行文件固定版本放在 `public/vendor/mediapipe/` 与 `public/vendor/transformers/`，由同源静态资源提供；`script-src` 只需 `'self'`、`'unsafe-inline'` 与 `'wasm-unsafe-eval'`，不要再向第三方 CDN 放开脚本来源或加入 `'unsafe-eval'`。
+- **主窗口启用 sandbox，HTML 输出统一转义**：主窗口 preload 只通过受信任 IPC 使用剪贴板（`minetune-clipboard-read-text` / `minetune-clipboard-write-text`），不要在 preload 里直接 `require('electron').clipboard`。`escHtml` 必须转义 `& < > " '`，封面/头像等 URL 进入 `innerHTML` 前必须调用 `escHtml`；不要在模板字符串里直接拼 URL、昵称或外部平台返回的字段。
+- **登录 Cookie 导出与网络定位**：`minetune-export-login-cookie` 会先在主进程弹出不可被页面脚本绕过的明文风险确认；不要删除该系统确认，也不要把 Cookie 明文写入日志。使用明文 HTTP 的 IP 定位接口已移除，具体天气功能继续使用 HTTPS 的 Open-Meteo 或用户提供的坐标。
 - **出站抓取在校验后锁定 IP**：`security/network-guard.js` 先校验协议、重定向、端口和所有 DNS 解析地址，再把已校验地址交给 `undici.Agent` 的 `connect.lookup`，后续 TCP 连接不会重新解析域名，避免 DNS 重绑定 TOCTOU。`undici` 是运行时依赖，缺失时外发请求会直接失败（`OUTBOUND_DNS_PINNING_UNAVAILABLE`），不会退回裸 `fetch`；测试只能通过 `testFetchImpl` + `allowUnpinnedFetch` 显式绕过。`/api/cover`、`/api/audio`、DJ 分析和播放 URL 探针都必须走这层校验；打包时不要移除 `undici`。**代理 fake-IP 兼容**：TUN 代理会把公共域名解析到 `198.18.0.0/15`；只有 `isProviderMediaCdnHostname()` 列出的官方音乐媒体 CDN 后缀（网易云 `music.126.net`；QQ `qqmusic.qq.com` / `aqqmusic.tc.qq.com` / `y.qq.com` / `y.gtimg.cn` / 头像 `qlogo.cn`；酷狗 `kugou.com`）在这个网段内可以连接；其他主机、回环、内网地址和任意 IP 字面量仍必须拒绝。不要加入没有实际音频/封面/头像用途的网页资源、登录脚本或已移除平台的域名（汽水的 `qishui.com` / `douyinvod.com` / `douyinpic.com` / `byteimg.com` 已移除）；不要把判断放宽成任意域名。
 - **写接口使用 POST 与来源校验**：`/api/logout`、`/api/qq/logout`、`/api/kugou/logout`、`/api/login/cookie`、`/api/qq/login/cookie`、`/api/kugou/login/cookie`、`/api/kugou/song/like`、`/api/kugou/playlist/add-song`、收藏/喜欢、创建歌单、加歌、评论点赞等写接口只接受 POST（其他方法返回 405）。所有非 GET/HEAD/OPTIONS 的 `/api` 请求，如果没有 `X-MineTune-Token`/Bearer 令牌，就必须携带应用自己的 `Origin`；带 Cookie 但无 Origin 的写请求返回 403 `WRITE_ORIGIN_REQUIRED`。渲染层用同源 `fetch` 时会自动带 Origin，不要为了方便恢复 GET 写接口。
 - **请求与重媒体代理有硬上限**：请求体上限 8 MiB（413）；`/api/cover` 与 `/api/audio` 共享 4 个并发槽并允许排队 64 个，`/api/podcast/dj-beatmap` 并发 1、排队 4，超限返回 429 与 `Retry-After`；`/api/audio` 整条代理上限 1 GiB / 2 小时。等待中的客户端断开必须释放队列项；不要把限流放到鉴权之前。
 - **背景媒体统一以 id 存 IndexedDB**：图片和视频上传成功后把 Blob 写入 `minetune-custom-background-v1`，自动存档只写 `{type,id,name,mime,size}`，不写 data URL；IDB 写入失败时标记为 `runtimeOnly` 并明确提示，本次运行可继续显示，但自动存档仍保留上一次可持久背景引用（没有旧引用时才丢弃临时媒体），重启后回退到旧背景。旧存档中的 base64 图片/视频会在启动后迁移到 IndexedDB，然后强制保存一次只含引用的存档；应用背景时要等待 IDB 取回 Blob。启动迁移完成后会清理未引用且不在上传保护中的 Blob，被取消的上传/迁移会删除自己刚写入的 Blob。图片读取失败会提示、冷却重试，自动重试最多 3 次；重置视觉或应用预设会取消尚在进行的背景上传。不要恢复“直接保存 base64 背景”的路径。
 - **登录与主窗口的顶层导航有守卫**：主窗口、网易云、QQ（含预热窗口）和酷狗登录窗口都同时拦截 `will-navigate` 与 `will-redirect` 的顶层跳转。酷狗登录窗口只允许 HTTPS 的酷狗域名及其官方 QQ/微信登录链路；弹窗在可信域名时回到当前登录窗口，其他 HTTPS 链接交给系统浏览器，禁止加载未校验页面。修改登录窗口时不要退回只处理 `window.open`。
 - **酷狗登录与凭据**：酷狗使用独立 `persist:minetune-kugou-login` 官方网页登录窗口，读取 `.kugou-cookie` 并交给 `kugou-api.js`；`openKugouMusicLoginWindow` / `clearKugouMusicLoginSession` 的 IPC 与 preload 名称必须保持一致。`/api/kugou/*` 包括搜索、推荐 FM、播放地址、歌词、登录状态/保存/退出、歌单、喜欢、加歌；`tests/kugou-login-bridge.test.js`、`tests/kugou-api-resilience.test.js`、`tests/kugou-vip-hardening.test.js` 保护这一链路。汽水登录代码和二维码资源已删除，不要恢复。
-- **QQ 播放票据自动续期**：QQ 音乐 `qm_keyst` / `qqmusic_key` 只有约 3 天有效期。`qq-refresh-api.js` 用保存的 `psrf_qqrefresh_token` / `wxrefresh_token` 调用 `music.login.LoginServer/Login`（`loginMode=2`）换新票据；服务端在票据满 24 小时后、状态查询和播放取 URL 前串行续期，后台每 30 分钟检查一次。续期响应必须校验 QQ 号与当前账号一致后才写回加密 Cookie；失败或并发期间用户已重新登录时保留现有凭据，不得用未校验的响应覆盖。同一份凭据在本次运行中只要续期失败一次，就停止自动重试，直到重启应用、重新登录或凭据发生变化。
+- **QQ 播放票据自动续期**：QQ 音乐 `qm_keyst` / `qqmusic_key` 只有约 3 天有效期。`qq-refresh-api.js` 用保存的 `psrf_qqrefresh_token` / `wxrefresh_token` 调用 `music.login.LoginServer/Login`（`loginMode=2`）换新票据，**只允许请求单一固定端点 `u.y.qq.com`**，失败后不得换主机重放同一凭证。只有票据带有有效的 `psrf_musickey_createtime` 且满 24 小时才触发；失败（包括落盘失败）后本次运行不再尝试，并在稳定用户目录写入 `.qq-refresh-state.json`（仅 Cookie 哈希与 24 小时冷却截止时间，不含 Cookie），重启后冷却未过期也不尝试；成功或用户改用新凭据后解除。状态查询最多等 1.2 秒、播放取 URL 最多等 8 秒（单请求超时 7 秒），QQ 取地址请求前端超时为 22 秒；必须保证“续期等待 + vkey + 探测”仍小于前端超时。续期响应校验同账号后必须**先落盘再替换内存凭据**；旧登录分区或旧登录窗口快照不得覆盖同账号更新的票据（`existingQQCredentialIsNewer`）。
+- **自定义歌词字体存 IndexedDB**：字体二进制以 data URL 存在 `minetune-lyric-fonts` 的 `fonts` object store，localStorage 的 `minetune-custom-lyric-fonts-index-v1` 只保存 id/name/family/size/savedAt 小索引；旧的 `minetune-custom-lyric-fonts-v1` 全量键会在启动 hydration 时迁移并删除。不要把 data URL 重新塞回 localStorage，否则大字体容易超过配额并在重启后丢失。
 - **不可解密的旧凭据先留底，密钥损坏后自愈**：读取 `.cookie`、`.qq-cookie`、`.kugou-cookie` 的密文失败时，先保留一个 `.unreadable-<时间>.enc` 副本，再按未登录处理；内容相同的重复读取不堆积副本，凭据被替换成另一段不可解密密文时会再留一份。若 `secret.key` 存在但无法解析或 DPAPI 解不开，先尝试 `loadBackupKeys()` 中可用的历史密钥并重新包装为当前 key，找不到任何可用备份时才把旧密钥保留为 `secret.key.unreadable-<时间>.enc` 并原子生成新的 DPAPI 包装密钥；读取旧凭据时会尝试历史密钥备份，能用旧密钥解开的立即用当前密钥重新加密。当前密钥可读时不要轮换，也不要删除旧密钥或旧凭据备份。汽水旧凭据会在升级启动时由 `removeQishuiUserDataFiles` / `cleanupRemovedQishuiData` 删除。
 - **启动模块包缓存与指针/货架优化**：打包态 `/js/minetune-index-bundle.js` 缓存源码与 ETag，源码运行按文件大小/mtime 签名失效。指针 UI 命中优先使用 `event.target.closest()`，只有合成坐标才调用 `elementFromPoint` 并做 80ms 缓存；关闭的面板不读取 `getBoundingClientRect()`，底部控制条矩形缓存 50ms；货架卡片的屏幕拾取复用向量/排序缓冲。货架 hover cue 只由主循环推进，idle guide 只读取当前值；没有 idle 背景且没有货架 cue 时停止 idle guide 的 rAF 轮询，由主循环负责唤醒。
 - **桌面歌词锁定态不下发 shape**：Electron 的 `setShape()` 同时裁剪绘制，锁定态本来就完全鼠标穿透，再设形状只会把提示药丸和鼓点两端切掉。形状只在解锁态生效，范围是歌词文字加提示条周围的一圈加宽区域（横向约 30px、纵向约 24px；既能容易抓住拖动，又不会像整块舞台那样挡住一大片桌面）；关闭按钮的命中区只在提示可见时加入，否则会留下一个看不见却吞点击的洞。

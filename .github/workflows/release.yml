@@ -64,7 +64,7 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-        run: npm run build:win -- --publish never
+        run: npm run build:win
 
       - name: Build portable executable
         if: startsWith(github.ref, 'refs/tags/')

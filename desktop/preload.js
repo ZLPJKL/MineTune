@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, clipboard, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktopWindow', {
   isDesktop: true,
@@ -89,11 +89,8 @@ contextBridge.exposeInMainWorld('desktopWindow', {
   openUpdatePage: (url) => ipcRenderer.invoke('minetune-open-update-page', String(url || '')),
   restartApp: () => ipcRenderer.invoke('minetune-restart-app'),
   configureGlobalHotkeys: (bindings) => ipcRenderer.invoke('minetune-hotkeys-configure-global', bindings || []),
-  copyText: (text) => {
-    clipboard.writeText(String(text || ''));
-    return { ok: true };
-  },
-  readText: () => ({ ok: true, text: clipboard.readText() || '' }),
+  copyText: (text) => ipcRenderer.invoke('minetune-clipboard-write-text', String(text || '')),
+  readText: () => ipcRenderer.invoke('minetune-clipboard-read-text'),
   exportJsonFile: (payload) => ipcRenderer.invoke('minetune-export-json-file', payload || {}),
   exportLoginCookie: (provider) => ipcRenderer.invoke('minetune-export-login-cookie', provider || ''),
   importJsonFile: () => ipcRenderer.invoke('minetune-import-json-file'),

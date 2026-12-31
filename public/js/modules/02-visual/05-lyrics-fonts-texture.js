@@ -21,21 +21,33 @@ function normalizeCustomLyricFontName(name) {
   name = String(name || '').replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
   return (name || '自定义字体').slice(0, 18);
 }
-function normalizeCustomLyricFontRecord(raw) {
+function normalizeCustomLyricFontBase(raw) {
   if (!raw || typeof raw !== 'object') return null;
   var id = String(raw.id || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 32);
-  var dataUrl = String(raw.dataUrl || '');
-  if (!id || !/^data:(font\/(ttf|otf|woff2?|sfnt)|application\/(font-woff|x-font-ttf|x-font-otf|octet-stream)|application\/vnd\.ms-fontobject);base64,/i.test(dataUrl)) return null;
+  if (!id) return null;
   return {
     id: id,
     name: normalizeCustomLyricFontName(raw.name),
     family: String(raw.family || ('MineTuneCustomLyricFont-' + id)).replace(/["\\]/g, '').slice(0, 72) || ('MineTuneCustomLyricFont-' + id),
-    dataUrl: dataUrl,
     size: Math.max(0, Number(raw.size) || 0),
     savedAt: Math.max(0, Number(raw.savedAt) || Date.now())
   };
 }
-function readCustomLyricFonts() {
+function normalizeCustomLyricFontRecord(raw) {
+  var record = normalizeCustomLyricFontBase(raw);
+  if (!record) return null;
+  var dataUrl = String(raw && raw.dataUrl || '');
+  if (!/^data:(font\/(ttf|otf|woff2?|sfnt)|application\/(font-woff|x-font-ttf|x-font-otf|octet-stream)|application\/vnd\.ms-fontobject);base64,/i.test(dataUrl)) return null;
+  record.dataUrl = dataUrl;
+  return record;
+}
+function normalizeCustomLyricFontIndexRecord(raw) {
+  var record = normalizeCustomLyricFontBase(raw);
+  if (!record) return null;
+  record.dataUrl = '';
+  return record;
+}
+function readLegacyCustomLyricFonts() {
   try {
     var raw = JSON.parse(localStorage.getItem(CUSTOM_LYRIC_FONT_STORE_KEY) || '[]');
     if (!Array.isArray(raw)) return [];
@@ -44,14 +56,141 @@ function readCustomLyricFonts() {
     return [];
   }
 }
-function saveCustomLyricFonts() {
+function readCustomLyricFontIndex() {
   try {
-    localStorage.setItem(CUSTOM_LYRIC_FONT_STORE_KEY, JSON.stringify(customLyricFonts || []));
+    var raw = JSON.parse(localStorage.getItem(CUSTOM_LYRIC_FONT_INDEX_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.map(normalizeCustomLyricFontIndexRecord).filter(Boolean).slice(0, CUSTOM_LYRIC_FONT_MAX_COUNT);
+  } catch (e) {
+    return [];
+  }
+}
+function readCustomLyricFonts() {
+  var legacy = readLegacyCustomLyricFonts();
+  if (legacy.length) return legacy;
+  return readCustomLyricFontIndex();
+}
+function customLyricFontIndexRecords(records) {
+  return (Array.isArray(records) ? records : []).map(function (font) {
+    var base = normalizeCustomLyricFontBase(font);
+    return base && {
+      id: base.id,
+      name: base.name,
+      family: base.family,
+      size: base.size,
+      savedAt: base.savedAt
+    };
+  }).filter(Boolean).slice(0, CUSTOM_LYRIC_FONT_MAX_COUNT);
+}
+function writeCustomLyricFontIndex(records) {
+  try {
+    localStorage.setItem(CUSTOM_LYRIC_FONT_INDEX_KEY, JSON.stringify(customLyricFontIndexRecords(records)));
+    return true;
+  } catch (e) {
+    console.warn('[LyricFont] index save failed', e);
+    return false;
+  }
+}
+var customLyricFontDbPromise = null;
+function openCustomLyricFontDatabase() {
+  if (customLyricFontDbPromise) return customLyricFontDbPromise;
+  customLyricFontDbPromise = new Promise(function (resolve) {
+    try {
+      if (!window.indexedDB) { resolve(null); return; }
+      var request = window.indexedDB.open(CUSTOM_LYRIC_FONT_DB_NAME, 1);
+      request.onupgradeneeded = function () {
+        var db = request.result;
+        if (db && !db.objectStoreNames.contains(CUSTOM_LYRIC_FONT_DB_STORE)) {
+          db.createObjectStore(CUSTOM_LYRIC_FONT_DB_STORE, { keyPath: 'id' });
+        }
+      };
+      request.onsuccess = function () { resolve(request.result || null); };
+      request.onerror = function () { resolve(null); };
+      request.onblocked = function () { resolve(null); };
+    } catch (e) {
+      resolve(null);
+    }
+  });
+  return customLyricFontDbPromise;
+}
+function readIndexedDbCustomLyricFonts(db) {
+  return new Promise(function (resolve) {
+    if (!db) { resolve([]); return; }
+    try {
+      var request = db.transaction(CUSTOM_LYRIC_FONT_DB_STORE, 'readonly').objectStore(CUSTOM_LYRIC_FONT_DB_STORE).getAll();
+      request.onsuccess = function () { resolve(Array.isArray(request.result) ? request.result : []); };
+      request.onerror = function () { resolve([]); };
+    } catch (e) {
+      resolve([]);
+    }
+  });
+}
+function replaceIndexedDbCustomLyricFonts(db, records) {
+  return new Promise(function (resolve) {
+    if (!db) { resolve(false); return; }
+    try {
+      var transaction = db.transaction(CUSTOM_LYRIC_FONT_DB_STORE, 'readwrite');
+      var store = transaction.objectStore(CUSTOM_LYRIC_FONT_DB_STORE);
+      store.clear();
+      (records || []).forEach(function (record) { store.put(record); });
+      transaction.oncomplete = function () { resolve(true); };
+      transaction.onerror = function () { resolve(false); };
+      transaction.onabort = function () { resolve(false); };
+    } catch (e) {
+      resolve(false);
+    }
+  });
+}
+async function saveCustomLyricFonts() {
+  var records = (customLyricFonts || []).map(normalizeCustomLyricFontRecord).filter(Boolean).slice(0, CUSTOM_LYRIC_FONT_MAX_COUNT);
+  var db = await openCustomLyricFontDatabase();
+  if (db && await replaceIndexedDbCustomLyricFonts(db, records)) {
+    var indexed = writeCustomLyricFontIndex(records);
+    if (indexed) {
+      try { localStorage.removeItem(CUSTOM_LYRIC_FONT_STORE_KEY); } catch (e) { }
+    }
+    return indexed;
+  }
+  try {
+    localStorage.setItem(CUSTOM_LYRIC_FONT_STORE_KEY, JSON.stringify(records));
+    writeCustomLyricFontIndex(records);
     return true;
   } catch (e) {
     console.warn('[LyricFont] save failed', e);
     return false;
   }
+}
+function refreshAfterCustomLyricFontRestore() {
+  try {
+    if (typeof updateLyricFontControls === 'function') updateLyricFontControls();
+  } catch (e) { }
+  try {
+    if (typeof refreshCurrentLyricStyle === 'function') refreshCurrentLyricStyle();
+  } catch (e) { }
+}
+async function hydrateCustomLyricFontsFromIndexedDb() {
+  var db = await openCustomLyricFontDatabase();
+  if (!db) return false;
+  var stored = (await readIndexedDbCustomLyricFonts(db)).map(normalizeCustomLyricFontRecord).filter(Boolean).slice(0, CUSTOM_LYRIC_FONT_MAX_COUNT);
+  if (stored.length) {
+    customLyricFonts = stored;
+    writeCustomLyricFontIndex(stored);
+    try { localStorage.removeItem(CUSTOM_LYRIC_FONT_STORE_KEY); } catch (e) { }
+    registerSavedCustomLyricFonts();
+    refreshAfterCustomLyricFontRestore();
+    return true;
+  }
+  var legacy = readLegacyCustomLyricFonts();
+  if (legacy.length) {
+    customLyricFonts = legacy;
+    return await saveCustomLyricFonts();
+  }
+  if (Array.isArray(customLyricFonts) && customLyricFonts.some(function (font) { return font && !font.dataUrl; })) {
+    customLyricFonts = [];
+    writeCustomLyricFontIndex([]);
+    refreshAfterCustomLyricFontRestore();
+  }
+  return false;
 }
 function quotedCssFontFamily(name) {
   return '"' + String(name || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';

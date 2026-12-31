@@ -156,6 +156,15 @@ test('installer preserves the legacy Chromium profile after closing the old app 
   assert.match(script, /ErrorActionPreference = 'Stop'/);
   assert.match(script, /exit 1/);
   assert.doesNotMatch(script, /if \(Test-Path -LiteralPath \(Join-Path \$target 'Local State'\)\) \{ exit 0 \}/);
+  assert.match(script, /Get-ChildItem -LiteralPath \$source -Recurse -Force -File -Name/);
+  assert.match(script, /Join-Path \$source \$_/);
+  assert.doesNotMatch(script, /\.FullName\.Substring/, 'relative paths must not depend on path alias normalization');
+  const preserveFn = installer.slice(
+    installer.indexOf('Function MineTunePreserveLegacyChromiumProfile'),
+    installer.indexOf('!endif', installer.indexOf('Function MineTunePreserveLegacyChromiumProfile'))
+  );
+  assert.match(preserveFn, /IfErrors preserveProfileFailed/);
+  assert.match(preserveFn, /preserveProfileFailed:\s*\r?\n\s*StrCpy \$MineTuneProfilePreserveFailed "1"/);
 });
 
 test('installer profile preservation script copies key/profile state and skips cache directories', {

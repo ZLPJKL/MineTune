@@ -8,6 +8,25 @@ function readProviderVipAuditState() {
 function writeProviderVipAuditState(state) {
   try { localStorage.setItem(PROVIDER_VIP_AUDIT_STORE_KEY, JSON.stringify(state || {})); } catch (e) { }
 }
+var loginStatusRefreshGeneration = { netease: 0, qq: 0, kugou: 0 };
+function beginLoginStatusRefresh(provider) {
+  var key = String(provider || '');
+  loginStatusRefreshGeneration[key] = (Number(loginStatusRefreshGeneration[key]) || 0) + 1;
+  return loginStatusRefreshGeneration[key];
+}
+function isLoginStatusRefreshCurrent(provider, sequence) {
+  return Number(loginStatusRefreshGeneration[String(provider || '')]) === Number(sequence);
+}
+function invalidateLoginStatusRefresh(provider) {
+  var key = String(provider || '');
+  if (key && Object.prototype.hasOwnProperty.call(loginStatusRefreshGeneration, key)) {
+    loginStatusRefreshGeneration[key] = (Number(loginStatusRefreshGeneration[key]) || 0) + 1;
+    return;
+  }
+  Object.keys(loginStatusRefreshGeneration).forEach(function (name) {
+    loginStatusRefreshGeneration[name] = (Number(loginStatusRefreshGeneration[name]) || 0) + 1;
+  });
+}
 var QQ_PLAYBACK_VIP_EVIDENCE_TTL_MS = 12 * 60 * 60 * 1000;
 function qqPlaybackVipEvidenceUserKey(status) {
   return String(status && (status.userId || status.uin || status.uid || status.openId || status.id) || '').trim();
@@ -102,8 +121,10 @@ function auditProviderVipState(provider, status) {
 }
 
 async function refreshLoginStatus(force) {
+  var refreshSequence = beginLoginStatusRefresh('netease');
   try {
     var info = await apiJson('/api/login/status?t=' + Date.now());
+    if (!isLoginStatusRefreshCurrent('netease', refreshSequence)) return null;
     loginStatusChecked = true;
     loginStatusCheckFailed = false;
     loginStatus = info || { loggedIn: false };
@@ -131,6 +152,7 @@ async function refreshLoginStatus(force) {
     return info;
   } catch (e) {
     console.warn(e);
+    if (!isLoginStatusRefreshCurrent('netease', refreshSequence)) return null;
     loginStatusChecked = true;
     loginStatusCheckFailed = true;
     renderUserBtn();
@@ -214,9 +236,11 @@ function qqLoginStatusText(info) {
 async function refreshQQLoginStatus(options) {
   if (options === true) options = { forceVip: true };
   options = options || {};
+  var refreshSequence = beginLoginStatusRefresh('qq');
   try {
     var query = '/api/qq/login/status?t=' + Date.now() + (options.forceVip ? '&forceVip=1' : '');
     var info = await apiJson(query);
+    if (!isLoginStatusRefreshCurrent('qq', refreshSequence)) return null;
     var prevLogged = !!qqLoginStatus.loggedIn;
     var hadLogin = !!(prevLogged || qqLoginWasLoggedIn);
     qqLoginStatus = normalizeQQLoginStatus(info);
@@ -246,6 +270,7 @@ async function refreshQQLoginStatus(options) {
     return qqLoginStatus;
   } catch (e) {
     console.warn('QQ login status failed:', e);
+    if (!isLoginStatusRefreshCurrent('qq', refreshSequence)) return null;
     if (qqLoginStatus && qqLoginStatus.loggedIn) {
       qqLoginStatus = normalizeQQLoginStatus(Object.assign({}, qqLoginStatus, {
         loggedIn: true,
@@ -350,8 +375,10 @@ function applyQQPlaybackStatusEvidence(info, song) {
   return false;
 }
 async function refreshKugouLoginStatus() {
+  var refreshSequence = beginLoginStatusRefresh('kugou');
   try {
     var info = await apiJson('/api/kugou/login/status?t=' + Date.now());
+    if (!isLoginStatusRefreshCurrent('kugou', refreshSequence)) return null;
     if (info && info.error && !info.reauthRequired) throw new Error(info.error);
     var prevLogged = !!kugouLoginStatus.loggedIn;
     kugouLoginStatus = normalizeKugouLoginStatus(info);
@@ -378,6 +405,7 @@ async function refreshKugouLoginStatus() {
     return kugouLoginStatus;
   } catch (e) {
     console.warn('Kugou login status failed:', e);
+    if (!isLoginStatusRefreshCurrent('kugou', refreshSequence)) return null;
     kugouLoginStatus = normalizeKugouLoginStatus(kugouLoginStatus && kugouLoginStatus.loggedIn
       ? Object.assign({}, kugouLoginStatus, {
         stale: true, membershipStale: true, membershipVerified: false,

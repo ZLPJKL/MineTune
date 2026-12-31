@@ -4,6 +4,7 @@ node_modules/
 # Build output
 dist/
 dist-*/
+dist[0-9]*/
 out/
 release/
 releases/

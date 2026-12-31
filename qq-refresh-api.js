@@ -5,10 +5,11 @@
 // a new one before it expires. These helpers only build and validate that
 // exchange; the caller owns network I/O and encrypted credential persistence.
 
+// Keep one fixed endpoint. Replaying the same refresh token against several
+// hosts after an error multiplies the chance of triggering QQ risk controls
+// without making the credential any more valid.
 const QQ_REFRESH_URLS = [
   'https://u.y.qq.com/cgi-bin/musicu.fcg',
-  'https://szu.y.qq.com/cgi-bin/musicu.fcg',
-  'https://shu.y.qq.com/cgi-bin/musicu.fcg',
 ];
 const QQ_REFRESH_HEADERS = {
   'Content-Type': 'application/json;charset=UTF-8',
@@ -81,10 +82,25 @@ function qqCredentialNeedsRefresh(cookieText, now, options) {
   if (!identity.uin || !identity.playbackKey) return false;
   if (!qqRefreshToken(obj, identity.isWechat)) return false;
   const createdAt = qqTicketCreatedAtMs(obj);
-  if (!createdAt) return true;
+  // Without a signed creation time there is no safe way to tell whether a
+  // freshly imported cookie is about to expire. Do not immediately exchange a
+  // manual login through the mobile refresh endpoint just because a timestamp
+  // is missing; a later official login will write the timestamp again.
+  if (!createdAt) return false;
   if (createdAt > nowMs + 5 * 60 * 1000) return false;
   const refreshAfter = Math.max(60 * 1000, Number(options.refreshAfterMs) || QQ_REFRESH_AFTER_MS);
   return nowMs - createdAt >= refreshAfter;
+}
+
+function existingQQCredentialIsNewer(candidateCookie, existingCookie) {
+  const candidateObj = parseQQCookieHeader(candidateCookie);
+  const existingObj = parseQQCookieHeader(existingCookie);
+  const candidateIdentity = qqCookieIdentity(candidateObj);
+  const existingIdentity = qqCookieIdentity(existingObj);
+  if (!existingIdentity.uin || existingIdentity.uin !== candidateIdentity.uin) return false;
+  const candidateAt = qqTicketCreatedAtMs(candidateObj);
+  const existingAt = qqTicketCreatedAtMs(existingObj);
+  return existingAt > 0 && candidateAt > 0 && existingAt > candidateAt;
 }
 
 function buildQQCredentialRefreshRequest(cookieText) {
@@ -231,8 +247,10 @@ module.exports = {
   QQ_REFRESH_URLS,
   applyQQCredentialRefreshResponse,
   buildQQCredentialRefreshRequest,
+  existingQQCredentialIsNewer,
   parseQQCookieHeader,
   qqCredentialNeedsRefresh,
+  qqTicketCreatedAtMs,
   serializeQQCookieHeader,
   _test: {
     normalizeDigits,

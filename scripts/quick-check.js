@@ -1801,7 +1801,7 @@ async function checkProviderFallbackTerminalStateGuard() {
   if (!/function sourceFallbackProviderReady/.test(fallbackText) || !/status\.playbackKeyReady === true/.test(fallbackText) || !/function alternatePlaybackProviders/.test(fallbackText) || /if \(provider === 'netease'\) return 'qq'/.test(fallbackText)) {
     fail('automatic fallback must only select logged-in direct providers with complete playback authorization');
   }
-  if (!/SOURCE_FALLBACK_SEARCH_TIMEOUT_MS\s*=\s*6500/.test(fallbackText) || !/apiJson\(url, \{ timeoutMs: SOURCE_FALLBACK_SEARCH_TIMEOUT_MS \}\)/.test(fallbackText) || !/SOURCE_FALLBACK_RECOVERY_TIMEOUT_MS\s*=\s*20000/.test(fallbackText) || !/function awaitSourceFallbackBudget/.test(fallbackText) || (playbackText.match(/timeoutMs:\s*9000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*14000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*15000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*20000/g) || []).length < 2) {
+  if (!/SOURCE_FALLBACK_SEARCH_TIMEOUT_MS\s*=\s*6500/.test(fallbackText) || !/apiJson\(url, \{ timeoutMs: SOURCE_FALLBACK_SEARCH_TIMEOUT_MS \}\)/.test(fallbackText) || !/SOURCE_FALLBACK_RECOVERY_TIMEOUT_MS\s*=\s*20000/.test(fallbackText) || !/function awaitSourceFallbackBudget/.test(fallbackText) || (playbackText.match(/timeoutMs:\s*9000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*14000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*20000/g) || []).length < 2 || (playbackText.match(/timeoutMs:\s*22000/g) || []).length < 2 || !/async function handleQQSongUrl[\s\S]{0,220}ensureQQCredentialFresh\(\{ waitMs: 8000 \}\)/.test(serverText)) {
     fail('fallback search, normal source resolution, and gapless source resolution must all be time-bounded');
   }
   if (!/alternateData[\s\S]{0,220}!alternateData\.url[\s\S]{0,320}playQueue\[idx\] = committedCandidate/.test(fallbackText) || !/fallbackStarted === true[\s\S]{0,180}已自动切换音源/.test(fallbackText) || !/function restoreSourceFallbackQueueItem/.test(fallbackText)) {
@@ -2303,7 +2303,8 @@ function checkQQVipStatusSyncGuard() {
     fail('QQ frontend must keep last-known-good membership on transient failures and show unknown membership as pending');
   }
   if (!/openQQMusicLoginWindow\(owner, options\)/.test(mainText) ||
-      !/const initialCookie = await readQQLoginCookieHeader\(cookieSession\);[\s\S]{0,220}qqCookieHasPlaybackLogin\(initialCookie\)[\s\S]{0,260}options\.forceReauth/.test(mainText) ||
+      !/const initialCookie = await readQQLoginCookieHeader\(cookieSession\);[\s\S]{0,1000}existingQQCredentialIsNewer\(initialCookie, serverCookie\)[\s\S]{0,600}if \(qqCookieHasPlaybackLogin\(reusableCookie\)\)/.test(mainText) ||
+      !/existingQQCredentialIsNewer\(normalized, qqCookie\)/.test(serverText) ||
       !/options\.forceReauth[\s\S]{0,180}clearStorageData/.test(mainText) ||
       !/openQQMusicLogin:\s*\(options\)/.test(preloadText) ||
       !/forceReauth:\s*!!\(qqLoginStatus && qqLoginStatus\.authorizationIncomplete && qqLoginStatus\.playbackKeyReady === false\)/.test(loginFlowText) ||
@@ -2330,7 +2331,8 @@ function checkQQVipStatusSyncGuard() {
   if (!/cookieIsExpired/.test(mainText) || !/qqLoginCookieCandidateScore/.test(mainText) ||
       !/QQ_VKEY_REQUEST_TIMEOUT_MS = 6000/.test(serverText) ||
       !/QQ_AUDIO_PROBE_TOTAL_MS = 6200/.test(serverText) ||
-      (playbackText.match(/timeoutMs: 15000/g) || []).length < 2) {
+      !/ensureQQCredentialFresh\(\{ waitMs: 8000 \}\)/.test(serverText) ||
+      (playbackText.match(/timeoutMs: 22000/g) || []).length < 2) {
     fail('QQ cookie selection and end-to-end playback timeout budgets must be deterministic and aligned');
   }
   if (!/providerVipAuditSameUser/.test(loginStatusText) || !/已同步/.test(loginStatusText)) {

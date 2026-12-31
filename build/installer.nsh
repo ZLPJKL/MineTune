@@ -262,7 +262,7 @@ FunctionEnd
 Function MineTunePreserveLegacyChromiumProfile
   Delete "$TEMP\minetune-preserve-chromium-profile.ps1"
   FileOpen $9 "$TEMP\minetune-preserve-chromium-profile.ps1" w
-  IfErrors preserveProfileDone
+  IfErrors preserveProfileFailed
   FileWrite $9 "$\r$\n"
   FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
   FileWrite $9 "$$appName = '${MINETUNE_INSTALL_DIR_NAME}'$\r$\n"
@@ -291,12 +291,11 @@ Function MineTunePreserveLegacyChromiumProfile
   FileWrite $9 "      $$destination = Join-Path $$target $$entry$\r$\n"
   FileWrite $9 "      if (Test-Path -LiteralPath $$source -PathType Container) {$\r$\n"
   FileWrite $9 "        New-Item -ItemType Directory -Force -Path $$destination | Out-Null$\r$\n"
-  FileWrite $9 "        Get-ChildItem -LiteralPath $$source -Recurse -Force -File | ForEach-Object {$\r$\n"
-  FileWrite $9 "          $$relative = $$_.FullName.Substring($$source.Length).TrimStart('\')$\r$\n"
-  FileWrite $9 "          $$destinationFile = Join-Path $$destination $$relative$\r$\n"
+  FileWrite $9 "        Get-ChildItem -LiteralPath $$source -Recurse -Force -File -Name | ForEach-Object {$\r$\n"
+  FileWrite $9 "          $$destinationFile = Join-Path $$destination $$_$\r$\n"
   FileWrite $9 "          if (-not (Test-Path -LiteralPath $$destinationFile)) {$\r$\n"
   FileWrite $9 "            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $$destinationFile) | Out-Null$\r$\n"
-  FileWrite $9 "            Copy-Item -LiteralPath $$_.FullName -Destination $$destinationFile -Force$\r$\n"
+  FileWrite $9 "            Copy-Item -LiteralPath (Join-Path $$source $$_) -Destination $$destinationFile -Force$\r$\n"
   FileWrite $9 "          }$\r$\n"
   FileWrite $9 "        }$\r$\n"
   FileWrite $9 "      } elseif (-not (Test-Path -LiteralPath $$destination)) {$\r$\n"
@@ -314,6 +313,9 @@ Function MineTunePreserveLegacyChromiumProfile
   ${If} $0 != 0
     StrCpy $MineTuneProfilePreserveFailed "1"
   ${EndIf}
+  Goto preserveProfileDone
+  preserveProfileFailed:
+  StrCpy $MineTuneProfilePreserveFailed "1"
   preserveProfileDone:
 FunctionEnd
 !endif

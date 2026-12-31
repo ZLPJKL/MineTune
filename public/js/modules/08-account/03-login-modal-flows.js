@@ -319,7 +319,7 @@ function updateLoginProviderCapsuleStatus(provider, btn) {
   if (logo) {
     if (st.loggedIn) {
       logo.classList.add('has-avatar');
-      logo.innerHTML = '<img src="' + providerAvatarSrc(provider, st) + '" alt="">';
+      logo.innerHTML = '<img src="' + escHtml(providerAvatarSrc(provider, st)) + '" alt="">';
     } else {
       logo.classList.remove('has-avatar');
       logo.textContent = meta.short;
@@ -551,7 +551,7 @@ function offerLoginCookieExport(provider, info) {
   var title = document.getElementById('cookie-export-title');
   var desc = document.getElementById('cookie-export-desc');
   if (title) title.textContent = '是否导出 ' + label + ' 登录 cookie 到桌面？';
-  if (desc) desc.textContent = '文件名会保存为“' + label + '_登录cookie.txt”，用于备份当前平台登录态。';
+  if (desc) desc.textContent = '文件名会保存为“' + label + '_登录cookie.txt”，内容为未加密明文。任何能读取桌面或同步桌面的程序都可能获取登录态，请妥善保管，不再需要时及时删除该文件。';
   if (prompt) prompt.classList.add('show');
 }
 function dismissCookieExportPrompt() {
@@ -1189,6 +1189,7 @@ async function openNeteaseWebLogin() {
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '网易云会话不可用');
     var neteaseWebPersistWarning = info.saved === false;
+    invalidateLoginStatusRefresh('netease');
     loginStatus = info;
     activeAccountProvider = 'netease';
     renderUserBtn();
@@ -1245,6 +1246,7 @@ async function openQQWebLogin() {
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || 'QQ 会话不可用');
     var qqWebPersistWarning = info.saved === false;
+    invalidateLoginStatusRefresh('qq');
     qqLoginStatus = normalizeQQLoginStatus(info);
     auditProviderVipState('qq', qqLoginStatus);
     activeAccountProvider = 'qq';
@@ -1314,6 +1316,7 @@ async function openKugouWebLogin() {
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '酷狗会话不可用');
     var kugouPersistWarning = info.saved === false;
+    invalidateLoginStatusRefresh('kugou');
     kugouLoginStatus = normalizeKugouLoginStatus(info);
     activeAccountProvider = 'kugou';
     kugouManualCookieOpen = false;
@@ -1368,6 +1371,7 @@ async function submitQQCookieLogin() {
       body: JSON.stringify({ cookie: cookie })
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || (isKugou ? '酷狗会话不可用' : 'QQ 会话不可用'));
+    invalidateLoginStatusRefresh(isKugou ? 'kugou' : 'qq');
     if (isKugou) kugouLoginStatus = normalizeKugouLoginStatus(info);
     else {
       qqLoginStatus = normalizeQQLoginStatus(info);
@@ -1423,6 +1427,7 @@ async function submitNeteaseCookieLogin() {
     });
     if (!info || !info.loggedIn) throw new Error((info && (info.message || info.error)) || '网易云会话不可用');
     var neteasePersistWarning = info.saved === false;
+    invalidateLoginStatusRefresh('netease');
     loginStatus = info;
     activeAccountProvider = 'netease';
     neteaseManualCookieOpen = false;
@@ -1453,8 +1458,11 @@ async function submitNeteaseCookieLogin() {
 }
 async function checkQr() {
   if (!qrKey) return;
+  var checkedQrKey = qrKey;
   try {
-    var r = await apiJson('/api/login/qr/check?key=' + encodeURIComponent(qrKey));
+    var r = await apiJson('/api/login/qr/check?key=' + encodeURIComponent(checkedQrKey));
+    var loginModal = document.getElementById('login-modal');
+    if (!checkedQrKey || qrKey !== checkedQrKey || !loginModal || !loginModal.classList.contains('show')) return;
     var $st = document.getElementById('qr-status');
     if (r.code === 800) { $st.textContent = '二维码已过期, 请刷新'; $st.className = 'fail'; stopQrPoll(); }
     else if (r.code === 801) { $st.textContent = '请在 App 中扫码'; $st.className = ''; }
@@ -1466,11 +1474,13 @@ async function checkQr() {
         : (r.pendingProfile ? '登录成功，正在同步账号资料…' : '登录成功！');
       $st.className = neteaseQrPersistWarning ? 'fail' : 'scan';
       stopQrPoll();
+      invalidateLoginStatusRefresh('netease');
       loginStatus = r.loggedIn ? r : Object.assign({}, r, { loggedIn: true, pendingProfile: true, nickname: r.nickname || '网易云用户' });
       activeAccountProvider = 'netease';
       renderUserBtn();
       setTimeout(async function () {
         var fresh = await refreshLoginStatus(true);
+        if (!loginStatus || !loginStatus.loggedIn) return;
         if (!fresh || !fresh.loggedIn) {
           loginStatus = Object.assign({}, loginStatus, { loggedIn: true, pendingProfile: true });
           renderUserBtn();

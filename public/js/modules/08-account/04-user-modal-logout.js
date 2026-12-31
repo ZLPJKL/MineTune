@@ -182,6 +182,7 @@ function armLogoutAllAccountsConfirmation() {
 }
 
 function resetAllProviderRendererLoginState() {
+  invalidateLoginStatusRefresh();
   loginStatus = { loggedIn: false, vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, vipLabel: '无VIP' };
   qqLoginStatus = { provider: 'qq', loggedIn: false, preview: false, nickname: 'QQ 音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false };
   kugouLoginStatus = { provider: 'kugou', loggedIn: false, preview: false, nickname: '酷狗音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, playbackKeyReady: false };
@@ -288,6 +289,7 @@ async function logoutActiveAccount() {
       showToast('酷狗音乐登录凭据未能完全清除，请重试或重启');
       return;
     }
+    invalidateLoginStatusRefresh('kugou');
     kugouLoginStatus = { provider: 'kugou', loggedIn: false, preview: false, nickname: '酷狗音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false, playbackKeyReady: false };
     if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('kugou');
     if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('kugou', 'kugou-logout');
@@ -314,6 +316,7 @@ async function logoutActiveAccount() {
       return;
     }
     if (typeof clearQQPlaybackVipEvidence === 'function') clearQQPlaybackVipEvidence();
+    invalidateLoginStatusRefresh('qq');
     qqLoginStatus = { provider: 'qq', loggedIn: false, preview: false, nickname: 'QQ 音乐', userId: '', avatar: '', vipType: 0, vipLevel: 'none', isVip: false, isSvip: false };
     if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('qq');
     if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('qq', 'qq-logout');
@@ -341,6 +344,7 @@ async function doLogout() {
     showToast('网易云登录凭据未能完全清除，请重试或重启');
     return;
   }
+  invalidateLoginStatusRefresh('netease');
   loginStatus = { loggedIn: false };
   if (typeof clearLoginWorkflowVerifiedSession === 'function') clearLoginWorkflowVerifiedSession('netease');
   if (typeof resetPlaylistCatalogProviderState === 'function') resetPlaylistCatalogProviderState('netease', 'netease-logout');

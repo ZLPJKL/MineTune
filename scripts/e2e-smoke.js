@@ -521,6 +521,45 @@ async function main() {
     assert.equal(backgroundProbe.runtimeHasDataImage, false, 'a runtime-only upload must not write its data URL into autosave');
     assert.equal(backgroundProbe.cssBlob, true, 'the background layer must use the resolved blob URL');
 
+    // Large custom lyric fonts must live in IndexedDB; localStorage only keeps
+    // a tiny metadata index so a restart does not hit its much smaller quota.
+    const fontProbe = JSON.parse(await evaluate(`(async () => {
+      try {
+        const previous = customLyricFonts.slice();
+        const record = {
+          id: 'qa-font-idb',
+          name: 'QA Font',
+          family: 'MineTuneCustomLyricFont-qafontidb',
+          dataUrl: 'data:font/ttf;base64,AAAA',
+          size: 3,
+          savedAt: Date.now(),
+        };
+        customLyricFonts = [record];
+        const saved = await saveCustomLyricFonts();
+        const legacyGone = localStorage.getItem(CUSTOM_LYRIC_FONT_STORE_KEY) === null;
+        const indexRaw = localStorage.getItem(CUSTOM_LYRIC_FONT_INDEX_KEY) || '[]';
+        customLyricFonts = [];
+        await hydrateCustomLyricFontsFromIndexedDb();
+        const hydrated = (customLyricFonts || []).find(function (font) { return font && font.id === 'qa-font-idb'; });
+        const result = {
+          saved: saved === true,
+          legacyGone: legacyGone,
+          indexHasData: /data:font/i.test(indexRaw),
+          hydrated: !!(hydrated && hydrated.dataUrl === record.dataUrl),
+        };
+        customLyricFonts = previous;
+        await saveCustomLyricFonts();
+        return JSON.stringify(result);
+      } catch (error) {
+        return JSON.stringify({ error: String(error && error.stack || error) });
+      }
+    })()`));
+    assert.equal(fontProbe.error, undefined, 'lyric font IDB probe failed: ' + fontProbe.error);
+    assert.equal(fontProbe.saved, true, 'a font upload must persist to IndexedDB');
+    assert.equal(fontProbe.legacyGone, true, 'the legacy localStorage font blob must be removed after migration');
+    assert.equal(fontProbe.indexHasData, false, 'the localStorage index must not contain font data URLs');
+    assert.equal(fontProbe.hydrated, true, 'the saved font payload must be restored from IndexedDB');
+
     const unexpected = exceptions.filter((text) => text && !/Failed to construct 'URL'/.test(text));
     assert.deepEqual(unexpected, [], 'renderer exceptions: ' + unexpected.join('\n'));
     console.log('[e2e] startup, API auth, login graph, H immersive, beat worker, disclaimer: OK');

@@ -59,6 +59,11 @@ test('QQ refresh is scheduled before the roughly three-day music ticket expires'
   assert.equal(refresh.qqCredentialNeedsRefresh(qqCookie(25, { psrf_qqrefresh_token: '' }), now), false);
   assert.equal(refresh.qqCredentialNeedsRefresh(qqCookie(25, { qm_keyst: '', qqmusic_key: '' }), now), false);
   assert.equal(
+    refresh.qqCredentialNeedsRefresh(qqCookie(25, { psrf_musickey_createtime: '' }), now),
+    false,
+    'a freshly imported cookie without a ticket timestamp must not be exchanged immediately'
+  );
+  assert.equal(
     refresh.qqCredentialNeedsRefresh(qqCookie(100), now, { refreshAfterMs: 60 * 60 * 1000 }),
     true
   );
@@ -67,6 +72,7 @@ test('QQ refresh is scheduled before the roughly three-day music ticket expires'
 test('QQ refresh request uses the mobile LoginServer exchange with the saved refresh token', () => {
   const request = refresh.buildQQCredentialRefreshRequest(qqCookie(25));
   assert.ok(request);
+  assert.equal(request.urls.length, 1, 'refresh failures must not replay the same token against several hosts');
   assert.equal(request.uin, '12345678');
   assert.equal(request.isWechat, false);
   assert.equal(request.urls[0], 'https://u.y.qq.com/cgi-bin/musicu.fcg');
@@ -166,11 +172,11 @@ test('status and playback refresh the ticket before using the saved QQ cookie', 
   const server = read('server.js');
   assert.match(server, /require\(['"]\.\/qq-refresh-api['"]\)/);
   const login = server.slice(server.indexOf('async function getQQLoginInfo('), server.indexOf('\nasync function qqGetJSON', server.indexOf('async function getQQLoginInfo(')));
-  assert.match(login, /await ensureQQCredentialFresh\(\);\s*const cookieObj = qqCookieObject\(\)/);
+  assert.match(login, /await ensureQQCredentialFresh\(\{ waitMs: 1200 \}\);\s*const cookieObj = qqCookieObject\(\)/);
   const playback = server.slice(server.indexOf('async function handleQQSongUrl('), server.indexOf('\nfunction ', server.indexOf('async function handleQQSongUrl(')));
-  assert.match(playback, /await ensureQQCredentialFresh\(\);/);
+  assert.match(playback, /await ensureQQCredentialFresh\(\{ waitMs: 8000 \}\);/);
   const ensure = server.slice(server.indexOf('async function ensureQQCredentialFresh('), server.indexOf('const qqCredentialRefreshTimer', server.indexOf('async function ensureQQCredentialFresh(')));
-  assert.match(ensure, /saveQQCookie\(applied\.cookie\)/);
+  assert.match(ensure, /saveQQCookie\(applied\.cookie,\s*\{\s*persistFirst:\s*true\s*\}\)/);
   assert.match(ensure, /if \(qqCookie !== attemptedCookie\) return false;/);
 });
 
@@ -191,6 +197,10 @@ test('server refresh is single-flight and never overwrites a newer manual login'
     applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
     parseJSONText: JSON.parse,
     console: { warn() {}, log() {} },
+    waitForQQCredentialRefresh: (promise) => promise,
+    qqCredentialRefreshFailureActive: () => false,
+    recordQQCredentialRefreshFailure: () => {},
+    clearQQCredentialRefreshFailure: () => {},
     requestText: async (url, options, body) => {
       state.calls += 1;
       state.url = url;
@@ -227,6 +237,10 @@ test('server refresh is single-flight and never overwrites a newer manual login'
     applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
     parseJSONText: JSON.parse,
     console: { warn() {}, log() {} },
+    waitForQQCredentialRefresh: (promise) => promise,
+    qqCredentialRefreshFailureActive: () => false,
+    recordQQCredentialRefreshFailure: () => {},
+    clearQQCredentialRefreshFailure: () => {},
     requestText: async () => {
       raceState.calls += 1;
       return await new Promise((resolve) => {
@@ -263,6 +277,10 @@ test('server refresh stops after one failed attempt in the same session, then re
     applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
     parseJSONText: JSON.parse,
     console: { warn() {}, log() {} },
+    waitForQQCredentialRefresh: (promise) => promise,
+    qqCredentialRefreshFailureActive: () => false,
+    recordQQCredentialRefreshFailure: () => {},
+    clearQQCredentialRefreshFailure: () => {},
     requestText: async () => {
       state.calls += 1;
       if (state.fail) return JSON.stringify({ code: 1000, request: { code: 1000 } });
@@ -286,6 +304,94 @@ test('server refresh stops after one failed attempt in the same session, then re
   assert.equal(await context.ensureQQCredentialFresh(), true);
   assert.equal(state.calls, 2, 'a changed credential gets one fresh attempt');
   assert.match(state.saved, /qm_keyst=NEW-MUSIC-KEY/);
+});
+
+test('QQ refresh waits are bounded without cancelling the shared background work', async () => {
+  const server = read('server.js');
+  const start = server.indexOf('function waitForQQCredentialRefresh(');
+  const end = server.indexOf('\nlet qqCredentialRefreshPromise = null;', start);
+  assert.ok(start >= 0 && end > start);
+  const context = vm.createContext({ Promise, setTimeout, clearTimeout });
+  vm.runInContext(
+    server.slice(start, end) + '\nthis.waitForQQCredentialRefresh = waitForQQCredentialRefresh;',
+    context
+  );
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  assert.equal(await context.waitForQQCredentialRefresh(pending, 10), false);
+  release(true);
+  assert.equal(await pending, true);
+  assert.equal(await context.waitForQQCredentialRefresh(Promise.resolve(true), 50), true);
+});
+
+test('QQ refresh failure cooldown survives restarts and is scoped to the failed cookie', () => {
+  const server = read('server.js');
+  const start = server.indexOf('const QQ_REFRESH_STATE_VERSION');
+  const end = server.indexOf('\nfunction waitForQQCredentialRefresh', start);
+  assert.ok(start >= 0 && end > start);
+  const tempDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'minetune-qq-state-'));
+  const stateFile = path.join(tempDir, '.qq-refresh-state.json');
+  const context = vm.createContext({
+    fs,
+    path,
+    crypto: require('node:crypto'),
+    process: { env: { MINETUNE_QQ_REFRESH_STATE_FILE: stateFile } },
+    getQQCookieFile: () => path.join(tempDir, '.qq-cookie'),
+    console,
+    Date,
+  });
+  try {
+    vm.runInContext(
+      server.slice(start, end) + '\n'
+        + 'this.recordFailure = recordQQCredentialRefreshFailure;\n'
+        + 'this.isActive = qqCredentialRefreshFailureActive;\n'
+        + 'this.clearFailure = clearQQCredentialRefreshFailure;',
+      context
+    );
+    const cookie = qqCookie(25);
+    context.recordFailure(cookie, now);
+    assert.equal(context.isActive(cookie, now + 1000), true);
+    assert.equal(context.isActive(cookie + '; changed=1', now + 1000), false);
+    assert.equal(context.isActive(cookie, now + 24 * 60 * 60 * 1000 + 1), false);
+    const serialized = fs.readFileSync(stateFile, 'utf8');
+    assert.doesNotMatch(serialized, /OLD-REFRESH-TOKEN|OLD-MUSIC-KEY/, 'the cooldown file must not contain cookie secrets');
+    context.clearFailure(cookie);
+    assert.equal(context.isActive(cookie, now + 1000), false);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('server refresh does not report success when the new ticket cannot be persisted', async () => {
+  const server = read('server.js');
+  const start = server.indexOf('let qqCredentialRefreshPromise = null;');
+  const end = server.indexOf('\nconst qqCredentialRefreshTimer', start);
+  const oldCookie = qqCookie(25, { psrf_musickey_createtime: String(Math.floor(Date.now() / 1000) - 25 * 3600) });
+  const state = { calls: 0, failures: 0 };
+  let context;
+  context = vm.createContext({
+    qqCookie: oldCookie,
+    qqCredentialNeedsRefresh: refresh.qqCredentialNeedsRefresh,
+    buildQQCredentialRefreshRequest: refresh.buildQQCredentialRefreshRequest,
+    applyQQCredentialRefreshResponse: refresh.applyQQCredentialRefreshResponse,
+    parseJSONText: JSON.parse,
+    console: { warn() {}, log() {} },
+    waitForQQCredentialRefresh: (promise) => promise,
+    qqCredentialRefreshFailureActive: () => false,
+    recordQQCredentialRefreshFailure: () => { state.failures += 1; },
+    clearQQCredentialRefreshFailure: () => {},
+    requestText: async () => {
+      state.calls += 1;
+      return JSON.stringify(refreshResponse('12345678', { musickeyCreateTime: Math.floor(Date.now() / 1000) }));
+    },
+    saveQQCookie: () => false,
+  });
+  vm.runInContext(server.slice(start, end) + '\nthis.ensureQQCredentialFresh = ensureQQCredentialFresh;', context);
+  assert.equal(await context.ensureQQCredentialFresh(), false);
+  assert.equal(context.qqCookie, oldCookie, 'an unpersisted refresh must not replace the in-memory credential');
+  assert.equal(state.failures, 1);
+  assert.equal(await context.ensureQQCredentialFresh(), false);
+  assert.equal(state.calls, 1, 'a failed persist must stay blocked in the same run');
 });
 
 test('QQ badge distinguishes a missing playback authorization from membership sync', () => {

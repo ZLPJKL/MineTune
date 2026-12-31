@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut, dialog, Tray, Menu, protocol, desktopCapturer, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen, session, globalShortcut, dialog, Tray, Menu, protocol, desktopCapturer, powerMonitor, clipboard } = require('electron');
 const net = require('net');
 const http = require('http');
 const path = require('path');
@@ -19,6 +19,7 @@ const { WallpaperEngineRuntime } = require('./wallpaper-engine-runtime');
 const { FullDesktopModeRuntime } = require('./full-desktop-mode-runtime');
 const { readSecretFile } = require('../security/secret-store');
 const { extractKugouAuth } = require('../kugou-api');
+const { existingQQCredentialIsNewer } = require('../qq-refresh-api');
 
 registerWallpaperEngineScheme(protocol);
 registerLocalMusicScheme(protocol);
@@ -2983,8 +2984,15 @@ async function openQQMusicLoginWindow(owner, options) {
   const cookieSession = session.fromPartition(QQ_LOGIN_PARTITION);
   configureLoginPartitionPermissions(cookieSession);
   const initialCookie = await readQQLoginCookieHeader(cookieSession);
-  if (qqCookieHasPlaybackLogin(initialCookie)) {
-    return { ok: true, cookie: initialCookie, reused: true, recovered: !!options.forceReauth };
+  const serverCookie = localServer && typeof localServer.getQQCookieHeader === 'function'
+    ? String(localServer.getQQCookieHeader() || '')
+    : '';
+  const reusableCookie = qqCookieHasPlaybackLogin(serverCookie) && (
+    !qqCookieHasPlaybackLogin(initialCookie)
+    || existingQQCredentialIsNewer(initialCookie, serverCookie)
+  ) ? serverCookie : initialCookie;
+  if (qqCookieHasPlaybackLogin(reusableCookie)) {
+    return { ok: true, cookie: reusableCookie, reused: true, recovered: !!options.forceReauth };
   }
   if (options.forceReauth) {
     await cookieSession.clearStorageData({
@@ -5020,6 +5028,20 @@ ipcMain.handle('minetune-export-login-cookie', async (event, provider) => {
       }
     });
     if (!text) return { ok: false, error: 'COOKIE_NOT_FOUND', message: `${meta.label} 当前没有可导出的登录 cookie，或登录凭据无法解密` };
+    const owner = getSenderWindow(event);
+    const confirmation = await dialog.showMessageBox(owner, {
+      type: 'warning',
+      title: '导出登录 Cookie',
+      message: `将导出 ${meta.label} 的登录 Cookie 到桌面`,
+      detail: '文件为未加密的明文，任何能读取桌面或同步桌面的程序都可能获取登录态。导出后请妥善保管，不再需要时请删除该文件。',
+      buttons: ['取消', '仍要导出'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (!confirmation || confirmation.response !== 1) {
+      return { ok: false, canceled: true, message: '已取消导出登录 cookie' };
+    }
     const safeName = String(`${meta.label}_登录cookie.txt`).replace(/[\\/:*?"<>|]+/g, '-');
     const filePath = path.join(app.getPath('desktop'), safeName);
     fs.writeFileSync(filePath, text, 'utf8');
@@ -5027,6 +5049,17 @@ ipcMain.handle('minetune-export-login-cookie', async (event, provider) => {
   } catch (e) {
     return { ok: false, error: e.message || 'EXPORT_LOGIN_COOKIE_FAILED' };
   }
+});
+
+ipcMain.handle('minetune-clipboard-write-text', (event, text) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER' };
+  clipboard.writeText(String(text || ''));
+  return { ok: true };
+});
+
+ipcMain.handle('minetune-clipboard-read-text', (event) => {
+  if (!isTrustedMainWindowIpc(event)) return { ok: false, error: 'UNTRUSTED_SENDER', text: '' };
+  return { ok: true, text: clipboard.readText() || '' };
 });
 
 ipcMain.handle('minetune-export-json-file', async (event, payload = {}) => {
@@ -6013,7 +6046,7 @@ async function createWindowOnce() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       backgroundThrottling: MAIN_WINDOW_BACKGROUND_THROTTLING,
     },
   });

@@ -205,7 +205,7 @@ async function handleLyricFontFiles(files) {
     customLyricFonts = [record].concat((customLyricFonts || []).filter(function (item) {
       return item && item.id !== record.id && item.name !== record.name;
     })).slice(0, CUSTOM_LYRIC_FONT_MAX_COUNT);
-    var saved = saveCustomLyricFonts();
+    var saved = await saveCustomLyricFonts();
     updateLyricFontControls();
     setLyricFont(customLyricFontKey(record.id));
     showToast(saved ? '歌词字体已上传' : '字体已临时加载，文件过大无法保存');
@@ -214,7 +214,7 @@ async function handleLyricFontFiles(files) {
     showToast('字体上传失败');
   }
 }
-function removeCustomLyricFont(event, id) {
+async function removeCustomLyricFont(event, id) {
   if (event) {
     event.preventDefault();
     event.stopPropagation();
@@ -224,12 +224,12 @@ function removeCustomLyricFont(event, id) {
   var key = customLyricFontKey(id);
   customLyricFonts = (customLyricFonts || []).filter(function (font) { return font && font.id !== id; });
   if (normalizeLyricFontKey(fx.lyricFont) === key || fx.lyricFont === key) fx.lyricFont = 'sans';
-  saveCustomLyricFonts();
+  var saved = await saveCustomLyricFonts();
   updateLyricFontControls();
   refreshCurrentLyricStyle();
   saveLyricLayout({ user: true, reason: 'lyricFontRemove' });
   pushDesktopLyricsState(true);
-  showToast('已删除上传字体');
+  showToast(saved ? '已删除上传字体' : '字体已删除，但保存失败');
 }
 function currentLyricPaletteSource() {
   return fx.lyricColorMode === 'custom'

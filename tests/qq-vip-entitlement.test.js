@@ -379,6 +379,9 @@ async function testTransientFrontendFailureKeepsLastKnownGood() {
     hasPlatformLogin() { return true; },
     firstLoggedProvider() { return 'qq'; },
     renderUserBtn() {},
+    beginLoginStatusRefresh() { return 1; },
+    isLoginStatusRefreshCurrent() { return true; },
+    invalidateLoginStatusRefresh() {},
   };
   vm.createContext(context);
   vm.runInContext(source.slice(normalizeStart, normalizeEnd) + '\n' + source.slice(refreshStart, refreshEnd), context);
@@ -401,8 +404,13 @@ function testDesktopReauthCookieSelectionAndBudgets() {
 
   assert(/openQQMusicLoginWindow\(owner, options\)/.test(mainSource));
   assert(
-    /const initialCookie = await readQQLoginCookieHeader\(cookieSession\);[\s\S]{0,220}qqCookieHasPlaybackLogin\(initialCookie\)[\s\S]{0,260}options\.forceReauth[\s\S]{0,180}clearStorageData/.test(mainSource),
+    /const initialCookie = await readQQLoginCookieHeader\(cookieSession\);[\s\S]{0,1000}existingQQCredentialIsNewer\(initialCookie, serverCookie\)[\s\S]{0,600}if \(qqCookieHasPlaybackLogin\(reusableCookie\)\)[\s\S]{0,300}options\.forceReauth[\s\S]{0,180}clearStorageData/.test(mainSource),
     'an already-complete QQ playback partition must be recovered before force reauthorization clears partial state'
+  );
+  assert(
+    /server\.getQQCookieHeader = \(\) => qqCookie/.test(serverSource) &&
+      /existingQQCredentialIsNewer\(normalized, qqCookie\)/.test(serverSource),
+    'a stale partition snapshot must never overwrite a newer server-side QQ ticket'
   );
   assert(/ipcRenderer\.invoke\('qq-music-open-login', options \|\| \{\}\)/.test(preloadSource));
   assert(
@@ -536,12 +544,13 @@ function testDesktopReauthCookieSelectionAndBudgets() {
   assert(/const QQ_AUDIO_PROBE_TOTAL_MS = 6200/.test(serverSource));
   const vkeyBudget = Number((serverSource.match(/QQ_VKEY_REQUEST_TIMEOUT_MS\s*=\s*(\d+)/) || [])[1]);
   const audioProbeBudget = Number((serverSource.match(/QQ_AUDIO_PROBE_TOTAL_MS\s*=\s*(\d+)/) || [])[1]);
+  const refreshWaitBudget = Number((serverSource.match(/handleQQSongUrl[\s\S]{0,220}ensureQQCredentialFresh\(\{\s*waitMs:\s*(\d+)/) || [])[1]);
   assert(
-    vkeyBudget + audioProbeBudget < 15000,
-    'the complete QQ URL handler deadline must finish before the renderer 15s request deadline'
+    refreshWaitBudget + vkeyBudget + audioProbeBudget < 22000,
+    'refresh wait + vkey + audio probe must finish before the renderer 22s request deadline'
   );
-  assert((playbackSource.match(/timeoutMs: 15000/g) || []).length >= 2);
-  assert(/timeoutMs: 15000/.test(prefetchSource));
+  assert((playbackSource.match(/timeoutMs: 22000/g) || []).length >= 2);
+  assert(/timeoutMs: 22000/.test(prefetchSource));
 
   assert(!/vipEvidence:\s*playbackVipEvidence/.test(serverSource));
   assert(!/member-track-playback/.test(serverSource));

@@ -39,6 +39,13 @@ test('the app CSP allows the blob worker the beat analyser builds', async () => 
   assert.match(csp, /script-src 'self' 'unsafe-inline'/, 'script-src must keep allowing same-origin and inline scripts');
   assert.doesNotMatch(csp, /cdn\.jsdelivr\.net/, 'runtime code must not come from third-party CDNs');
   assert.match(csp, /script-src[^;]*'wasm-unsafe-eval'/, 'MediaPipe and ONNX helpers compile WebAssembly');
+  assert.match(csp, /default-src 'self'/, 'unlisted fetch directives must not fall back to an open policy');
+  assert.match(csp, /connect-src 'self'/, 'renderer API calls must stay on the local app origin');
+  assert.match(csp, /frame-src 'self'/, 'unexpected remote frames must be blocked');
+  assert.match(csp, /font-src 'self' data: blob:/, 'bundled and custom font payloads need explicit sources');
+  assert.match(csp, /media-src 'self' blob: data: minetune-local:/, 'local music must keep loading through its registered scheme');
+  assert.match(csp, /img-src 'self' data: blob: minetune-local:/, 'local and inline cover images must keep loading');
+  assert.match(csp, /form-action 'self'/, 'forms must not submit to remote origins');
 
   const workerSrc = /worker-src([^;]+)/.exec(csp);
   assert.ok(workerSrc, "CSP must declare worker-src; otherwise it falls back to script-src and 'self' never matches blob:");

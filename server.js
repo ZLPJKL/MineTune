@@ -99,6 +99,7 @@ const { planCuefieldTransitionFromCache } = require('./cuefield/minetune-bridge'
 const {
   applyQQCredentialRefreshResponse,
   buildQQCredentialRefreshRequest,
+  existingQQCredentialIsNewer,
   qqCredentialNeedsRefresh,
 } = require('./qq-refresh-api');
 
@@ -152,7 +153,6 @@ const UPDATE_FALLBACK_NOTES = [
 ];
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
-const WEATHER_IP_LOCATION_URL = 'http://ip-api.com/json/';
 const WEATHER_DEFAULT_LOCATION = {
   name: '上海',
   country: 'China',
@@ -347,9 +347,22 @@ function saveCookie(c) {
 }
 
 let qqCookie = '';
-function saveQQCookie(c) {
-  qqCookie = normalizeCookieHeader(c) || rawCookieFallback(c);
-  const writeOk = saveConfiguredCookieStore(configuredCookieStores.qq, qqCookie);
+function saveQQCookie(c, options) {
+  const nextCookie = normalizeCookieHeader(c) || rawCookieFallback(c);
+  const persistFirst = !!(options && options.persistFirst);
+  if (persistFirst) {
+    const file = getQQCookieFile();
+    if (!writeConfiguredCookieFile(file, nextCookie)) return false;
+    configuredCookieStores.qq.file = file;
+    configuredCookieStores.qq.value = nextCookie;
+    configuredCookieStores.qq.lastWriteOk = true;
+    qqCookie = nextCookie;
+  } else {
+    qqCookie = nextCookie;
+  }
+  const writeOk = persistFirst
+    ? true
+    : saveConfiguredCookieStore(configuredCookieStores.qq, qqCookie);
   qqVipInfoCache.clear();
   clearQQLikedPlaylistCoverCache();
   return writeOk;
@@ -462,7 +475,21 @@ function securityHeaders() {
     // Optional gesture/depth helpers ship pinned runtime files locally under
     // /vendor and compile WebAssembly, so only same-origin scripts plus
     // WebAssembly compilation are allowed.
-    'Content-Security-Policy': "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'",
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob: minetune-local: https://*.126.net https://*.126.com https://*.163.com https://*.gtimg.cn https://*.qq.com https://*.qlogo.cn https://*.kugou.com https://*.kugou.cn https://*.spotifycdn.com https://*.scdn.co http://*.126.net http://*.126.com http://*.163.com http://*.gtimg.cn http://*.qq.com http://*.qlogo.cn http://*.kugou.com http://*.kugou.cn",
+      "media-src 'self' blob: data: minetune-local:",
+      "font-src 'self' data: blob:",
+      "connect-src 'self'",
+      "worker-src 'self' blob:",
+      "frame-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'self'",
+    ].join('; '),
   };
 }
 const INDEX_BUNDLE_IMMUTABLE = /\.asar(?:[\\/]|$)/i.test(__dirname);
@@ -2347,28 +2374,6 @@ async function fetchOpenMeteoWeather(params) {
   return weather;
 }
 
-async function fetchIpWeatherLocation() {
-  const u = new URL(WEATHER_IP_LOCATION_URL);
-  u.searchParams.set('fields', 'status,message,country,regionName,city,lat,lon,timezone,query');
-  u.searchParams.set('lang', 'zh-CN');
-  const body = await requestJson(u.toString(), { headers: { 'User-Agent': UA } });
-  if (!body || body.status !== 'success' || !Number.isFinite(Number(body.lat)) || !Number.isFinite(Number(body.lon))) {
-    const err = new Error(body && body.message || 'IP_LOCATION_FAILED');
-    err.body = body;
-    throw err;
-  }
-  return {
-    provider: 'ip-api',
-    city: body.city || WEATHER_DEFAULT_LOCATION.name,
-    region: body.regionName || '',
-    country: body.country || '',
-    latitude: Number(body.lat),
-    longitude: Number(body.lon),
-    timezone: body.timezone || 'auto',
-    ip: body.query || '',
-  };
-}
-
 function weatherRadioSeedQueries(mood) {
   const key = String(mood && mood.key || '');
   if (key.includes('rain') || key.includes('storm')) return ['陈奕迅 阴天快乐', '周杰伦 雨下一整晚', '孙燕姿 遇见', '林宥嘉 说谎', '毛不易 消愁'];
@@ -3112,7 +3117,7 @@ async function getQQLoginInfo(options) {
   // write failed; status/VIP refreshes must not overwrite it with an older
   // file and make a still-usable one-session login look logged out.
   if (options.forceCookie && !qqCookie) refreshQQConfiguredCookieStore(true);
-  await ensureQQCredentialFresh();
+  await ensureQQCredentialFresh({ waitMs: 1200 });
   const cookieObj = qqCookieObject();
   const uin = qqCookieUin(cookieObj);
   const musicKey = qqCookieMusicKey(cookieObj);
@@ -3154,18 +3159,90 @@ async function getQQLoginInfo(options) {
   }
 }
 
+const QQ_REFRESH_STATE_VERSION = 1;
+const QQ_REFRESH_FAILURE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+function qqRefreshStateFilePath() {
+  return process.env.MINETUNE_QQ_REFRESH_STATE_FILE
+    || path.join(path.dirname(getQQCookieFile()), '.qq-refresh-state.json');
+}
+function qqCredentialFingerprint(cookieText) {
+  return crypto.createHash('sha256').update(String(cookieText || '')).digest('hex');
+}
+function readQQRefreshState() {
+  try {
+    const state = JSON.parse(fs.readFileSync(qqRefreshStateFilePath(), 'utf8'));
+    if (!state || state.version !== QQ_REFRESH_STATE_VERSION) return null;
+    return state;
+  } catch (_) {
+    return null;
+  }
+}
+function qqCredentialRefreshFailureActive(cookieText, now) {
+  const state = readQQRefreshState();
+  if (!state || state.cookieHash !== qqCredentialFingerprint(cookieText)) return false;
+  return Number(state.blockedUntil) > (Number(now) || Date.now());
+}
+function recordQQCredentialRefreshFailure(cookieText, now) {
+  const at = Number(now) || Date.now();
+  const file = qqRefreshStateFilePath();
+  const temp = file + '.tmp';
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(temp, JSON.stringify({
+      version: QQ_REFRESH_STATE_VERSION,
+      cookieHash: qqCredentialFingerprint(cookieText),
+      failedAt: at,
+      blockedUntil: at + QQ_REFRESH_FAILURE_COOLDOWN_MS,
+    }), 'utf8');
+    fs.renameSync(temp, file);
+  } catch (_) {
+    try { fs.rmSync(temp, { force: true }); } catch (_) { }
+  }
+}
+function clearQQCredentialRefreshFailure(cookieText) {
+  try {
+    const file = qqRefreshStateFilePath();
+    if (!fs.existsSync(file)) return;
+    const state = readQQRefreshState();
+    if (state && state.cookieHash !== qqCredentialFingerprint(cookieText)) return;
+    fs.rmSync(file, { force: true });
+  } catch (_) { }
+}
+function waitForQQCredentialRefresh(promise, waitMs) {
+  const timeoutMs = Number(waitMs);
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0) return promise;
+  if (timeoutMs === 0) {
+    promise.catch(() => {});
+    return Promise.resolve(false);
+  }
+  let timer = null;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 let qqCredentialRefreshPromise = null;
 let qqCredentialRefreshBlockedCookie = '';
 async function ensureQQCredentialFresh(options) {
   options = options || {};
   if (!qqCookie) return false;
-  if (!options.force && qqCookie === qqCredentialRefreshBlockedCookie) return false;
-  if (!options.force && !qqCredentialNeedsRefresh(qqCookie, Date.now())) return false;
-  if (qqCredentialRefreshPromise) return qqCredentialRefreshPromise;
+  if (!options.force) {
+    if (qqCookie === qqCredentialRefreshBlockedCookie) return false;
+    if (qqCredentialRefreshFailureActive(qqCookie, Date.now())) return false;
+    if (!qqCredentialNeedsRefresh(qqCookie, Date.now())) return false;
+  }
+  if (qqCredentialRefreshPromise) {
+    return waitForQQCredentialRefresh(qqCredentialRefreshPromise, options.waitMs);
+  }
   const attemptedCookie = qqCookie;
   const request = buildQQCredentialRefreshRequest(attemptedCookie);
   if (!request) return false;
-  qqCredentialRefreshPromise = (async () => {
+  const refreshPromise = (async () => {
     try {
       let lastError = '';
       for (const endpoint of request.urls) {
@@ -3185,30 +3262,38 @@ async function ensureQQCredentialFresh(options) {
         if (!applied.ok) {
           console.warn('[QQRefresh] rejected:', applied.error, applied.code ? 'code=' + applied.code : '');
           qqCredentialRefreshBlockedCookie = attemptedCookie;
+          recordQQCredentialRefreshFailure(attemptedCookie, Date.now());
           return false;
         }
         // A manual login/logout may have replaced the credential while the
         // refresh request was in flight; never overwrite a newer session.
         if (qqCookie !== attemptedCookie) return false;
-        if (saveQQCookie(applied.cookie) !== true) {
+        if (saveQQCookie(applied.cookie, { persistFirst: true }) !== true) {
           console.warn('[QQRefresh] refreshed credential could not be persisted');
+          qqCredentialRefreshBlockedCookie = attemptedCookie;
+          recordQQCredentialRefreshFailure(attemptedCookie, Date.now());
+          return false;
         }
         qqCredentialRefreshBlockedCookie = '';
+        clearQQCredentialRefreshFailure(attemptedCookie);
         console.log('[QQRefresh] refreshed QQ Music playback ticket');
         return true;
       }
       console.warn('[QQRefresh] failed:', lastError || 'NO_ENDPOINT');
       qqCredentialRefreshBlockedCookie = attemptedCookie;
+      recordQQCredentialRefreshFailure(attemptedCookie, Date.now());
       return false;
     } catch (error) {
       console.warn('[QQRefresh] failed:', error && error.message || error);
       qqCredentialRefreshBlockedCookie = attemptedCookie;
+      recordQQCredentialRefreshFailure(attemptedCookie, Date.now());
       return false;
     } finally {
       qqCredentialRefreshPromise = null;
     }
   })();
-  return qqCredentialRefreshPromise;
+  qqCredentialRefreshPromise = refreshPromise;
+  return waitForQQCredentialRefresh(refreshPromise, options.waitMs);
 }
 const qqCredentialRefreshTimer = setInterval(() => {
   ensureQQCredentialFresh().catch(error => {
@@ -3954,7 +4039,7 @@ async function probeQQAudioUrl(audioUrl, timeoutMs) {
 async function handleQQSongUrl(mid, mediaMid, qualityPreference, playbackHints) {
   const songmid = String(mid || '').trim();
   if (!songmid) return { provider: 'qq', url: '', error: 'MISSING_MID', message: 'Missing QQ song mid' };
-  await ensureQQCredentialFresh();
+  await ensureQQCredentialFresh({ waitMs: 8000 });
   const guid = String(10000000 + Math.floor(Math.random() * 90000000));
   const cookieObj = qqCookieObject();
   const uin = qqCookieUin(cookieObj) || '0';
@@ -5270,16 +5355,6 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (pn === '/api/weather/ip-location') {
-    try {
-      sendJSON(res, { ok: true, location: await fetchIpWeatherLocation() });
-    } catch (err) {
-      console.error('[WeatherIpLocation]', err);
-      sendJSON(res, { ok: false, error: err.message, location: null }, 500);
-    }
-    return;
-  }
-
   // ---------- 搜索 ----------
   if (pn === '/api/search') {
     try {
@@ -5551,6 +5626,20 @@ const server = http.createServer(async (req, res) => {
             ? 'QQ 账号验证已完成，但 QQ 音乐播放授权尚未生成，请重新打开官方登录窗口完成授权'
             : 'QQ cookie 缺少 uin 或有效 QQ 音乐播放票据',
         }, 400);
+        return;
+      }
+      // A background refresh can finish while the official login window is
+      // still open and returns the partition's older cookie. Never replace a
+      // newer ticket for the same account with that stale snapshot.
+      if (existingQQCredentialIsNewer(normalized, qqCookie)) {
+        const keptSaved = saveQQCookie(qqCookie) === true;
+        const info = await getQQLoginInfo({ forceVip: true });
+        sendJSON(res, {
+          ...info,
+          saved: keptSaved,
+          keptNewer: true,
+          ...(keptSaved ? {} : { credentialWarning: '登录凭据未能保存到本机，本次登录仅在当前运行期间有效' }),
+        });
         return;
       }
       const qqCookieSaved = saveQQCookie(normalized) === true;
@@ -6710,5 +6799,6 @@ server.listen(PORT, HOST, () => {
 
 server.clearAllLoginCredentials = clearAllRuntimeLoginCredentials;
 server.apiToken = API_TOKEN;
+server.getQQCookieHeader = () => qqCookie;
 
 module.exports = server;
