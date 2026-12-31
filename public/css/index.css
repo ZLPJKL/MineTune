@@ -16880,6 +16880,8 @@ body.panel-reordering .mini-queue-item.is-reordering {
 #empty-home .empty-home-shell {
   grid-template-columns: minmax(320px, .82fr) minmax(0, 1.78fr);
   grid-template-rows: auto minmax(0, 1fr);
+  /* Leave headroom so the quick cards' 3px hover lift is not clipped. */
+  padding-top: 4px;
   overflow: hidden
 }
 

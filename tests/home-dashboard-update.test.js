@@ -165,3 +165,19 @@ test('discovery CSS stays scoped to the homepage surface', () => {
     `discovery rules leaked outside the homepage: ${unscopedSelectors.join(', ')}`,
   );
 });
+
+test('dashboard shell reserves headroom for the quick-card hover lift', () => {
+  const shellRule = /#empty-home\s+\.empty-home-shell\s*\{([^}]*)\}/.exec(indexCss);
+  const hoverRule = /\.home-card:hover\s*\{([^}]*)\}/.exec(indexCss);
+  assert.ok(shellRule, 'expected the scoped dashboard shell rule');
+  assert.ok(hoverRule, 'expected the .home-card:hover lift rule');
+
+  const paddingTop = /padding-top\s*:\s*(\d+(?:\.\d+)?)px/.exec(shellRule[1]);
+  const lift = /transform\s*:\s*translateY\(\s*-(\d+(?:\.\d+)?)px\s*\)/.exec(hoverRule[1]);
+  assert.ok(paddingTop, 'dashboard shell should reserve top padding');
+  assert.ok(lift, 'home cards should lift on hover');
+  assert.ok(
+    Number(paddingTop[1]) >= Number(lift[1]),
+    `dashboard shell top padding (${paddingTop[1]}px) must cover the hover lift (${lift[1]}px)`,
+  );
+});
